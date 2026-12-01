@@ -399,7 +399,7 @@ public final class VelocityBefehle {
                             verzeichnis, moderation, new StrafkatalogBefehl.Dienste(warnService, muteService,
                             timeoutService, banService, freezeService)));
         }
-        registrar(manager, plugin, proxy, messageService, "punish", List.of(),
+        registrar(manager, plugin, proxy, messageService, "punish", List.of("ps"),
                 new PunishVorlageCommand(messageService, config, protectionService, playerCache,
                         planer, verzeichnis, vorlagenZiele));
         logger.info("Proxy-Befehle registriert (Scopes via --global / --server).");

@@ -62,6 +62,7 @@ commands:
   punish:
     description: Führt eine Straf-Vorlage aus (wird an den Proxy weitergeleitet).
     usage: /punish <Spieler> <Vorlage> [Text]
+    aliases: [ps]
     permission: punish.templates
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   mute:
