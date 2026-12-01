@@ -1,30 +1,76 @@
+# Maven und Java (auch in Untermodulen)
 target/
-.tools/
 dist/
-AGENTS.md
+*.class
 *.jar
-*.log
-*.iml
-.idea/
-.vscode/
-.settings/
-.opencode/
-.freebuff/
-.secrets/
+!/.mvn/wrapper/maven-wrapper.jar
+dependency-reduced-pom.xml
+.flattened-pom.xml
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+/.mvn/timing.properties
+
+# Lokale Werkzeuge, Testserver und Konfigurationsabgleiche
+.tools/
+.tmp/
 .tmp-*/
 test-server/
+config-sync/
+
+# IDEs und Editoren
+.idea/
+*.iml
+*.ipr
+*.iws
+/out/
+.vscode/
+.settings/
 .classpath
 .project
 .factorypath
-config-sync/
-**/dependency-reduced-pom.xml
+
+# Python-Hilfsskripte
 __pycache__/
-*.pyc
-.env
-.env.*
-!.env.example
+*.py[co]
+
+# Lokale Zugangsdaten und Agenteneinstellungen
+AGENTS.md
 .aws/
 .codex/
 .agents/
+.opencode/
+.freebuff/
+.secrets/
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.*.example
+!.env.*.sample
+!.env.*.template
+
+# Protokolle und JVM-Absturzdateien
+*.log
+*.hprof
+hs_err_pid*
+replay_pid*
+
+# Temporäre Dateien, Sicherungen und Merge-Reste
 *.tmp
 *.bak
+*.orig
+*.rej
+*.swp
+*.swo
+*~
+
+# Betriebssystemdateien
+.DS_Store
+._*
+[Tt]humbs.db
+ehthumbs.db
+[Dd]esktop.ini
