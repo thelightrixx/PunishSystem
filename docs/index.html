@@ -562,7 +562,7 @@ details>div{padding:14px 18px 2px}
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
   </button>
   <button class="brand" id="brand" aria-label="Zur Startseite des Handbuchs"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="#d62a1d"/><g fill="none" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><g fill="white" transform="rotate(45 14 14)"><rect x="10" y="5" width="11" height="7" rx="1.4"/><rect x="14" y="11" width="3" height="12" rx="1.2"/></g><path d="M5.5 24h13"/></g></svg>PunishSystem <small>Handbuch</small></button>
-  <span class="ver">v4.5.2</span>
+  <span class="ver">v4.5.3</span>
   <div class="grow"></div>
   <button class="search-btn" id="searchBtn" aria-label="Handbuch durchsuchen">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -609,7 +609,7 @@ details>div{padding:14px 18px 2px}
       <div class="bs-chat"><em>Strafdaten auf dem Proxy.</em><br><b>Global oder je Server moderieren.</b></div>
     </div>
   </div>
-<p class="doc-meta">Handbuchstand: <time datetime="2026-11-28">28.11.2026</time> · v4.5.2 · Velocity und Paper/Purpur</p>
+<p class="doc-meta">Handbuchstand: <time datetime="2026-12-03">03.12.2026</time> · v4.5.3 · Velocity und Paper/Purpur</p>
 <!-- SHARED:overview-cards -->
 <h2 data-anchor="was-moechtest-du-tun">Was möchtest du tun?</h2>
 <div class="cards">
@@ -679,29 +679,29 @@ details>div{padding:14px 18px 2px}
   <p>Die Backends müssen bereits in der <code>velocity.toml</code> des Proxys registriert sein. Notiere dir ihre Namen: Jeder Name identifiziert später das passende Backend und sein Secret. Ein Backend ist ein Minecraft-Server hinter Velocity, etwa <code>lobby</code> oder <code>survival</code>.</p>
 
   <h2 data-anchor="schritt-1-jars-einspielen">Schritt 1: JARs einspielen</h2>
-  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.2">Release v4.5.2</a> herunter. Es enthält die drei Jars und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden Jars jeweils in deren <code>plugins/</code>-Ordner:</p>
+  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.3">Release v4.5.3</a> herunter. Es enthält die drei Jars und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden Jars jeweils in deren <code>plugins/</code>-Ordner:</p>
   <div class="tbl"><table>
     <thead><tr><th scope="col">JAR</th><th scope="col">Ziel</th><th scope="col">Server</th></tr></thead>
     <tbody>
-      <tr><td><code>PunishSystem-v4.5.2-velocity.jar</code></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
-      <tr><td><code>PunishSystem-v4.5.2-bridge.jar</code></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
-      <tr><td><code>PunishSystem-v4.5.2-bridge-1.21.jar</code></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
+      <tr><td><code>PunishSystem-v4.5.3-velocity.jar</code></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
+      <tr><td><code>PunishSystem-v4.5.3-bridge.jar</code></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
+      <tr><td><code>PunishSystem-v4.5.3-bridge-1.21.jar</code></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
     </tbody>
   </table></div>
   <p>Installiere auf jedem Backend <strong>genau eine</strong> der beiden Bridge-Varianten. Alle verwendeten JARs müssen aus demselben Release und Build stammen. Stabile Releases wie dieses tragen keine zusätzliche Buildnummer.</p>
 
 
   <h2 data-anchor="download-pruefen">Downloads mit SHA-256 prüfen</h2>
-<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.5.2/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
-<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.5.2-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
+<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.5.3/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
+<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.5.3-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
 <h3 data-anchor="windows-powershell">Windows PowerShell</h3>
-<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.5.2-velocity.jar
+<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.5.3-velocity.jar
 Get-Content -LiteralPath .\SHA256SUMS.txt</pre>
 <h3 data-anchor="linux">Linux</h3>
-<pre data-lang="shell">sha256sum PunishSystem-v4.5.2-velocity.jar
+<pre data-lang="shell">sha256sum PunishSystem-v4.5.3-velocity.jar
 cat SHA256SUMS.txt</pre>
 <h3 data-anchor="macos">macOS</h3>
-<pre data-lang="shell">shasum -a 256 PunishSystem-v4.5.2-velocity.jar
+<pre data-lang="shell">shasum -a 256 PunishSystem-v4.5.3-velocity.jar
 cat SHA256SUMS.txt</pre>
 <p>Installiere die Datei erst, wenn ihr Hash genau übereinstimmt. Prüfsummen erkennen abweichende Dateien; die Liste muss aus derselben vertrauenswürdigen Release-Quelle stammen.</p>
 <h2 data-anchor="schritt-2-einmal-starten-und-konfiguration-anlegen">Schritt 2: Einmal starten und Konfiguration anlegen</h2>
@@ -1921,7 +1921,7 @@ punish-version</pre>
     <pre data-lang="cmd">/punish-update check|status|apply [confirm]</pre>
     <ul>
       <li><code>check</code> fragt <code>update.github-repository</code> ab und vergleicht Proxy- sowie gemeldete Bridge-Versionen; <code>status</code> zeigt bekannte Proxy-/Bridge-Versionen, Varianten, Transferquittungen und ob der Proxy-Start-Hook aktiv ist.</li>
-      <li><code>apply confirm</code> lädt alle drei Jars mit SHA-256-Prüfung, verteilt die passenden Bridge-Jars und legt die Proxy-Jar bereit. Nur <code>apply</code> verlangt standardmäßig die Bestätigung; <code>update.bestaetigung-fuer-apply</code> steuert diese Pflicht.</li>
+      <li><code>apply confirm</code> lädt alle drei Jars mit SHA-256-Prüfung und stößt die passende Bridge-Verteilung an. Ist der Proxy bereits aktuell, werden Backend-Updates trotzdem erneut verteilt. Eine neuere laufende Bridge wird nicht zurückgestuft. Nur bei neuerer Proxy-Version wird auch dessen JAR vorgemerkt. Nur <code>apply</code> verlangt standardmäßig die Bestätigung; <code>update.bestaetigung-fuer-apply</code> steuert diese Pflicht.</li>
       <li>Die Backends übernehmen ihre JARs beim nächsten Start aus dem konfigurierten Update-Ordner. Auf dem Linux-Proxy übernimmt ein einmalig eingerichteter Start-Hook den Austausch vor Java, auch unter Pelican/Docker. Erst die erfolgreiche Verteilung prüfen, dann neu starten. Einrichtung und Zielordner stehen unter <a href="#/betrieb/updates-einspielen">Updates einspielen</a>.</li>
     </ul>
   </article>
@@ -1993,7 +1993,7 @@ punish-version</pre>
       <tr><td>Chatfilter einschalten oder anpassen</td><td>Proxy: <code>general.yml → chatfilter</code> und <code>chatfilter/wortliste.txt</code></td><td><a href="#/chatfilter">Einrichtung, lokale Ausnahmen und Laufzeitschalter</a></td></tr>
       <tr><td>VPN-Verbindungen ablehnen oder eine IP freigeben</td><td>Proxy: <code>general.yml → vpn-schutz</code></td><td><a href="#/config-general/vpn-schutz">VPN-Listen, Aktualisierung und Freigaben</a></td></tr>
       <tr><td>Einen neuen Backend-Server anbinden</td><td>Proxy: <code>general.yml → netzwerk.bridge-secrets</code>; Bridge: <code>netzwerk</code></td><td><a href="#/config-bridge/mehrere-backends-pflegen">Weiteres Backend einrichten</a></td></tr>
-      <tr><td>Automatische Update-Prüfung ändern</td><td>Proxy: <code>general.yml → update</code></td><td><a href="#/config-updates">Schlüssel und Updatezustände</a></td></tr>
+      <tr><td>Automatische Update-Prüfung ändern</td><td>Proxy: <code>general.yml → update</code>; Bridge: <code>general.yml → backend-update</code></td><td><a href="#/config-updates">Schlüssel und Updatezustände</a></td></tr>
       <tr><td>Speicher oder IP-Aufbewahrung ändern</td><td>Proxy: <code>general.yml → speicher</code> bzw. <code>datenschutz</code></td><td><a href="#/speicher">Speicherwechsel</a>, <a href="#/datenschutz">IP-Daten und Aufbewahrung</a></td></tr>
     </tbody>
   </table></div>
@@ -2625,7 +2625,7 @@ vorschlaege:
   </details>
 
   <h2 data-anchor="standarddatei">Vollständige Standardwerte</h2>
-  <p>Dieser Stand stammt aus der mitgelieferten Proxy-Konfiguration von <code>v4.5.2</code>; reine Kommentar- und Leerzeilen sind ausgelassen. Er enthält keine für dein Netzwerk eingerichteten Secrets oder Datenbankzugänge. Vorhandene Dateien deshalb gezielt abgleichen und angepasste Werte erhalten. Die vorherigen Abschnitte erklären die Wirkung der Einstellungen.</p>
+  <p>Dieser Stand stammt aus der mitgelieferten Proxy-Konfiguration von <code>v4.5.3</code>; reine Kommentar- und Leerzeilen sind ausgelassen. Er enthält keine für dein Netzwerk eingerichteten Secrets oder Datenbankzugänge. Vorhandene Dateien deshalb gezielt abgleichen und angepasste Werte erhalten. Die vorherigen Abschnitte erklären die Wirkung der Einstellungen.</p>
   <details data-anchor="vollstaendige-standardwerte-der-proxy-general-yml"><summary>Vollständige Standardwerte der Proxy-general.yml</summary><div>
   <pre data-lang="yaml">config-version: "2026-11-01"
 befehle:
@@ -3078,7 +3078,7 @@ defaults:
 # =========================================================
 # Entwickelt von: lightrixx
 # Ordner: plugins/PunishSystemBridge/config/
-# PROXY-ONLY: Alles außer netzwerk.server-name und netzwerk.tunnel-secret wird
+# PROXY-ONLY: Alles außer backend-update, netzwerk.server-name und netzwerk.tunnel-secret wird
 # per Text-Sync vom Proxy übernommen (Zwischenspeicher config-sync/, sobald ein
 # Spieler online ist). Das tunnel-secret ist das EIGENE Secret dieser Bridge und
 # muss dem passenden Eintrag netzwerk.bridge-secrets.&lt;servername&gt; auf dem Proxy
@@ -3121,6 +3121,19 @@ netzwerk:
   # Das Geheimnis erscheint nie in Logs.
   # Mindestens 16 Zeichen Zufall; leere oder nach dem Trimmen kürzere Secrets werden abgewiesen.
   tunnel-secret: ""
+
+# --- Backend-Updates ohne Online-Spieler (lokal auf jeder Bridge einstellen) ---
+# Lädt beim Start und danach regelmäßig die passende Bridge-JAR direkt per HTTPS
+# aus stabilen GitHub Releases. SHA-256 wird geprüft; aktiv wird sie beim nächsten
+# regulären Serverstart. Der Server wird nicht automatisch neu gestartet.
+# Bei der ersten Umstellung diese Version einmalig manuell auf jeder Bridge installieren.
+# false: keine eigenen Downloads; die Verteilung durch den Proxy bleibt verfügbar.
+# intervall-minuten: 0 prüft nur einmal beim Start, sonst 1 bis 10080 Minuten.
+# Dieser Abschnitt wird beim Proxy-Text-Sync nicht überschrieben.
+backend-update:
+  auto-download: true
+  github-repository: "thelightrixx/PunishSystem"
+  intervall-minuten: 60
 
 # --- Rang-Gewichte (Hierarchie-Schutz) ---
 # Höherer Rang kann niedrigere bestrafen, nie umgekehrt.
@@ -3299,7 +3312,7 @@ chatfilter:
 
 <section class="page" data-id="config-updates" data-group="Konfiguration und Rechte" data-title="Update-Konfiguration">
   <h1>Update-Konfiguration</h1>
-  <p class="lead">Hier stellst du die Versionsabfrage auf dem Proxy ein. Für das Einspielen eines Updates beim nächsten Start müssen außerdem der Backend-Update-Ordner beziehungsweise der Proxy-Start-Hook bereit sein.</p>
+  <p class="lead">Hier stellst du die Versionsabfrage auf dem Proxy und die unabhängigen Backend-Downloads ein. Für das Einspielen eines Updates beim nächsten Start müssen außerdem der Backend-Update-Ordner beziehungsweise der Proxy-Start-Hook bereit sein.</p>
 <p>Quelle: <code>plugins/PunishSystemVelocity/config/general.yml</code>, Abschnitt <code>update</code>. Änderungen mit <code>/punish-reload</code> übernehmen und die Rückmeldung prüfen. Die erstmalige Einrichtung des Proxy-Start-Hooks benötigt einen regulären Neustart über den angepassten Startbefehl.</p>
   <h2 data-anchor="schluessel">Schlüssel und Standardwerte</h2>
   <div class="tbl"><table>
@@ -3319,16 +3332,25 @@ chatfilter:
   auto-check-beim-start: true
   intervall-minuten: 60
   bestaetigung-fuer-apply: true</pre>
+  <h2 data-anchor="backend-download">Backend-Download ohne Spieler</h2>
+  <p>Ab v4.5.3 prüft jede laufende Bridge beim Start und standardmäßig alle 60 Minuten stabile GitHub Releases. Sie lädt ausschließlich ihre eigene Variante (<code>bridge</code> oder <code>bridge-1.21</code>), prüft SHA-256 und legt die JAR im konfigurierten Server-Update-Ordner ab. Die laufende JAR bleibt bis zum nächsten regulären Start erhalten. Ein bereits gültig vorgemerktes Update wird nicht erneut heruntergeladen.</p>
+  <p>Diese Einstellungen gehören auf jedes Backend in <code>plugins/PunishSystemBridge/config/general.yml</code>. Der Proxy-Text-Sync überschreibt sie nicht. Nach lokalen Änderungen das Backend regulär neu starten.</p>
+  <pre data-lang="yaml">backend-update:
+  auto-download: true
+  github-repository: "thelightrixx/PunishSystem"
+  intervall-minuten: 60</pre>
+  <p><code>auto-download: false</code> schaltet eigene Downloads ab; der bestätigte Update-Push vom Proxy bleibt verfügbar. <code>intervall-minuten: 0</code> prüft nur einmal beim Start; sonst gilt 1 bis 10080 Minuten. Es werden ausschließlich stabile Releases übernommen. Das Backend braucht ausgehenden HTTPS-Zugriff auf GitHub und dessen Downloadserver. Es öffnet keinen zusätzlichen Port und startet sich nicht selbst neu.</p>
+  <p>Backend-Downloads und die Freigabe am Proxy sind unabhängig. Den Proxy zeitnah auf denselben Stand bringen. Eine erfolgreiche Vormerkung steht im Backend-Log; wiederholte identische Abruffehler werden erst nach Erholung oder einer geänderten Fehlermeldung erneut protokolliert.</p>
   <h2 data-anchor="zustand">Gefunden, vorbereitet und aktiv unterscheiden</h2>
   <div class="tbl"><table>
     <thead><tr><th scope="col">Zustand</th><th scope="col">Was ist belegt?</th><th scope="col">Nächster Schritt</th></tr></thead>
     <tbody>
       <tr><td>Neuere Version gefunden</td><td>Die Versionsprüfung hat ein geeignetes Release ermittelt.</td><td>Zielversion lesen, Bestand sichern und apply confirm ausführen.</td></tr>
-      <tr><td>Dateien vorbereitet</td><td>Die Downloads wurden geprüft und zur Übernahme abgelegt. Die laufende Version ist noch dieselbe.</td><td>Backend-Quittungen und aktiven Proxy-Start-Hook in update status prüfen.</td></tr>
+      <tr><td>Dateien vorbereitet</td><td>Die Downloads wurden geprüft und zur Übernahme abgelegt. Die laufende Version ist noch dieselbe.</td><td>Backend-Quittungen oder die HTTPS-Vormerkung im Backend-Log und den Proxy-Start-Hook prüfen.</td></tr>
       <tr><td>Server regulär neu gestartet</td><td>Der Update-Ordner beziehungsweise Proxy-Hook konnte die vorgemerkte JAR übernehmen.</td><td>Die tatsächlich laufenden Versionen auf Proxy und jedem Backend mit punish-diagnostics vergleichen.</td></tr>
     </tbody>
   </table></div>
-  <p>Eine erfolgreiche Transferquittung bestätigt die bereitgestellte Datei, nicht die bereits laufende Version. Ein Backend ohne verbundenen Spieler erhält keine Plugin-Nachrichten und damit keine automatische Verteilung. Solche Backends vor dem Neustart verbinden und prüfen oder manuell aktualisieren.</p>
+  <p>Eine erfolgreiche Transferquittung bestätigt die bereitgestellte Datei, nicht die bereits laufende Version. Der direkte Backend-Download ab v4.5.3 benötigt keine Spieler. Plugin Messaging für HELLO, Straf-, Text- und Modell-Sync sowie den zusätzlichen Update-Push vom Proxy benötigt weiterhin eine Spielerverbindung. Ohne Spieler den Download im jeweiligen Backend-Log prüfen; der Proxy kennt dort noch keinen neuen Stand.</p>
   <p>Ab v4.4.2 übernimmt die neue Version beim anschließenden Start auch den <a href="#/config-uebersicht/config-abgleich">Config-Abgleich</a>: Fehlende Optionen und aktuelle Standardkommentare werden in die vorhandenen Dateien geschrieben, eigene Einstellungen bleiben erhalten. Der Downloadbefehl selbst startet keine Server.</p>
   <h2 data-anchor="hook">Welche Übernahme braucht welchen Server?</h2>
   <ul>
@@ -3625,11 +3647,11 @@ Verstöße: %punish_verstoss_punkte%</pre>
   <ul>
     <li>Aktuelle Versionen mit <code>/punish-update status</code> erfassen und die Hinweise der Zielversion lesen.</li>
     <li>Plugin-JARs, Konfiguration und Strafdaten nach dem Abschnitt <a href="#/betrieb/sicherung-erstellen">Sicherung erstellen</a> sichern. Eine Kopie der JARs allein enthält keine Strafdaten.</li>
-    <li>Die passende Bridge-Variante für jedes Backend bereithalten. Bei der automatischen Verteilung muss auf jedem Backend mindestens ein Spieler verbunden sein.</li>
+    <li>Die passende Bridge-Variante für jedes Backend bereithalten. Ab v4.5.3 laden laufende Backends stabile Releases direkt per HTTPS; dafür muss kein Spieler verbunden sein.</li>
   </ul>
 
   <h2 data-anchor="start-hook-fuer-linux-und-pelican-einrichten">Start-Hook für Linux und Pelican einrichten</h2>
-  <p>Beim Wechsel von einer Version vor <code>v4.2.0</code> alle drei Module einmalig manuell auf <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.2">v4.5.2</a> aktualisieren und neu starten. Der bisherige Updater kann den neuen Ablauf noch nicht ausführen. Beim Start erzeugt der Proxy <code>plugins/update-pending/apply-update.sh</code>.</p>
+  <p>Beim Wechsel von einer Version vor <code>v4.2.0</code> alle drei Module einmalig manuell auf <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.3">v4.5.3</a> aktualisieren und neu starten. Der bisherige Updater kann den neuen Ablauf noch nicht ausführen. Beim Start erzeugt der Proxy <code>plugins/update-pending/apply-update.sh</code>.</p>
   <p>Der Hook aktualisiert das PunishSystem-Plugin auf dem Velocity-Proxy vor dem Java-Start. Die Velocity-Serversoftware selbst wird dadurch nicht aktualisiert. In einem Netzwerk wird der Hook nur beim Velocity-Proxy eingerichtet; die Backends übernehmen ihre Bridge-Updates über den konfigurierten Server-Update-Ordner.</p>
   <ol class="steps">
     <li><strong>Skript auf dem Proxy prüfen</strong>
@@ -3661,12 +3683,13 @@ Verstöße: %punish_verstoss_punkte%</pre>
 
   <h2 data-anchor="updates-einspielen">Updates einspielen</h2>
   <p><code>/punish-update check</code> prüft GitHub Releases aus <code>update.github-repository</code> (Standard <code>thelightrixx/PunishSystem</code>). Für stabile Updates <code>update.channel</code> in der <code>general.yml</code> des Proxys auf <code>Release</code> setzen und mit <code>/punish-reload</code> neu laden. Die Kanäle <code>Beta</code> und <code>Snapshot</code> berücksichtigen auch Vorabversionen. Bei gleicher RC-Version entscheidet die Buildnummer. Ein Release muss alle drei Jars und <code>SHA256SUMS.txt</code> enthalten.</p>
+  <p>Für den erstmaligen Wechsel auf den spielerlosen Backend-Download Proxy und alle Bridges bei gestoppten Servern einmalig manuell auf <code>v4.5.3</code> aktualisieren. Danach laden laufende Backends die passende stabile Bridge-Version auch ohne Spieler. Im Backend-Log die Meldung <code>per HTTPS für den nächsten Neustart vorgemerkt</code> abwarten und das Backend anschließend regulär neu starten. Die lokalen Schalter stehen unter <a href="#/config-updates/backend-download">Backend-Download ohne Spieler</a>.</p>
   <ol class="steps">
     <li><strong>Update prüfen und bereitstellen</strong>
       <pre data-lang="cmd">/punish-update check
 /punish-update apply confirm
 /punish-update status</pre>
-      <p><code>apply confirm</code> lädt und prüft alle drei Jars und verteilt die passende Variante an erreichbare Bridges. Die Verteilung läuft asynchron. Vor dem Neustart für jedes Backend eine erfolgreiche Transferquittung und <code>Proxy-Start-Hook=aktiv</code> prüfen. Eine Quittung bestätigt die vorgemerkte Datei, noch nicht die laufende Version. Ein nicht erreichbares Backend vor dem Proxy-Neustart verbinden und die Quittung abwarten oder manuell aktualisieren.</p>
+      <p><code>apply confirm</code> lädt und prüft alle drei Jars und verteilt die passende Variante an erreichbare Bridges. Die Verteilung läuft asynchron. Vor dem Neustart für jedes Backend eine erfolgreiche Transferquittung und <code>Proxy-Start-Hook=aktiv</code> prüfen. Eine Quittung bestätigt die vorgemerkte Datei, noch nicht die laufende Version. Mit aktuellem Proxy kann derselbe Befehl die Backend-Verteilung erneut anstoßen. Ein leerer Server mit v4.5.3 lädt seine Bridge unabhängig davon direkt von GitHub; dort die Vormerkung im Backend-Log prüfen.</p>
     </li>
     <li><strong>Bereitgestellte Dateien finden</strong>
       <div class="tbl"><table>
@@ -3685,7 +3708,7 @@ Verstöße: %punish_verstoss_punkte%</pre>
       <p>Proxy und Backends starten. <code>/punish-diagnostics</code> auf dem Proxy und auf jedem Backend sowie <code>/punish-update status</code> prüfen. Leere Backends nach dem ersten Spielerbeitritt erneut prüfen. Ab v4.4.2 werden die vorhandenen Konfigurationsdateien beim Start um fehlende Schlüssel und aktuelle Standardkommentare ergänzt; eigene Werte bleiben erhalten. Vor jeder Dateianpassung entsteht eine <code>.vor-config-update.bak</code>-Sicherung. Den Abgleich und mögliche Fehler im Log prüfen; Details unter <a href="#/config-uebersicht/config-abgleich">automatischer Config-Abgleich</a>.</p>
     </li>
   </ol>
-  <div class="callout warn"><div><span class="ttl">Neustart aktiviert das vorgemerkte Update</span><p>Mit eingerichtetem Proxy-Start-Hook und erfolgreichen Backend-Quittungen genügt nach <code>apply</code> der Neustart. Ein Reload lädt keinen neuen Plugin-Code. Leere oder ausgeschaltete Backends erhalten ohne verbundenen Spieler kein Update; ihre Aktualisierung muss vorab sichergestellt sein.</p></div></div>
+  <div class="callout warn"><div><span class="ttl">Neustart aktiviert das vorgemerkte Update</span><p>Mit eingerichtetem Proxy-Start-Hook und erfolgreichen Backend-Quittungen genügt nach <code>apply</code> der Neustart. Ein Reload lädt keinen neuen Plugin-Code. Laufende Backends ab v4.5.3 laden stabile Updates auch ohne Spieler. Ausgeschaltete Backends können erst nach ihrem Start herunterladen; das vorgemerkte Update wird bei einem weiteren regulären Start aktiv.</p></div></div>
 
   <h2 data-anchor="sicherung-erstellen">Sicherung erstellen</h2>
   <div class="callout warn"><div><span class="ttl">Umfang des JSON-Exports</span><p><code>/punish-export</code> enthält bis zu 5.000 Einträge aus dem Hauptverlauf sowie Warns, Notizen und Reports. Für einen wiederherstellbaren Systemstand die folgenden Bestände zusammen sichern.</p></div></div>
@@ -3710,6 +3733,16 @@ Verstöße: %punish_verstoss_punkte%</pre>
   <h1>Changelog</h1>
 <div class="command-tools" role="search" aria-label="Versionen filtern"><label for="changelogFilter">Versionen filtern</label><div class="command-filter-row"><input id="changelogFilter" type="search" placeholder="Name, Stichwort oder Version" autocomplete="off" spellcheck="false" aria-controls="changelogVersions" aria-describedby="changelogFilterHint"><button type="button" id="changelogReset">Zurücksetzen</button></div><p id="changelogFilterHint">Mehrere Wörter grenzen die Treffer ein.</p><p id="changelogCount" role="status"></p></div><p id="changelogEmpty" class="empty" hidden>Keine passenden Treffer. Filter zurücksetzen.</p>
 <p class="callout note">Eine frühere Veröffentlichung mit der Nummer v4.5.2 wurde zurückgezogen, weil sie nur Werkzeuge und Dokumentation änderte. Die aktuelle Ausgabe v4.5.2 enthält den neuen Vorlagenalias. Bereits installierte JARs der früheren Ausgabe müssen manuell durch die aktuellen Dateien ersetzt werden; der Updater erkennt bei gleicher Versionsnummer kein Update.</p>
+<h2 data-anchor="v4-5-3">v4.5.3</h2>
+<p><time datetime="2026-12-03">03.12.2026</time> · Stabile Version</p>
+<ul>
+  <li><strong>Backend-Updates ohne Spieler:</strong> Jede laufende Bridge lädt beim Start und regelmäßig ihre passende Plattformvariante direkt per HTTPS aus stabilen GitHub Releases. SHA-256 wird geprüft; die Übernahme erfolgt beim nächsten regulären Start. Die lokalen Einstellungen unter <code>backend-update</code> bleiben beim Proxy-Text-Sync erhalten.</li>
+  <li><strong>Backend-Updates wiederholen:</strong> <code>/punish-update apply confirm</code> verteilt Bridge-Dateien auch bei bereits aktuellem Proxy erneut. Bereits aktuelle oder neuere gemeldete Bridges erhalten keinen unnötigen Update-Push. Ein neueres vorgemerktes Backend-Update wird nicht durch ein älteres ersetzt.</li>
+  <li><strong>Paper 1.21:</strong> Ungeprüfte Transferdateien liegen in einem Unterverzeichnis außerhalb der Paper-Update-Suche. Erst der vollständig geprüfte Abschluss gibt die JAR zur Installation frei. Der Empfänger weist Dateien für die falsche Bridge-Plattform ab.</li>
+  <li><strong>HELLO und Logs:</strong> Leere Backends erzeugen auch bei fehlendem Tunnel-Secret keine wiederholten HELLO-Sendewarnungen. Erfolgreiche HELLO-Sendungen stehen nur im Debug-Log; wiederholte Sendefehler werden begrenzt gemeldet. HELLO und die übrige Synchronisierung verwenden weiterhin Plugin Messaging.</li>
+</ul>
+<h3>Update-Hinweise</h3>
+<p>Proxy und alle Bridges einmalig bei gestoppten Servern manuell auf v4.5.3 aktualisieren, die Variante <code>bridge-1.21</code> für Paper/Purpur 1.21.x beibehalten und regulär neu starten. Danach benötigen Backend-Downloads keine Spieler mehr. Standardmäßig ist <code>backend-update.auto-download: true</code> aktiv; mit <code>false</code> lassen sich eigene Downloads je Backend abschalten. Der Proxy wird weiterhin über den bestätigten Update-Befehl und seinen eingerichteten Start-Hook aktualisiert. Der Backend-Download läuft unabhängig von dieser Freigabe. Datenbankschema und bestehende Einstellungen bleiben kompatibel.</p>
 <h2 data-anchor="v4-5-2">v4.5.2</h2>
 <p><time datetime="2026-12-01">01.12.2026</time> · Stabile Version</p>
 <ul><li><code>/ps</code> ergänzt den Vorlagenbefehl <code>/punish</code> auf Velocity sowie beiden Paper-Bridges. Spieler, Vorlagenname und Zusatztext können identisch übergeben werden; Rechte und TAB-Vorschläge werden gemeinsam verwendet.</li></ul>

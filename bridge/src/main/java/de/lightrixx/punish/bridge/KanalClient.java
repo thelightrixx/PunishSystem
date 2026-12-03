@@ -50,6 +50,8 @@ public final class KanalClient implements PluginMessageListener {
     private volatile byte[] bridgeZuProxySchluessel;
     private volatile long letzteAuthWarnung = 0L;
     private static final long AUTH_WARN_INTERVALL_MILLIS = 60L * 1000L;
+    private final java.util.concurrent.atomic.AtomicLong letzteHelloWarnung =
+            new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.atomic.AtomicLong sendeSeq =
             new java.util.concurrent.atomic.AtomicLong();
     private final Protokoll.SequenzPruefer empfangsPruefer = new Protokoll.SequenzPruefer();
@@ -205,7 +207,7 @@ public final class KanalClient implements PluginMessageListener {
         }
     }
 
-    public void sendeHello(String serverName) {
+    public synchronized void sendeHello(String serverName) {
         // Der Sendezähler läuft weiter. Der Proxy setzt seinen Empfangszähler bei HELLO
         // selbst zurück (BrueckenKanal.sequenzPruefen)
         // und akzeptiert danach jede Sequenz > 0. Ein Reset hier kollidiert mit parallel
@@ -215,14 +217,9 @@ public final class KanalClient implements PluginMessageListener {
             if (!sendeAnProxy(Protokoll.hello(serverName, pluginVersion, variante, vollSyncNoetig()))) {
                 return;
             }
-            LOG.info("Bridge-HELLO als '{}' gesendet.", serverName);
-        } catch (IllegalStateException e) {
-            LOG.warn("HELLO konnte nicht gesendet werden: {}", e.getMessage());
-            LOG.debug("HELLO-Details.", e);
-            return;
+            LOG.debug("Bridge-HELLO als '{}' gesendet.", serverName);
         } catch (Exception e) {
-            LOG.warn("HELLO konnte nicht gesendet werden.");
-            LOG.debug("HELLO-Details.", e);
+            meldeHelloFehler(e);
             return;
         }
         try {
@@ -248,6 +245,19 @@ public final class KanalClient implements PluginMessageListener {
 
     public void mitVariante(String neueVariante) {
         this.variante = neueVariante == null ? "" : neueVariante.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    public String variante() {
+        return variante;
+    }
+
+    private void meldeHelloFehler(Exception fehler) {
+        long jetzt = System.currentTimeMillis();
+        long letzte = letzteHelloWarnung.get();
+        if (jetzt - letzte >= AUTH_WARN_INTERVALL_MILLIS && letzteHelloWarnung.compareAndSet(letzte, jetzt)) {
+            LOG.warn("HELLO konnte nicht gesendet werden: {}", fehler.getMessage());
+            LOG.debug("HELLO-Details.", fehler);
+        }
     }
 
     public void mitUpdateHandler(de.lightrixx.punish.bridge.JarEmpfaenger empfaenger) {
@@ -453,17 +463,7 @@ public final class KanalClient implements PluginMessageListener {
     }
 
     private boolean sendeAnProxy(byte[] paket) {
-        byte[] schluessel = bridgeZuProxySchluessel;
-        if (schluessel == null) {
-            long jetzt = System.currentTimeMillis();
-            long letzte = letzteAuthWarnung;
-            if (jetzt - letzte > AUTH_WARN_INTERVALL_MILLIS) {
-                letzteAuthWarnung = jetzt;
-                LOG.warn("Tunnel-Versand blockiert (netzwerk.tunnel-secret nicht gesetzt): "
-                        + "Fail-closed – eigenes Secret für diese Bridge setzen.");
-            } else {
-                LOG.debug("Tunnel-Versand ohne Secret blockiert (Fail-closed).");
-            }
+        if (bridgeZuProxySchluessel == null && (paket[0] & 0xFF) != Protokoll.HELLO) {
             throw new IllegalStateException("Tunnel-Versand ohne Secret blockiert "
                     + "(netzwerk.tunnel-secret fehlt).");
         }
@@ -535,6 +535,11 @@ public final class KanalClient implements PluginMessageListener {
                 return false;
             }
             throw new IllegalStateException("Kein Online-Spieler als Nachrichten-Träger.");
+        }
+        byte[] schluessel = bridgeZuProxySchluessel;
+        if (schluessel == null) {
+            throw new IllegalStateException("Tunnel-Versand ohne Secret blockiert "
+                    + "(netzwerk.tunnel-secret fehlt).");
         }
         byte[] versand;
         try {

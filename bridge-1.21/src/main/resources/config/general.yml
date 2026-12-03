@@ -3,7 +3,7 @@
 # =========================================================
 # Entwickelt von: lightrixx
 # Ordner: plugins/PunishSystemBridge/config/
-# PROXY-ONLY: Alles außer netzwerk.server-name und netzwerk.tunnel-secret wird
+# PROXY-ONLY: Alles außer backend-update, netzwerk.server-name und netzwerk.tunnel-secret wird
 # per Text-Sync vom Proxy übernommen (Zwischenspeicher config-sync/, sobald ein
 # Spieler online ist). Das tunnel-secret ist das EIGENE Secret dieser Bridge und
 # muss dem passenden Eintrag netzwerk.bridge-secrets.<servername> auf dem Proxy
@@ -46,6 +46,19 @@ netzwerk:
   # Das Geheimnis erscheint nie in Logs.
   # Mindestens 16 Zeichen Zufall; leere oder nach dem Trimmen kürzere Secrets werden abgewiesen.
   tunnel-secret: ""
+
+# --- Backend-Updates ohne Online-Spieler (lokal auf jeder Bridge einstellen) ---
+# Lädt beim Start und danach regelmäßig die passende Bridge-JAR direkt per HTTPS
+# aus stabilen GitHub Releases. SHA-256 wird geprüft; aktiv wird sie beim nächsten
+# regulären Serverstart. Der Server wird nicht automatisch neu gestartet.
+# Bei der ersten Umstellung diese Version einmalig manuell auf jeder Bridge installieren.
+# false: keine eigenen Downloads; die Verteilung durch den Proxy bleibt verfügbar.
+# intervall-minuten: 0 prüft nur einmal beim Start, sonst 1 bis 10080 Minuten.
+# Dieser Abschnitt wird beim Proxy-Text-Sync nicht überschrieben.
+backend-update:
+  auto-download: true
+  github-repository: "thelightrixx/PunishSystem"
+  intervall-minuten: 60
 
 # --- Rang-Gewichte (Hierarchie-Schutz) ---
 # Höherer Rang kann niedrigere bestrafen, nie umgekehrt.

@@ -355,6 +355,65 @@ class VelocityUpdateBefehlTest {
         return planer;
     }
 
+    @Test
+    void aktuellerProxyKannBackendUpdatesErneutVerteilen() throws Exception {
+        String version = "4.5.3";
+        byte[] daten = "gepruefte-bridge".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var nachrichten = Mockito.mock(MessageService.class);
+        var befehl = bauePruefBefehl(nachrichten, "v" + version,
+                java.util.Map.of("survival", "v4.5.2"));
+        var antwort = githubAntwort(release(version, false, false),
+                summen(version).replace(HASH, UpdateVerteilung.hashStill(daten)));
+        var verteilung = Mockito.mock(UpdateVerteilung.class);
+        befehl.setUpdateVerteilung(verteilung);
+        befehl.setHttpAbruf(new de.lightrixx.punish.update.HangarUpdateService.HttpAbruf() {
+            @Override
+            public String leseText(String url) throws Exception {
+                return antwort.leseText(url);
+            }
+
+            @Override
+            public byte[] ladeBytes(String url, long maxBytes) {
+                return daten;
+            }
+        });
+        var sender = Mockito.mock(de.lightrixx.punish.core.BefehlsSender.class);
+
+        befehl.ausfuehren(sender, new String[]{"apply", "confirm"});
+
+        Mockito.verify(verteilung).legeAb("v" + version, daten, daten);
+        Mockito.verify(verteilung).pushAnAlle(Mockito.any(BrueckenKanal.class));
+        Mockito.verify(nachrichten, Mockito.never()).senden(Mockito.eq(sender),
+                Mockito.eq(de.lightrixx.punish.core.MessageKeys.UPDATE_FEHLER), Mockito.anyMap());
+        Mockito.verify(nachrichten, Mockito.never()).senden(Mockito.eq(sender),
+                Mockito.eq(de.lightrixx.punish.core.MessageKeys.UPDATE_START_HOOK_FEHLT), Mockito.anyMap());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"v4.5.3", "v4.5.4"})
+    void gleichAktuelleOderNeuereBridgeErhaeltKeinenUpdatePush(String laufendeVersion) throws Exception {
+        var server = Mockito.mock(com.velocitypowered.api.proxy.server.RegisteredServer.class);
+        var info = Mockito.mock(com.velocitypowered.api.proxy.server.ServerInfo.class);
+        Mockito.when(server.getServerInfo()).thenReturn(info);
+        Mockito.when(info.getName()).thenReturn("lobby");
+        var pakete = new java.util.concurrent.CopyOnWriteArrayList<byte[]>();
+        var verteilung = new UpdateVerteilung(Mockito.mock(ProxyServer.class),
+                LoggerFactory.getLogger("UpdateVerteilungTest"), (ziel, paket) -> pakete.add(paket));
+        try {
+            verteilung.standEmpfangen(server, "lobby", "bridge-1.21", laufendeVersion);
+            verteilung.legeAb("v4.5.3", new byte[]{1}, new byte[]{2});
+            verteilung.pushVarianteAn(server, "bridge-1.21");
+            var feld = UpdateVerteilung.class.getDeclaredField("pool");
+            feld.setAccessible(true);
+            var pool = (java.util.concurrent.ExecutorService) feld.get(verteilung);
+            pool.shutdown();
+            assertTrue(pool.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(pakete.isEmpty());
+        } finally {
+            verteilung.schliessen();
+        }
+    }
+
     private static VelocityUpdateBefehl bauePruefBefehl(MessageService nachrichten, String version,
                                                         java.util.Map<String, String> serverVersionen) {
         var befehl = new VelocityUpdateBefehl(nachrichten, githubConfig("Release"),

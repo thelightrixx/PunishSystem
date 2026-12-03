@@ -40,6 +40,7 @@ public final class PunishBridge extends JavaPlugin {
     private volatile de.lightrixx.punish.bridge.TextEmpfaenger textEmpfaengerAktuell;
     private volatile de.lightrixx.punish.bridge.JarEmpfaenger jarEmpfaengerAktuell;
     private volatile boolean kiAusfallBereitsGemeldet;
+    private BridgeUpdater bridgeUpdater;
     private Object papiExpansion;
     private BanCache banCache;
     private MuteCache muteCache;
@@ -382,6 +383,9 @@ public final class PunishBridge extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (bridgeUpdater != null) {
+            bridgeUpdater.schliessen();
+        }
         if (chatfilterService != null) {
             try {
                 chatfilterService.close();
@@ -659,7 +663,7 @@ public final class PunishBridge extends JavaPlugin {
             if (getServer().getUpdateFolder().isBlank()) {
                 throw new IllegalStateException("Der Update-Ordner des Servers ist deaktiviert.");
             }
-            var empfaenger = new JarEmpfaenger(ordner, getFile().getName(), new JarEmpfaenger.Rueckmeldung() {
+            var empfaenger = new JarEmpfaenger(ordner, getFile().getName(), kanalClient.variante(), new JarEmpfaenger.Rueckmeldung() {
                 @Override
                 public void quittung(String variante, String version, boolean erfolg) {
                     try {
@@ -686,6 +690,20 @@ public final class PunishBridge extends JavaPlugin {
             });
             jarEmpfaengerAktuell = empfaenger;
             kanalClient.mitUpdateHandler(empfaenger);
+            BridgeKonfiguration config = bridgeKonfiguration;
+            if (config != null && config.backendUpdateAktiv()) {
+                var updater = new BridgeUpdater(liesPluginVersion(), kanalClient.variante(), empfaenger,
+                        de.lightrixx.punish.update.HangarUpdateService.standardAbruf());
+                bridgeUpdater = updater;
+                Runnable pruefung = () -> updater.pruefeMitLog(config.backendUpdateRepository());
+                long minuten = config.backendUpdateIntervallMinuten();
+                if (minuten > 0) {
+                    planer.intervallAsync(pruefung, 20L,
+                            de.lightrixx.punish.update.HangarUpdateService.ticksFuerIntervallMinuten(minuten));
+                } else {
+                    planer.spaeterAsync(pruefung, 20L);
+                }
+            }
         } catch (Exception e) {
             LOG.warn("Update-Empfänger konnte nicht eingerichtet werden.", e);
         }

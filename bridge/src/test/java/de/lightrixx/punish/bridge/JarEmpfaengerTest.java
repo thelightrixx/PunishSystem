@@ -71,7 +71,7 @@ class JarEmpfaengerTest {
         assertTrue(ziel.isFile());
         assertArrayEquals(inhalt, java.nio.file.Files.readAllBytes(ziel.toPath()),
                 "Das geschriebene Jar muss bytegleich zum gesendeten Inhalt sein");
-        assertFalse(new File(ordner, "PunishSystem-4.0-RC+011126-1853-bridge.jar.part").exists(),
+        assertFalse(new File(ordner, ".punishsystem/PunishSystem-4.0-RC+011126-1853-bridge.jar.part").exists(),
                 "Nach dem Abschluss darf keine .part-Datei zurückbleiben");
         assertEquals(1, quittungen.size());
         assertTrue(quittungen.get(0).erfolg());
@@ -107,7 +107,7 @@ class JarEmpfaengerTest {
             assertArrayEquals(inhalt, java.nio.file.Files.readAllBytes(updates.resolve(dateiname)));
             assertTrue(quittungen.getLast().erfolg());
             try (var dateien = java.nio.file.Files.list(updates)) {
-                assertEquals(1, dateien.count(), "Mehrere Updates dürfen keine doppelten JARs erzeugen.");
+                assertEquals(1, dateien.filter(java.nio.file.Files::isRegularFile).count(), "Mehrere Updates dürfen keine doppelten JARs erzeugen.");
             }
         }
     }
@@ -121,13 +121,13 @@ class JarEmpfaengerTest {
         empfaenger.empfangeMeta(meta);
         empfaenger.empfangeBlock(new Protokoll.UpdateBlock("bridge", 0, inhalt));
 
-        assertTrue(new File(ordner, "PunishSystem-4.0-T-bridge.jar.part").exists());
+        assertTrue(new File(ordner, ".punishsystem/PunishSystem-4.0-T-bridge.jar.part").exists());
 
         empfaenger.empfangeFertig(new Protokoll.UpdateFertig("bridge", "4.0-T", sha, inhalt.length));
         File ziel = new File(ordner, "PunishSystem-4.0-T-bridge.jar");
         assertTrue(ziel.isFile());
         assertArrayEquals(inhalt, java.nio.file.Files.readAllBytes(ziel.toPath()));
-        assertFalse(new File(ordner, "PunishSystem-4.0-T-bridge.jar.part").exists());
+        assertFalse(new File(ordner, ".punishsystem/PunishSystem-4.0-T-bridge.jar.part").exists());
         assertEquals(1, quittungen.size());
         assertTrue(quittungen.get(0).erfolg());
     }
@@ -135,6 +135,49 @@ class JarEmpfaengerTest {
     private static String sha256(byte[] daten) throws Exception {
         return HexFormat.of().formatHex(
                 MessageDigest.getInstance("SHA-256").digest(daten));
+    }
+
+    @Test
+    void vollstaendigeUngepruefteJarBleibtAusserhalbDerPaperUpdateSuche() throws Exception {
+        var puffer = new java.io.ByteArrayOutputStream();
+        try (var jar = new java.util.jar.JarOutputStream(puffer)) {
+            jar.putNextEntry(new java.util.jar.JarEntry("plugin.yml"));
+            jar.write("name: PunishSystemBridge\nversion: v4.5.3\nmain: Beispiel\n"
+                    .getBytes(StandardCharsets.UTF_8));
+            jar.closeEntry();
+        }
+        byte[] daten = puffer.toByteArray();
+        String hash = sha256(daten);
+        empfaenger.empfangeMeta(new Protokoll.UpdateMeta("bridge-1.21", "v4.5.3", daten.length, hash, 4096, 1));
+        empfaenger.empfangeBlock(new Protokoll.UpdateBlock("bridge-1.21", 0, daten));
+        try (var dateien = java.nio.file.Files.list(ordner.toPath())) {
+            assertTrue(dateien.noneMatch(java.nio.file.Files::isRegularFile),
+                    "Paper 1.21 darf vor dem geprüften Transferabschluss keine Update-Datei finden.");
+        }
+        assertTrue(quittungen.isEmpty());
+        empfaenger.empfangeFertig(new Protokoll.UpdateFertig("bridge-1.21", "v4.5.3", hash, daten.length));
+        assertTrue(quittungen.getLast().erfolg());
+        assertArrayEquals(daten, java.nio.file.Files.readAllBytes(
+                ordner.toPath().resolve(JarEmpfaenger.dateinameFuer("bridge-1.21", "v4.5.3"))));
+    }
+
+    @Test
+    void falschePlattformWirdVorDemSchreibenAbgewiesen() throws Exception {
+        var empfang = new JarEmpfaenger(ordner, "installiert.jar", "bridge-1.21", new JarEmpfaenger.Rueckmeldung() {
+            @Override
+            public void quittung(String v, String version, boolean erfolg) {
+                quittungen.add(new Protokoll.UpdateQuittung(v, version, erfolg));
+            }
+
+            @Override
+            public void standMelden() {
+            }
+        });
+        byte[] daten = {1, 2, 3};
+        empfang.empfangeMeta(new Protokoll.UpdateMeta("bridge", "v4.5.3", daten.length, sha256(daten), 4096, 1));
+        empfang.empfangeBlock(new Protokoll.UpdateBlock("bridge", 0, daten));
+        assertFalse(new File(ordner, "installiert.jar").exists());
+        assertEquals(List.of(new Protokoll.UpdateQuittung("bridge", "v4.5.3", false)), quittungen);
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -172,7 +215,7 @@ class JarEmpfaengerTest {
             assertTrue(quittungen.stream().anyMatch(q -> !q.erfolg()));
         }
         assertArrayEquals(alt, java.nio.file.Files.readAllBytes("ziel".equals(fehler) ? ziel.resolve("vorher") : ziel));
-        assertFalse(java.nio.file.Files.exists(ziel.resolveSibling(ziel.getFileName() + ".part")));
+        assertFalse(java.nio.file.Files.exists(ordner.toPath().resolve(".punishsystem").resolve(ziel.getFileName() + ".part")));
         if ("ziel".equals(fehler)) {
             java.nio.file.Files.delete(ziel.resolve("vorher"));
             java.nio.file.Files.delete(ziel);

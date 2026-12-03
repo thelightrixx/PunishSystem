@@ -29,7 +29,10 @@ public final class JarEmpfaenger {
 
     private final File updateOrdner;
     private final String jarDateiname;
+    private final String jarVariante;
     private final Rueckmeldung rueckmeldung;
+    private String bereitVersion = "";
+    private boolean lokalerTransfer;
     private Transfer aktiv;
 
     private static final class Transfer {
@@ -62,8 +65,16 @@ public final class JarEmpfaenger {
     }
 
     public JarEmpfaenger(File updateOrdner, String jarDateiname, Rueckmeldung rueckmeldung) {
+        this(updateOrdner, jarDateiname, "", rueckmeldung);
+    }
+
+    public JarEmpfaenger(File updateOrdner, String jarDateiname, String jarVariante, Rueckmeldung rueckmeldung) {
         this.updateOrdner = Objects.requireNonNull(updateOrdner, "Der Update-Ordner darf nicht null sein.");
         this.jarDateiname = Objects.requireNonNull(jarDateiname, "Der JAR-Dateiname darf nicht null sein.");
+        this.jarVariante = Objects.requireNonNull(jarVariante, "Die JAR-Variante darf nicht null sein.");
+        if (!jarVariante.isEmpty() && !Protokoll.UPDATE_VARIANTEN.contains(jarVariante)) {
+            throw new IllegalArgumentException("Unbekannte Bridge-Variante.");
+        }
         if (!jarDateiname.isEmpty() && (jarDateiname.contains("/") || jarDateiname.contains("\\")
                 || jarDateiname.contains("\n") || jarDateiname.contains("\r")
                 || !jarDateiname.toLowerCase(java.util.Locale.ROOT).endsWith(".jar"))) {
@@ -74,16 +85,26 @@ public final class JarEmpfaenger {
 
     public synchronized void empfangeMeta(Protokoll.UpdateMeta meta) {
         Objects.requireNonNull(meta, "Die Meta darf nicht null sein.");
-        abbrechen();
-        if (!istEmpfangsZulaessig(meta.variante(), meta.version())) {
+        if (!istEmpfangsZulaessig(meta.variante(), meta.version())
+                || (!jarVariante.isEmpty() && !jarVariante.equals(meta.variante()))) {
             LOG.warn("Update-Meta mit unzulässigem Dateinamen abgewiesen (Variante '{}', Version '{}').",
                     meta.variante(), meta.version());
             meldeQuittung(meta.variante(), meta.version(), false);
             return;
         }
+        if (de.lightrixx.punish.update.UpdateVergleich.neuerVerfuegbar(meta.version(), bereitVersion)
+                && Files.isRegularFile(new File(updateOrdner, zielDateiname(meta.variante(), bereitVersion)).toPath())) {
+            LOG.warn("Älteres Bridge-Update {} verworfen; {} ist bereits vorgemerkt.", meta.version(), bereitVersion);
+            meldeQuittung(meta.variante(), meta.version(), false);
+            return;
+        }
+        abbrechen();
         try {
-            Files.createDirectories(updateOrdner.toPath());
-            File teil = new File(updateOrdner, zielDateiname(meta.variante(), meta.version()) + ".part");
+            // Paper 1.21 durchsucht auch Dateien ohne .jar-Endung. Ungeprüfte Transfers
+            // gehören deshalb in ein Unterverzeichnis außerhalb seiner Update-Suche.
+            var staging = updateOrdner.toPath().resolve(".punishsystem");
+            Files.createDirectories(staging);
+            File teil = staging.resolve(zielDateiname(meta.variante(), meta.version()) + ".part").toFile();
             try {
                 Files.deleteIfExists(teil.toPath());
             } catch (Exception e) {
@@ -146,7 +167,11 @@ public final class JarEmpfaenger {
         try {
             laufend.ausgabe.close();
         } catch (Exception e) {
-            LOG.debug("Update-Part-Datei konnte nicht geschlossen werden.", e);
+            LOG.warn("Update-Part-Datei konnte nicht abgeschlossen werden.", e);
+            aktiv = null;
+            loescheStill(laufend.teilDatei);
+            meldeQuittung(variante, version, false);
+            return;
         }
         aktiv = null;
         try {
@@ -170,14 +195,17 @@ public final class JarEmpfaenger {
             try {
                 Files.move(laufend.teilDatei.toPath(), ziel.toPath(),
                         StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (Exception e) {
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
                 Files.move(laufend.teilDatei.toPath(), ziel.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
+            bereitVersion = version;
             LOG.info("Update-Datei bereitgestellt ('{}', {} Bytes). Der Server übernimmt die JAR "
                     + "beim nächsten Start aus seinem Update-Ordner.", ziel.getAbsolutePath(), laufend.groesse);
             meldeQuittung(variante, version, true);
             try {
-                rueckmeldung.standMelden();
+                if (!lokalerTransfer) {
+                    rueckmeldung.standMelden();
+                }
             } catch (Exception e) {
                 LOG.debug("Update-Stand-Meldung fehlgeschlagen.", e);
             }
@@ -200,6 +228,45 @@ public final class JarEmpfaenger {
             LOG.debug("Update-Part-Datei konnte nicht geschlossen werden.", e);
         }
         loescheStill(laufend.teilDatei);
+    }
+
+    public synchronized boolean istBereit(String variante, String version, String hash) throws java.io.IOException {
+        var ziel = new File(updateOrdner, zielDateiname(variante, version)).toPath();
+        if (!version.equals(bereitVersion) || !Files.isRegularFile(ziel)) {
+            return false;
+        }
+        try {
+            var digest = MessageDigest.getInstance("SHA-256");
+            try (var in = new java.security.DigestInputStream(Files.newInputStream(ziel), digest)) {
+                in.transferTo(OutputStream.nullOutputStream());
+            }
+            return hash.equalsIgnoreCase(HexFormat.of().formatHex(digest.digest()));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 fehlt.", e);
+        }
+    }
+
+    public synchronized void stelleBereit(String variante, String version, byte[] daten, String hash)
+            throws java.io.IOException {
+        Objects.requireNonNull(daten, "Die Update-Daten dürfen nicht null sein.");
+        // Ein HTTPS-Download ist kein Proxy-Transfer. Unter der Empfängersperre
+        // darf insbesondere kein Rückruf auf den Serverthread warten.
+        lokalerTransfer = true;
+        try {
+            int chunk = 30000;
+            empfangeMeta(new Protokoll.UpdateMeta(variante, version, daten.length, hash, chunk,
+                    (daten.length + chunk - 1) / chunk));
+            for (int von = 0, index = 0; von < daten.length; von += chunk, index++) {
+                empfangeBlock(new Protokoll.UpdateBlock(variante, index,
+                        java.util.Arrays.copyOfRange(daten, von, Math.min(daten.length, von + chunk))));
+            }
+            empfangeFertig(new Protokoll.UpdateFertig(variante, version, hash, daten.length));
+            if (!istBereit(variante, version, hash)) {
+                throw new java.io.IOException("Bridge-Update " + version + " konnte nicht bereitgestellt werden.");
+            }
+        } finally {
+            lokalerTransfer = false;
+        }
     }
 
     static boolean istEmpfangsZulaessig(String variante, String version) {
@@ -230,6 +297,9 @@ public final class JarEmpfaenger {
     }
 
     private void meldeQuittung(String variante, String version, boolean erfolg) {
+        if (lokalerTransfer) {
+            return;
+        }
         try {
             rueckmeldung.quittung(variante, version, erfolg);
         } catch (Exception e) {
