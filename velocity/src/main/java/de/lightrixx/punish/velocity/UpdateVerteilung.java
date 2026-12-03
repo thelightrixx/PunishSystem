@@ -26,6 +26,7 @@ public final class UpdateVerteilung {
     private final ExecutorService pool;
     private final Set<String> laufend = ConcurrentHashMap.newKeySet();
     private final Map<String, Boolean> quittungen = new ConcurrentHashMap<>();
+    private final Map<String, String> laufendeVersionen = new ConcurrentHashMap<>();
     private volatile byte[] bridgeBytes;
     private volatile byte[] bridge121Bytes;
     private volatile String bridgeHash = "";
@@ -61,6 +62,13 @@ public final class UpdateVerteilung {
     }
 
     public void standEmpfangen(RegisteredServer server, String kanonisch, String variante) {
+        standEmpfangen(server, kanonisch, variante, "");
+    }
+
+    public void standEmpfangen(RegisteredServer server, String kanonisch, String variante, String laufendeVersion) {
+        if (server != null && laufendeVersion != null && !laufendeVersion.isBlank()) {
+            laufendeVersionen.put(serverName(server), laufendeVersion);
+        }
         if (server == null || !bereit()) {
             return;
         }
@@ -94,7 +102,14 @@ public final class UpdateVerteilung {
             String variante = "";
             try {
                 variante = kanal == null ? "" : kanal.bridgeVarianten().getOrDefault(kanonisch, "");
+                if (kanal != null) {
+                    String laufendeVersion = kanal.bridgeVersionen().get(kanonisch);
+                    if (laufendeVersion != null) {
+                        laufendeVersionen.put(kanonisch, laufendeVersion);
+                    }
+                }
             } catch (Exception e) {
+                logger.debug("Bridge-Stand für '{}' konnte nicht gelesen werden.", kanonisch, e);
                 variante = "";
             }
             pushAn(server, kanonisch, variante);
@@ -119,6 +134,11 @@ public final class UpdateVerteilung {
             return;
         }
         String v = variante.trim().toLowerCase(java.util.Locale.ROOT);
+        String aktuell = laufendeVersionen.get(serverName(server));
+        if (de.lightrixx.punish.util.PluginVersion.tryParse(aktuell).isPresent()
+                && !de.lightrixx.punish.update.UpdateVergleich.neuerVerfuegbar(aktuell, version)) {
+            return;
+        }
         if (Boolean.TRUE.equals(quittungen.get(serverName(server)))) {
             return;
         }

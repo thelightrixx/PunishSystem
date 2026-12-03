@@ -41,7 +41,7 @@ public final class BridgeKonfiguration implements Konfiguration {
             "prefix", "netzwerk", "befehle", "anzeige-zone", "schutz", "offline-resolution",
             "speicher", "verstoesse", "limits", "bestaetigungen", "history", "mute", "tab",
             "vorschlaege", "defaults", "reports", "rang-buendel", "rang-gewicht", "strafkatalog",
-            "config-version");
+            "backend-update", "config-version");
 
     private final JavaPlugin plugin;
     private final de.lightrixx.punish.storage.YamlUtil yamlUtil;
@@ -248,6 +248,9 @@ public final class BridgeKonfiguration implements Konfiguration {
                 }
                 for (String key : proxy.getKeys(true)) {
                     try {
+                        if (key.equals("backend-update") || key.startsWith("backend-update.")) {
+                            continue;
+                        }
                         if (proxy.isConfigurationSection(key)) {
                             continue;
                         }
@@ -1057,6 +1060,18 @@ public final class BridgeKonfiguration implements Konfiguration {
         } catch (Exception e) {
             return "";
         }
+    }
+
+    public boolean backendUpdateAktiv() {
+        return konfiguration.getBoolean("backend-update.auto-download", true);
+    }
+
+    public String backendUpdateRepository() {
+        return konfiguration.getString("backend-update.github-repository", "thelightrixx/PunishSystem").trim();
+    }
+
+    public long backendUpdateIntervallMinuten() {
+        return Math.min(Math.max(konfiguration.getLong("backend-update.intervall-minuten", 60L), 0L), 10080L);
     }
 
     @Override

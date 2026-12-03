@@ -1224,6 +1224,7 @@ public final class StrafListener {
                     try {
                         Protokoll.UpdateStand stand = Protokoll.leseUpdateStand(paket.nutzdaten());
                         String kanonisch = server.getServerInfo().getName();
+                        kanal.merkeUpdateVersion(kanonisch, stand.version());
                         kanal.merkeBridgeVariante(kanonisch, stand.variante());
                         UpdateVerteilung verteilung = updateVerteilung;
                         if (verteilung != null && verteilung.bereit()) {
@@ -1231,7 +1232,7 @@ public final class StrafListener {
                             try {
                                 planer.aufgabeAsync(() -> {
                                     try {
-                                        ziel.standEmpfangen(server, kanonisch, stand.variante());
+                                        ziel.standEmpfangen(server, kanonisch, stand.variante(), stand.version());
                                     } catch (Exception e) {
                                         logger.debug("Update-Stand fehlgeschlagen.", e);
                                     }

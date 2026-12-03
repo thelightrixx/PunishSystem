@@ -37,8 +37,9 @@ class KanalHelloTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"true,false", "false,false", "true,true", "false,true"})
-    void leererServerBleibtStillUndVersuchtBeimBeitrittErneut(boolean serverThread, boolean versandFehler)
+    @org.junit.jupiter.params.provider.CsvSource({"true,false,true", "false,false,true", "true,true,true", "false,true,true",
+            "true,false,false", "false,false,false"})
+    void leererServerBleibtStillUndVersuchtBeimBeitrittErneut(boolean serverThread, boolean versandFehler, boolean mitSecret)
             throws Exception {
         var plugin = mock(Plugin.class);
         var server = mock(Server.class);
@@ -77,7 +78,9 @@ class KanalHelloTest {
                 org.mockito.Mockito.CALLS_REAL_METHODS)) {
             factory.when(() -> org.slf4j.LoggerFactory.getLogger(isoliert)).thenReturn(logger);
             var client = isoliert.getConstructor(Plugin.class, MuteCache.class).newInstance(plugin, new MuteCache());
-            isoliert.getMethod("setTunnelSecret", String.class).invoke(client, "test-bridge-secret");
+            if (mitSecret) {
+                isoliert.getMethod("setTunnelSecret", String.class).invoke(client, "test-bridge-secret");
+            }
             var hello = isoliert.getMethod("sendeHello", String.class);
             org.mockito.Mockito.clearInvocations(logger);
             for (int i = 0; i < 20; i++) {
@@ -86,10 +89,17 @@ class KanalHelloTest {
             org.mockito.Mockito.verifyNoInteractions(logger, spieler);
             online.set(List.of(spieler));
             hello.invoke(client, "lobby");
-            verify(spieler, times(versandFehler ? 1 : 4)).sendPluginMessage(
+            verify(spieler, times(!mitSecret ? 0 : versandFehler ? 1 : 4)).sendPluginMessage(
                     eq(plugin), eq(Protokoll.KANAL), org.mockito.ArgumentMatchers.any());
-            assertEquals(versandFehler, org.mockito.Mockito.mockingDetails(logger).getInvocations().stream()
+            assertEquals(versandFehler || !mitSecret, org.mockito.Mockito.mockingDetails(logger).getInvocations().stream()
                     .anyMatch(inv -> inv.getMethod().getName().equals("warn")));
+            if (versandFehler || !mitSecret) {
+                org.mockito.Mockito.clearInvocations(logger);
+                for (int i = 0; i < 20; i++) {
+                    hello.invoke(client, "lobby");
+                }
+                org.mockito.Mockito.verifyNoInteractions(logger);
+            }
             online.set(List.of());
             org.mockito.Mockito.clearInvocations(logger, spieler);
             hello.invoke(client, "lobby");

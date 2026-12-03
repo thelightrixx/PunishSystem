@@ -103,7 +103,8 @@ class TextEmpfaengerTest {
         File config = new File(datenOrdner, "config");
         config.mkdirs();
         Files.writeString(new File(config, "general.yml").toPath(),
-                "prefix: \"lokal\"\nnetzwerk:\n  server-name: \"lobby\"\n",
+                "prefix: \"lokal\"\nnetzwerk:\n  server-name: \"lobby\"\n"
+                        + "backend-update:\n  auto-download: false\n  github-repository: lokal/updates\n  intervall-minuten: 17\n",
                 StandardCharsets.UTF_8);
         for (String name : new String[]{"messages.yml", "screens.yml", "broadcasts.yml", "gui.yml"}) {
             Files.writeString(new File(config, name).toPath(), "x: 1\n", StandardCharsets.UTF_8);
@@ -111,11 +112,15 @@ class TextEmpfaengerTest {
         File sync = new File(datenOrdner, "config-sync");
         sync.mkdirs();
         Files.writeString(new File(sync, "general.yml").toPath(),
-                "prefix: \"proxy\"\nnetzwerk:\n  server-liste: []\n",
+                "prefix: \"proxy\"\nnetzwerk:\n  server-liste: []\n"
+                        + "backend-update:\n  auto-download: true\n  github-repository: proxy/fremd\n  intervall-minuten: 1\n",
                 StandardCharsets.UTF_8);
         BridgeKonfiguration konfiguration = new BridgeKonfiguration(plugin);
         konfiguration.laden();
         assertEquals("proxy", konfiguration.praefix());
         assertEquals("lobby", konfiguration.serverName());
+        assertFalse(konfiguration.backendUpdateAktiv());
+        assertEquals("lokal/updates", konfiguration.backendUpdateRepository());
+        assertEquals(17L, konfiguration.backendUpdateIntervallMinuten());
     }
 }

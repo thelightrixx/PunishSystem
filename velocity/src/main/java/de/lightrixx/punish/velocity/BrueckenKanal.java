@@ -503,6 +503,10 @@ public final class BrueckenKanal {
         return java.util.Map.copyOf(bridgeVersionen);
     }
 
+    public void merkeUpdateVersion(String server, String version) {
+        merkeBridgeVersion(server, version);
+    }
+
     public java.util.Set<String> gemeldeteBridges() {
         return java.util.Set.copyOf(helloBekannt);
     }
@@ -1044,7 +1048,7 @@ public final class BrueckenKanal {
         UpdateVerteilung updates = updateVerteilung;
         if (updates != null) {
             try {
-                updates.standEmpfangen(server, kanonisch, variante);
+                updates.standEmpfangen(server, kanonisch, variante, bridgePluginVersion);
             } catch (Exception e) {
                 logger.debug("Update-Stand nach HELLO fehlgeschlagen.", e);
             }

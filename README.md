@@ -1,4 +1,4 @@
-# PunishSystem v4.5.2
+# PunishSystem v4.5.3
 
 PunishSystem verwaltet die Moderation eines Minecraft-Netzwerks mit Velocity und Paper/Purpur. Auf dem Proxy liegen Befehle, Konfiguration und Strafdaten. Eine Bridge auf jedem Backend setzt die Strafen durch und ergänzt Menüs, Chatfilter und PlaceholderAPI.
 
@@ -26,9 +26,9 @@ Der [Schnellstart](docs/index.html#/schnellstart) führt durch einen Moderations
 
 ## Betrieb und Updates
 
-Updates auf dem Proxy benötigen unter Linux einen Start-Hook; die Backends verwenden ihren Update-Ordner. Lies dafür [Betrieb und Updates](docs/index.html#/betrieb), bevor du `/punish-update apply confirm` verwendest.
+Ab v4.5.3 laden laufende Backends stabile Updates selbst per HTTPS, auch ohne Online-Spieler. Jede Bridge behält ihre Plattformvariante und bereitet die geprüfte JAR im Server-Update-Ordner für den nächsten Neustart vor. Die lokalen Einstellungen stehen unter `backend-update` in der Bridge-`config/general.yml`; `auto-download: false` schaltet eigene Downloads ab. Der Proxy verwendet weiterhin `/punish-update apply confirm` und unter Linux einen Start-Hook. Lies dafür [Betrieb und Updates](docs/index.html#/betrieb).
 
-Die frühere Veröffentlichung v4.5.2 wurde zurückgezogen, weil sie nur Änderungen an Werkzeugen und Dokumentation enthielt. Der aktuelle Release v4.5.2 ergänzt den Vorlagenalias `/ps`. Falls du die frühere Ausgabe installiert hast, ersetze ihre JARs manuell durch die aktuellen Dateien; gleiche Versionsnummern erkennt der Updater nicht als Update.
+Für den Einstieg in den spielerlosen Download alle Module einmalig bei gestoppten Servern auf v4.5.3 aktualisieren. Danach prüfen Backends beim Start und standardmäßig alle 60 Minuten auf neue stabile Releases. Die Freigabe am Proxy und der Backend-Download sind unabhängig; den Proxy ebenfalls auf denselben Stand bringen. HELLO, Straf- und Text-Sync verwenden weiterhin Plugin Messaging und brauchen eine Spielerverbindung.
 
 <!-- SHARED:readme-update-note -->
 Lies vor einem Update den [Changelog](docs/index.html#/changelog). [Speicherung und Sicherungen](docs/index.html#/speicher) nennt die zusammengehörigen Daten; [Betrieb und Updates](docs/index.html#/betrieb) beschreibt Vorbereitung, Neustart und Wiederherstellung.
@@ -46,7 +46,7 @@ Direkt zu [Installation](docs/index.html#/installation), [Schnellstart](docs/ind
 
 ## Download und eigener Build
 
-Im [Release v4.5.2](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.2) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation.
+Im [Release v4.5.3](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.3) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation.
 
 <!-- SHARED:readme-build -->
 Zum Bauen brauchst du JDK 25 oder neuer und Python ab 3.10. Unter Windows führt `build_all_jars.bat nobump ci` alle Prüfungen aus und stellt die Ergebnisse in `dist/` bereit. Maven wird gefunden oder als Version 3.9.11 heruntergeladen. Die [Entwicklungsanleitung](docs/index.html#/projektstandard) beschreibt auch den Build unter Linux und macOS. Ein Build erhöht keine Versionsnummer.
