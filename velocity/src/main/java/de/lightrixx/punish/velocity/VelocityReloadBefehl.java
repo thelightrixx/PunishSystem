@@ -345,6 +345,8 @@ public final class VelocityReloadBefehl extends PunishCommand {
                             BrueckenKanal kanal = brueckenKanal;
                             if (kanal != null) {
                                 kanal.setBridgeSecrets(konfiguration.brueckenSecrets());
+                                kanal.konfiguriereDirekt(konfiguration.direktAktiv(),
+                                        konfiguration.direktHost(), konfiguration.direktPort());
                             }
                         } catch (Exception e) {
                             teilfehler.add("Tunnel-Signatur");

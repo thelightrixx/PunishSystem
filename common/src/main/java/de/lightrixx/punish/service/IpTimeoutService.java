@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.MessageKeys;
@@ -76,6 +78,11 @@ public final class IpTimeoutService {
         return false;
     }
 
+    private boolean istAktuell(IpTimeoutRecord record) {
+        return repository.finden(record.ip(), record.scope()).filter(record::equals)
+                .filter(strafe -> strafe.istAktiv(System.currentTimeMillis())).isPresent();
+    }
+
     public boolean timeoutVerhaengen(String ip, long dauerMillis, String grund, String ausfuehrer) {
         return timeoutVerhaengen(ip, dauerMillis, grund, ausfuehrer,
                 ServerScope.unbekannt(), ServerScope.UNBEKANNT_WERT);
@@ -88,6 +95,9 @@ public final class IpTimeoutService {
 
     public boolean timeoutVerhaengen(String ip, long dauerMillis, String grund, String ausfuehrer,
                                      ServerScope scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(repository.ioExecutor(), () -> timeoutVerhaengen(ip, dauerMillis, grund, ausfuehrer, scope, herkunft, silent));
+        }
         ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
@@ -140,7 +150,7 @@ public final class IpTimeoutService {
         Runnable wirkung = () -> {
             kickHelper.onlineSpielerMitIpKickenMitScreen(kanonisch, grund, ausfuehrer,
                     dauerMillis, ablaufFuerWirkung, MessageKeys.SCREEN_IP_TIMEOUT,
-                    ProtectionService.IgnoreTyp.TIMEOUT, record.scope());
+                    ProtectionService.IgnoreTyp.TIMEOUT, record.scope(), () -> istAktuell(record));
             try {
                 historyService.hinzufuegen(HistoryType.IP_TIMEOUT, ausfuehrer, kanonisch, grund, ablaufFuerWirkung,
                         wirksam, herkunftNorm, silent);
@@ -154,21 +164,7 @@ public final class IpTimeoutService {
                     wirksam, herkunftNorm);
         };
 
-        if (verzeichnis.darfDirektAusfuehren()) {
-            wirkung.run();
-            return true;
-        }
-        if (taskScheduler != null && !taskScheduler.istGeschlossen()) {
-            try {
-                taskScheduler.aufgabe(wirkung);
-            } catch (Exception e) {
-                LOG.warn("IP-Timeout-Wirkung für {} konnte nicht geplant werden (Timeout bleibt aktiv).",
-                        kanonisch, e);
-            }
-            return true;
-        }
-        LOG.warn("timeoutVerhaengen (IP) für {} außerhalb des Primary-Threads ohne Scheduler – "
-                + "Timeout gespeichert, Kick/Meldung entfallen.", kanonisch);
+        wirkung.run();
         return true;
     }
 
@@ -178,6 +174,9 @@ public final class IpTimeoutService {
 
     public boolean timeoutAufheben(String ip, String ausfuehrer, ServerScope scope, String herkunft,
                                    boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(repository.ioExecutor(), () -> timeoutAufheben(ip, ausfuehrer, scope, herkunft, silent));
+        }
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         String kanonisch;
         try {
@@ -235,6 +234,9 @@ public final class IpTimeoutService {
 
     public Optional<IpTimeoutRecord> bearbeiten(String ip, long dauerMillis, String grund, String ausfuehrer,
                                                 ServerScope scopeSelektor, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(repository.ioExecutor(), () -> bearbeiten(ip, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent));
+        }
         Objects.requireNonNull(scopeSelektor, "Der Scope-Selektor darf nicht null sein.");
         String kanonisch;
         try {
@@ -276,19 +278,9 @@ public final class IpTimeoutService {
             return Optional.empty();
         }
 
-        if (verzeichnis.darfDirektAusfuehren()) {
-            kickHelper.onlineSpielerMitIpKickenMitScreen(kanonisch, neu.grund(), ausfuehrer,
-                    dauerMillis, ablaufAm, MessageKeys.SCREEN_IP_TIMEOUT,
-                    ProtectionService.IgnoreTyp.TIMEOUT, neu.scope());
-        } else if (taskScheduler != null && !taskScheduler.istGeschlossen()) {
-            try {
-                taskScheduler.aufgabe(() -> kickHelper.onlineSpielerMitIpKickenMitScreen(
-                        kanonisch, neu.grund(), ausfuehrer, dauerMillis, ablaufAm,
-                        MessageKeys.SCREEN_IP_TIMEOUT, ProtectionService.IgnoreTyp.TIMEOUT, neu.scope()));
-            } catch (IllegalStateException e) {
-                LOG.warn("IP-Timeout-Edit-Kick für {} konnte nach Shutdown nicht geplant werden.", kanonisch);
-            }
-        }
+        kickHelper.onlineSpielerMitIpKickenMitScreen(kanonisch, neu.grund(), ausfuehrer,
+                dauerMillis, ablaufAm, MessageKeys.SCREEN_IP_TIMEOUT,
+                ProtectionService.IgnoreTyp.TIMEOUT, neu.scope(), () -> istAktuell(neu));
 
         Map<String, String> platzhalter = new HashMap<>();
         platzhalter.put("ip", kanonisch);
@@ -359,6 +351,9 @@ public final class IpTimeoutService {
     }
 
     public int bereinigeAbgelaufeneFuerIp(String ip, String ausfuehrer) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(repository.ioExecutor(), () -> bereinigeAbgelaufeneFuerIp(ip, ausfuehrer));
+        }
         int anzahl = 0;
         for (IpTimeoutRecord kandidat : List.copyOf(repository.alleFuer(ip))) {
             if (kandidat == null || !kandidat.istAbgelaufen(System.currentTimeMillis())) {
@@ -390,6 +385,9 @@ public final class IpTimeoutService {
     }
 
     public int bereinigeAbgelaufeneMitHistory(String ausfuehrer) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(repository.ioExecutor(), () -> bereinigeAbgelaufeneMitHistory(ausfuehrer));
+        }
         long jetzt = System.currentTimeMillis();
         List<IpTimeoutRecord> kandidaten;
         try {

@@ -45,7 +45,7 @@ public final class ReportRepository {
     private static final String SCHLUESSEL_BEARBEITET_AM = "bearbeitet-am";
     private static final String SCHLUESSEL_CLOSE_GRUND = "close-grund";
 
-    private volatile ConcurrentHashMap<Long, ReportRecord> reports = new ConcurrentHashMap<>();
+    private volatile Map<Long, ReportRecord> reports = new ConcurrentHashMap<>();
     private final AtomicLong zaehler = new AtomicLong(0);
     private volatile List<Object> rohQuarantaene = List.of();
 
@@ -69,6 +69,32 @@ public final class ReportRepository {
         this.yamlSpeicher = null;
     }
 
+
+    public IoExecutor ioExecutor() {
+        return ioExecutor;
+    }
+
+    private Map<Long, ReportRecord> bestand() {
+        return SpeicherTransaktion.karte(this, reports);
+    }
+
+    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+        return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
+            SpeicherTransaktion.sichereArbeitskarte(this, reports, (vorher, geaendert) -> {
+            if (mysql == null) {
+                persistiere();
+            } else {
+                for (var key : geaendert) {
+                    var alt = vorher.get(key);
+                    if (alt == null) { loescheZeileNachMysql(key); }
+                    else { upsertZeileNachMysql(alt); }
+                }
+            }
+            }, neu -> reports = neu);
+            return arbeit.get();
+        });
+    }
+
     public boolean istMysql() {
         return mysql != null;
     }
@@ -89,7 +115,7 @@ public final class ReportRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            int alteGroesse = reports.size();
+            int alteGroesse = bestand().size();
             long alterZaehler = zaehler.get();
             YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
             Map<String, Object> daten = ladeStatus.daten();
@@ -156,31 +182,34 @@ public final class ReportRepository {
 
     public ReportRecord hinzufuegen(UUID zielUuid, String zielName, UUID reporterUuid,
                                     String reporterName, String grund, String server) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> hinzufuegen(zielUuid, zielName, reporterUuid, reporterName, grund, server));
+        }
         Objects.requireNonNull(zielUuid, "Die Ziel-UUID darf nicht null sein.");
         Objects.requireNonNull(zielName, "Der Zielname darf nicht null sein.");
         Objects.requireNonNull(reporterName, "Der Reportername darf nicht null sein.");
         Objects.requireNonNull(grund, "Der Grund darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
-            if (reports.size() >= MAX_REPORTS_GESAMT) {
-                List<Long> loeschbar = reports.values().stream()
+            if (bestand().size() >= MAX_REPORTS_GESAMT) {
+                List<Long> loeschbar = bestand().values().stream()
                         .filter(r -> r != null && !r.istOffen())
                         .sorted(Comparator.comparingLong(ReportRecord::id))
                         .map(ReportRecord::id)
-                        .limit((long) reports.size() - MAX_REPORTS_GESAMT + 100L)
+                        .limit((long) bestand().size() - MAX_REPORTS_GESAMT + 100L)
                         .toList();
                 for (Long id : loeschbar) {
-                    reports.remove(id);
+                    bestand().remove(id);
                     if (mysql != null) {
                         final long verdrangt = id;
                         ioExecutor.ausfuehren(() -> loescheZeileNachMysql(verdrangt));
                     }
                 }
-                if (reports.size() >= MAX_REPORTS_GESAMT) {
-                    throw new IllegalStateException("Report-Limit erreicht (" + reports.size()
+                if (bestand().size() >= MAX_REPORTS_GESAMT) {
+                    throw new IllegalStateException("Report-Limit erreicht (" + bestand().size()
                             + " Einträge, alle offen): älteste offene Reports werden nicht verdrängt.");
                 } else {
-                    LOG.warn("Report-Limit erreicht ({} Einträge). Älteste geschlossene Reports verdrängt.", reports.size());
+                    LOG.warn("Report-Limit erreicht ({} Einträge). Älteste geschlossene Reports verdrängt.", bestand().size());
                 }
             }
             long id = zaehler.incrementAndGet();
@@ -188,7 +217,7 @@ public final class ReportRepository {
                     reporterUuid, reporterName.trim(), grund.trim(),
                     server == null || server.isBlank() ? "unbekannt" : server.trim(),
                     System.currentTimeMillis(), ReportStatus.OFFEN, "", 0L, "");
-            reports.put(id, neu);
+            bestand().put(id, neu);
             if (mysql != null) {
                 final ReportRecord snapshot = neu;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -202,19 +231,19 @@ public final class ReportRepository {
     }
 
     public Optional<ReportRecord> findenNachId(long id) {
-        ReportRecord record = reports.get(id);
+        ReportRecord record = bestand().get(id);
         return Optional.ofNullable(record);
     }
 
     public List<ReportRecord> alle() {
-        return reports.values().stream()
+        return bestand().values().stream()
                 .filter(Objects::nonNull)
                 .sorted(Comparator.comparingLong(ReportRecord::id).reversed())
                 .toList();
     }
 
     public List<ReportRecord> offene() {
-        return reports.values().stream()
+        return bestand().values().stream()
                 .filter(Objects::nonNull)
                 .filter(ReportRecord::istOffen)
                 .sorted(Comparator.comparingLong(ReportRecord::id).reversed())
@@ -223,7 +252,7 @@ public final class ReportRepository {
 
     public List<ReportRecord> alleFuer(UUID zielUuid) {
         Objects.requireNonNull(zielUuid, "Die Ziel-UUID darf nicht null sein.");
-        return reports.values().stream()
+        return bestand().values().stream()
                 .filter(r -> r != null && zielUuid.equals(r.zielUuid()))
                 .sorted(Comparator.comparingLong(ReportRecord::id).reversed())
                 .toList();
@@ -234,7 +263,7 @@ public final class ReportRepository {
             return 0;
         }
         int anzahl = 0;
-        for (ReportRecord record : reports.values()) {
+        for (ReportRecord record : bestand().values()) {
             if (record != null && record.istOffen() && reporterUuid.equals(record.reporterUuid())) {
                 anzahl++;
             }
@@ -246,7 +275,7 @@ public final class ReportRepository {
         if (reporterUuid == null || zielUuid == null) {
             return Optional.empty();
         }
-        return reports.values().stream()
+        return bestand().values().stream()
                 .filter(r -> r != null && r.istOffen()
                         && reporterUuid.equals(r.reporterUuid())
                         && zielUuid.equals(r.zielUuid())
@@ -262,10 +291,13 @@ public final class ReportRepository {
     public Optional<ReportRecord> statusSetzenWenn(long id, ReportStatus status,
                                                   String bearbeiter, String closeGrund,
                                                   java.util.function.Predicate<ReportRecord> bedingung) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> statusSetzenWenn(id, status, bearbeiter, closeGrund, bedingung));
+        }
         Objects.requireNonNull(status, "Der Status darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
-            ReportRecord alt = reports.get(id);
+            ReportRecord alt = bestand().get(id);
             if (alt == null) {
                 return Optional.empty();
             }
@@ -273,7 +305,7 @@ public final class ReportRepository {
                 return Optional.empty();
             }
             ReportRecord neu = alt.mitStatus(status, bearbeiter, closeGrund);
-            reports.put(id, neu);
+            bestand().put(id, neu);
             if (mysql != null) {
                 final ReportRecord snapshot = neu;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -287,9 +319,12 @@ public final class ReportRepository {
     }
 
     public Optional<ReportRecord> entfernen(long id) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entfernen(id));
+        }
         StoreLock.LOCK.writeLock().lock();
         try {
-            ReportRecord entfernt = reports.remove(id);
+            ReportRecord entfernt = bestand().remove(id);
             if (entfernt != null) {
                 if (mysql != null) {
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(id));
@@ -304,10 +339,14 @@ public final class ReportRepository {
     }
 
     public void gibUebernahmenFrei(long stichtag) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            dauerhaft(() -> { gibUebernahmenFrei(stichtag); return null; });
+            return;
+        }
         StoreLock.LOCK.writeLock().lock();
         try {
             boolean geaendert = false;
-            for (ReportRecord report : reports.values()) {
+            for (ReportRecord report : bestand().values()) {
                 if (report.status() != ReportStatus.ANGENOMMEN) {
                     continue;
                 }
@@ -316,7 +355,7 @@ public final class ReportRepository {
                     continue;
                 }
                 ReportRecord offen = report.mitStatus(ReportStatus.OFFEN, "", "");
-                reports.put(offen.id(), offen);
+                bestand().put(offen.id(), offen);
                 if (mysql != null) {
                     ioExecutor.ausfuehren(() -> upsertZeileNachMysql(offen));
                 }
@@ -332,7 +371,7 @@ public final class ReportRepository {
 
     public int anzahlOffen() {
         int anzahl = 0;
-        for (ReportRecord record : reports.values()) {
+        for (ReportRecord record : bestand().values()) {
             if (record != null && record.istOffen()) {
                 anzahl++;
             }
@@ -414,8 +453,8 @@ public final class ReportRepository {
             } catch (Exception e) {
                 throw new IllegalStateException("Reports konnten nicht aus MySQL geladen werden – Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
             }
-            reports = tmp;
             long persistierterZaehler = leseZaehlerAusMeta();
+            reports = tmp;
             zaehler.set(Math.max(maxId, Math.max(alterZaehler, persistierterZaehler)));
             LOG.info("Es wurden {} Reports aus MySQL geladen (Zähler={}).", tmp.size(), zaehler.get());
         } finally {
@@ -429,10 +468,12 @@ public final class ReportRepository {
             if (roh == null || roh.isBlank()) {
                 return 0L;
             }
-            return Math.max(0L, Long.parseLong(roh.trim()));
+            long wert = Long.parseLong(roh.trim());
+            if (wert < 0L) { throw new IllegalStateException("Negativer Report-Zähler in MySQL."); }
+            return wert;
         } catch (Exception e) {
-            LOG.warn("Der persistierte Report-Zähler konnte nicht gelesen werden; er wird aus den IDs rekonstruiert.", e);
-            return 0L;
+            throw new IllegalStateException("Der persistierte Report-Zähler konnte nicht gelesen werden – "
+                    + "Start/Reload verweigert, damit gelöschte IDs nicht erneut vergeben werden.", e);
         }
     }
 
@@ -580,7 +621,7 @@ public final class ReportRepository {
     }
 
     private List<ReportRecord> alleAufsteigend() {
-        return reports.values().stream()
+        return bestand().values().stream()
                 .filter(Objects::nonNull)
                 .sorted(Comparator.comparingLong(ReportRecord::id))
                 .toList();

@@ -89,7 +89,7 @@ class KanalHelloTest {
             org.mockito.Mockito.verifyNoInteractions(logger, spieler);
             online.set(List.of(spieler));
             hello.invoke(client, "lobby");
-            verify(spieler, times(!mitSecret ? 0 : versandFehler ? 1 : 4)).sendPluginMessage(
+            verify(spieler, times(!mitSecret ? 0 : versandFehler ? 1 : 1)).sendPluginMessage(
                     eq(plugin), eq(Protokoll.KANAL), org.mockito.ArgumentMatchers.any());
             assertEquals(versandFehler || !mitSecret, org.mockito.Mockito.mockingDetails(logger).getInvocations().stream()
                     .anyMatch(inv -> inv.getMethod().getName().equals("warn")));
@@ -120,7 +120,7 @@ class KanalHelloTest {
                 de.lightrixx.punish.net.TunnelSignatur.schluesselAus("test-bridge-secret",
                         de.lightrixx.punish.net.TunnelSignatur.Richtung.PROXY_ZU_BRIDGE));
         long vorher = System.currentTimeMillis();
-        client.onPluginMessageReceived(de.lightrixx.punish.net.Protokoll.KANAL, (org.bukkit.entity.Player) null, signiert);
+        client.onPluginMessageReceived(de.lightrixx.punish.net.Protokoll.KANAL, (org.bukkit.entity.Player) null, TunnelTestHilfe.nachAussen(client, "test-bridge-secret", signiert));
         assertTrue(client.letzteProxyBestaetigungMillis() >= vorher);
     }
 
@@ -143,7 +143,7 @@ class KanalHelloTest {
         var fang = org.mockito.ArgumentCaptor.forClass(byte[].class);
         verify(spieler, times(4)).sendPluginMessage(eq(plugin), eq(Protokoll.KANAL), fang.capture());
         byte[] helloPaket = Protokoll.entrahmeSequenz(TunnelSignatur.pruefenUndAbziehen(
-                fang.getAllValues().getFirst(),
+                TunnelTestHilfe.nachInnen(client, secret, fang.getAllValues().getFirst()),
                 TunnelSignatur.schluesselAus(secret, TunnelSignatur.Richtung.BRIDGE_ZU_PROXY))).paket();
         var hello = Protokoll.leseHello(Protokoll.paket(helloPaket).nutzdaten());
         assertTrue(hello.vollSyncAngefordert());
@@ -165,6 +165,6 @@ class KanalHelloTest {
     private static void sende(KanalClient client, String secret, byte[] paket, long sequenz) throws Exception {
         byte[] signiert = TunnelSignatur.signieren(Protokoll.rahmeMitSequenz(paket, sequenz),
                 TunnelSignatur.schluesselAus(secret, TunnelSignatur.Richtung.PROXY_ZU_BRIDGE));
-        client.onPluginMessageReceived(Protokoll.KANAL, (Player) null, signiert);
+        client.onPluginMessageReceived(Protokoll.KANAL, (Player) null, TunnelTestHilfe.nachAussen(client, "test-bridge-secret", signiert));
     }
 }

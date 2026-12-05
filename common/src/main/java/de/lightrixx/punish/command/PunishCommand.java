@@ -297,12 +297,14 @@ public abstract class PunishCommand {
     protected void mitSchutz(BefehlsSender sender, String[] args, CachedPlayer ziel,
                              ProtectionService.IgnoreTyp typ, String rechtTyp, Runnable fortsetzung) {
         Objects.requireNonNull(fortsetzung, "Die Fortsetzung darf nicht null sein.");
+        Runnable gesichert = sender instanceof RuecknahmeSender ruecknahme
+                ? () -> ruecknahme.ausfuehren(fortsetzung) : fortsetzung;
         if (protectionService.istSelbstbestrafung(sender, ziel.uuid())) {
             messageService.senden(sender, MessageKeys.SELBSTBESTRAFUNG);
             return;
         }
         if (protectionService.istErlaubteSelbstbestrafung(sender, ziel.uuid())) {
-            fortsetzung.run();
+            gesichert.run();
             return;
         }
         try {
@@ -325,7 +327,7 @@ public abstract class PunishCommand {
             if (schutzFehlerSenden(sender, ziel, sofort.get())) {
                 return;
             }
-            fortsetzung.run();
+            gesichert.run();
             return;
         }
         if (taskScheduler == null) {
@@ -333,7 +335,7 @@ public abstract class PunishCommand {
             if (schutzFehlerSenden(sender, ziel, ProtectionService.SchutzErgebnis.UNSICHER)) {
                 return;
             }
-            fortsetzung.run();
+            gesichert.run();
             return;
         }
         messageService.senden(sender, MessageKeys.SCHUTZ_PRUEFUNG_LAEUFT, Map.of("spieler", ziel.name()));
@@ -361,7 +363,12 @@ public abstract class PunishCommand {
                             return;
                         }
 
-                        fortsetzung.run();
+                        try {
+                            gesichert.run();
+                        } catch (RuntimeException e) {
+                            LOG.warn("Aktion nach Schutzprüfung für '{}' fehlgeschlagen.", ziel.uuid(), e);
+                            messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                        }
                     });
                 } catch (IllegalStateException e) {
                     messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);

@@ -29,8 +29,8 @@ public final class VerpassteBroadcastsRepository {
 
     public static final int MAX_ABRUF = 5000;
 
-    private final ConcurrentSkipListMap<Long, VerpassteNachricht> eintraege = new ConcurrentSkipListMap<>();
-    private final ConcurrentHashMap<UUID, Long> cursor = new ConcurrentHashMap<>();
+    private volatile Map<Long, VerpassteNachricht> eintraege = new ConcurrentSkipListMap<>();
+    private volatile Map<UUID, Long> cursor = new ConcurrentHashMap<>();
     private final AtomicLong zaehler = new AtomicLong(0);
 
     private final File datei;
@@ -57,7 +57,40 @@ public final class VerpassteBroadcastsRepository {
         return mysql != null;
     }
 
+    private Map<Long, VerpassteNachricht> bestand() {
+        return SpeicherTransaktion.karte(this, eintraege);
+    }
+
+    private Map<UUID, Long> cursorBestand() {
+        return SpeicherTransaktion.karte(cursor, cursor);
+    }
+
+    private <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+        return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
+            SpeicherTransaktion.sichereArbeitskarte(this, eintraege, (vorher, geaendert) -> {
+                if (mysql == null) {
+                    speichereAsync();
+                } else {
+                    for (Long id : geaendert) {
+                        var alt = vorher.get(id);
+                        if (alt != null) { speichereEintragNachMysql(alt); }
+                        else { loescheEintragNachMysql(id); }
+                    }
+                }
+            }, neu -> eintraege = neu);
+            SpeicherTransaktion.sichereArbeitskarte(cursor, cursor, (vorher, geaendert) -> {
+                if (mysql == null) {
+                    speichereAsync();
+                } else {
+                    for (UUID uuid : geaendert) { stelleCursorWiederHer(uuid, vorher.get(uuid)); }
+                }
+            }, neu -> cursor = neu);
+            return arbeit.get();
+        });
+    }
+
     public VerpassteNachricht ablegen(String typ, String text) {
+        if (!SpeicherTransaktion.istGesichert(this)) { return dauerhaft(() -> ablegen(typ, text)); }
         if (typ == null || typ.isBlank()) {
             throw new IllegalArgumentException("Der Broadcast-Typ darf nicht leer sein.");
         }
@@ -67,7 +100,7 @@ public final class VerpassteBroadcastsRepository {
         try {
             long id = zaehler.incrementAndGet();
             eintrag = new VerpassteNachricht(id, typ.trim(), sichererText, System.currentTimeMillis());
-            eintraege.put(id, eintrag);
+            bestand().put(id, eintrag);
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -85,7 +118,7 @@ public final class VerpassteBroadcastsRepository {
             return List.of();
         }
         List<VerpassteNachricht> ergebnis = new ArrayList<>(Math.min(cap, 256));
-        for (VerpassteNachricht eintrag : eintraege.values()) {
+        for (VerpassteNachricht eintrag : bestand().values()) {
             if (eintrag == null) {
                 continue;
             }
@@ -101,22 +134,26 @@ public final class VerpassteBroadcastsRepository {
 
     public Optional<Long> cursorFuer(UUID uuid) {
         Objects.requireNonNull(uuid, "Die Spieler-UUID darf nicht null sein.");
-        return Optional.ofNullable(cursor.get(uuid));
+        return Optional.ofNullable(cursorBestand().get(uuid));
     }
 
     public void cursorSetzen(UUID uuid, long zeitstempel) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            dauerhaft(() -> { cursorSetzen(uuid, zeitstempel); return null; });
+            return;
+        }
         Objects.requireNonNull(uuid, "Die Spieler-UUID darf nicht null sein.");
         if (zeitstempel <= 0) {
             return;
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            cursor.merge(uuid, zeitstempel, Math::max);
+            cursorBestand().merge(uuid, zeitstempel, Math::max);
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
         if (mysql != null) {
-            long stand = cursor.getOrDefault(uuid, zeitstempel);
+            long stand = cursorBestand().getOrDefault(uuid, zeitstempel);
             ioExecutor.ausfuehren(() -> speichereCursorNachMysql(uuid, stand));
         } else {
             speichereAsync();
@@ -124,8 +161,9 @@ public final class VerpassteBroadcastsRepository {
     }
 
     public int beschneidenAelterAls(long grenze) {
+        if (!SpeicherTransaktion.istGesichert(this)) { return dauerhaft(() -> beschneidenAelterAls(grenze)); }
         List<Long> opfer = new ArrayList<>();
-        for (Map.Entry<Long, VerpassteNachricht> eintrag : eintraege.entrySet()) {
+        for (Map.Entry<Long, VerpassteNachricht> eintrag : bestand().entrySet()) {
             VerpassteNachricht nachricht = eintrag.getValue();
             if (nachricht != null && nachricht.zeitstempel() < grenze) {
                 opfer.add(eintrag.getKey());
@@ -136,27 +174,27 @@ public final class VerpassteBroadcastsRepository {
                 ioExecutor.ausfuehren(() -> loescheAelterAlsNachMysql(grenze));
             }
             for (Long id : opfer) {
-                eintraege.remove(id);
+                bestand().remove(id);
             }
             if (mysql == null) {
                 speichereAsync();
             }
-            LOG.info("Verpasste Broadcasts beschnitten: {} Einträge älter als {} entfernt.",
+            SpeicherTransaktion.protokolliereErfolg(LOG, "Verpasste Broadcasts beschnitten: {} Einträge älter als {} entfernt.",
                     opfer.size(), grenze);
         }
         return opfer.size();
     }
 
     public int anzahl() {
-        return eintraege.size();
+        return bestand().size();
     }
 
     public List<VerpassteNachricht> momentaufnahme() {
-        return List.copyOf(eintraege.values());
+        return List.copyOf(bestand().values());
     }
 
     public Map<UUID, Long> cursorMomentaufnahme() {
-        return Map.copyOf(cursor);
+        return Map.copyOf(cursorBestand());
     }
 
     public void laden() {
@@ -215,19 +253,19 @@ public final class VerpassteBroadcastsRepository {
                     }
                 }
             }
-            if (tmp.isEmpty() && tmpCursor.isEmpty() && (!eintraege.isEmpty() || !cursor.isEmpty())) {
+            if (tmp.isEmpty() && tmpCursor.isEmpty() && (!bestand().isEmpty() || !cursorBestand().isEmpty())) {
                 LOG.error("Missed-Reload lieferte 0 Einträge bei {} im Memory – "
                         + "halte Memory (korrupte/leere Datei?), kein Wipe. Datei: {}",
-                        eintraege.size(), datei.getAbsolutePath());
+                        bestand().size(), datei.getAbsolutePath());
                 return;
             }
-            eintraege.clear();
-            eintraege.putAll(tmp);
-            cursor.clear();
-            cursor.putAll(tmpCursor);
+            bestand().clear();
+            bestand().putAll(tmp);
+            cursorBestand().clear();
+            cursorBestand().putAll(tmpCursor);
             zaehler.set(Math.max(zaehler.get(), maximaleId));
             LOG.info("Es wurden {} verpasste Broadcasts geladen ({} Cursor).",
-                    eintraege.size(), cursor.size());
+                    bestand().size(), cursorBestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -249,7 +287,7 @@ public final class VerpassteBroadcastsRepository {
                     continue;
                 }
                 snapshot.add(eintrag);
-                eintraege.put(eintrag.id(), eintrag);
+                bestand().put(eintrag.id(), eintrag);
                 if (eintrag.id() > maximaleId) {
                     maximaleId = eintrag.id();
                 }
@@ -259,7 +297,7 @@ public final class VerpassteBroadcastsRepository {
                     continue;
                 }
                 cursorSnapshot.put(paar.getKey(), paar.getValue());
-                cursor.merge(paar.getKey(), paar.getValue(), Math::max);
+                cursorBestand().merge(paar.getKey(), paar.getValue(), Math::max);
             }
             final long gefundeneMaxId = maximaleId;
             zaehler.updateAndGet(aktuell -> Math.max(aktuell, gefundeneMaxId));
@@ -277,7 +315,26 @@ public final class VerpassteBroadcastsRepository {
         final Map<String, Object> daten = konfigurationErstellen(snapshot, cursorMomentaufnahme());
         final File ziel = datei;
         final YamlSpeicher speicher = yamlSpeicher;
-        ioExecutor.ausfuehren(() -> speicher.speichern(daten, ziel));
+        ioExecutor.ausfuehrenMitSchluessel(ziel.getAbsolutePath(), () -> speicher.speichern(daten, ziel));
+    }
+
+    private void loescheEintragNachMysql(long id) {
+        try (Connection verbindung = mysql.verbindung(); PreparedStatement loeschen = verbindung.prepareStatement(
+                "DELETE FROM " + MysqlSchema.T_MISSED_BROADCASTS + " WHERE id = ?")) {
+            loeschen.setLong(1, id);
+            loeschen.executeUpdate();
+        } catch (java.sql.SQLException e) { throw new IllegalStateException("Missed-Rollback für " + id + " fehlgeschlagen.", e); }
+    }
+
+    private void stelleCursorWiederHer(UUID uuid, Long stand) {
+        String sql = stand == null ? "DELETE FROM " + MysqlSchema.T_MISSED_CURSOR + " WHERE uuid = ?"
+                : "INSERT INTO " + MysqlSchema.T_MISSED_CURSOR + " (uuid, zuletzt_nachgeholt) VALUES (?, ?)"
+                + " ON DUPLICATE KEY UPDATE zuletzt_nachgeholt = VALUES(zuletzt_nachgeholt)";
+        try (Connection verbindung = mysql.verbindung(); PreparedStatement statement = verbindung.prepareStatement(sql)) {
+            statement.setString(1, uuid.toString());
+            if (stand != null) { statement.setLong(2, stand); }
+            statement.executeUpdate();
+        } catch (java.sql.SQLException e) { throw new IllegalStateException("Missed-Cursor-Rollback für " + uuid + " fehlgeschlagen.", e); }
     }
 
     private Map<String, Object> konfigurationErstellen(List<VerpassteNachricht> liste,
@@ -473,14 +530,14 @@ public final class VerpassteBroadcastsRepository {
                 throw new IllegalStateException("Missed-Cursor konnten nicht aus MySQL geladen werden – "
                         + "Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
             }
-            eintraege.clear();
-            eintraege.putAll(tmp);
-            cursor.clear();
-            cursor.putAll(tmpCursor);
+            bestand().clear();
+            bestand().putAll(tmp);
+            cursorBestand().clear();
+            cursorBestand().putAll(tmpCursor);
             final long gefundeneMaxId = maximaleId;
             zaehler.updateAndGet(aktuell -> Math.max(aktuell, gefundeneMaxId));
             LOG.info("Es wurden {} verpasste Broadcasts aus MySQL geladen ({} Cursor).",
-                    eintraege.size(), cursor.size());
+                    bestand().size(), cursorBestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }

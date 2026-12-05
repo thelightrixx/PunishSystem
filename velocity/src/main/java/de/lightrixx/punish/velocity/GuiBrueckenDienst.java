@@ -279,7 +279,7 @@ public final class GuiBrueckenDienst {
             if (warnRepository != null) {
                 long warnAblauf = Math.max(0L, config.warnAblaufMillis());
                 for (var warn : warnRepository.finden(uuid)) {
-                    if (warn != null && (warnAblauf <= 0L || warn.erstelltAm() + warnAblauf > jetzt)) {
+                    if (warn != null && warn.istAktiv(jetzt, warnAblauf)) {
                         zeilen.add(new Protokoll.GuiZeile("WARN",
                                 "Warnung #" + warn.nummer(),
                                 "Grund: " + warn.grund() + "\nVon: " + warn.ausfuehrer()
@@ -605,8 +605,7 @@ public final class GuiBrueckenDienst {
                     if (warn == null) {
                         continue;
                     }
-                    boolean abgelaufen = warnAblauf > 0L
-                            && warn.erstelltAm() + warnAblauf <= jetzt;
+                    boolean abgelaufen = !warn.istAktiv(jetzt, warnAblauf);
                     if (!abgelaufen) {
                         warns++;
                     }

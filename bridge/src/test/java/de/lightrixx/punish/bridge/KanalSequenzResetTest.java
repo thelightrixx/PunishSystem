@@ -26,6 +26,7 @@ class KanalSequenzResetTest {
 
         KanalClient client = new KanalClient(plugin, new MuteCache());
         client.setTunnelSecret("0123456789abcdef0123456789abcdef");
+        TunnelTestHilfe.verbinde(client, "0123456789abcdef0123456789abcdef");
 
         client.sendeHello("lobby");
         long erste = sendeSequenz(client);

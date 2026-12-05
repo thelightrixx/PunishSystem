@@ -243,10 +243,12 @@ public final class StrafListener {
             ip = "unbekannt";
         }
 
+        boolean vorabVollstaendig;
         try {
-            migriereVorab(uuid, name, jetzt);
+            vorabVollstaendig = migriereVorab(uuid, name, jetzt);
         } catch (Exception e) {
-            logger.debug("Vorab-Migration (Login) fehlgeschlagen, fahre mit Sperrprüfung fort.", e);
+            vorabVollstaendig = false;
+            logger.warn("Vorab-Migration (Login) fehlgeschlagen.", e);
         }
 
         Component sperre;
@@ -262,6 +264,11 @@ public final class StrafListener {
             logger.warn("Sperrprüfung beim Login für '{}' fehlgeschlagen ({}).", name,
                     failClosed ? "fail-closed, Login verweigert" : "fail-open, Login erlaubt", e);
             sperre = failClosed ? fallbackSperre() : null;
+        }
+        if (!vorabVollstaendig) {
+            logger.warn("Vorab-Migration für '{}' unvollständig ({}).", name,
+                    failClosed ? "fail-closed, Login verweigert" : "fail-open, übrige Sperrprüfung gilt weiter");
+            if (sperre == null && failClosed) { sperre = fallbackSperre(); }
         }
         if (sperre != null) {
             try {
@@ -441,7 +448,8 @@ public final class StrafListener {
         }
     }
 
-    private void migriereVorab(UUID uuid, String name, long jetzt) {
+    private boolean migriereVorab(UUID uuid, String name, long jetzt) {
+        boolean vollstaendig = true;
         try {
             if (banService.findeAbdeckend(uuid, ServerScope.global()).isEmpty()) {
                 var vorab = banService.findeVorabBannNachName(name, uuid);
@@ -450,7 +458,8 @@ public final class StrafListener {
                 }
             }
         } catch (Exception e) {
-            logger.debug("Vorab-Bann-Migration für '{}' fehlgeschlagen.", name, e);
+            vollstaendig = false;
+            logger.warn("Vorab-Bann-Migration für '{}' fehlgeschlagen.", name, e);
         }
         try {
             if (muteService.findeAbdeckend(uuid, ServerScope.global()).isEmpty()) {
@@ -460,7 +469,8 @@ public final class StrafListener {
                 }
             }
         } catch (Exception e) {
-            logger.debug("Vorab-Mute-Migration für '{}' fehlgeschlagen.", name, e);
+            vollstaendig = false;
+            logger.warn("Vorab-Mute-Migration für '{}' fehlgeschlagen.", name, e);
         }
         try {
             if (timeoutService.findeAbdeckend(uuid, ServerScope.global()).isEmpty()) {
@@ -470,8 +480,10 @@ public final class StrafListener {
                 }
             }
         } catch (Exception e) {
-            logger.debug("Vorab-Timeout-Migration für '{}' fehlgeschlagen.", name, e);
+            vollstaendig = false;
+            logger.warn("Vorab-Timeout-Migration für '{}' fehlgeschlagen.", name, e);
         }
+        return vollstaendig;
     }
 
     private Component fallbackSperre() {
@@ -1013,7 +1025,12 @@ public final class StrafListener {
             logger.warn("Quellserver einer Tunnel-Nachricht konnte nicht ermittelt werden.", e);
             return;
         }
-        byte[] daten = kanal.eingehendPruefen(server, event.getData());
+        byte[] innen = kanal.empfangePlugin(server, event.getData());
+        if (innen != null) { verarbeiteTunnelNachricht(server, innen); }
+    }
+
+    void verarbeiteTunnelNachricht(RegisteredServer server, byte[] innen) {
+        byte[] daten = kanal.eingehendPruefen(server, innen);
         if (daten == null || daten.length == 0) {
             return;
         }

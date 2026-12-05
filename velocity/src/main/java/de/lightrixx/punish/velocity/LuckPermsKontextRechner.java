@@ -26,6 +26,8 @@ public final class LuckPermsKontextRechner {
     private volatile FreezeRepository freezeRepository;
 
     private final Object sperre = new Object();
+    private final java.util.Map<Object, Boolean> bekannteSubjekte =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
     private volatile Object rechnerProxy;
 
     public LuckPermsKontextRechner(Logger logger, BanRepository banRepository,
@@ -74,7 +76,7 @@ public final class LuckPermsKontextRechner {
                 return;
             }
             try {
-                Object manager = api.getClass().getMethod("getContextManager").invoke(api);
+                Object manager = findeMethode(api, "getContextManager", 0).invoke(api);
                 if (manager == null) {
                     return;
                 }
@@ -117,6 +119,8 @@ public final class LuckPermsKontextRechner {
         synchronized (sperre) {
             Object proxy = rechnerProxy;
             rechnerProxy = null;
+            kontextCache.clear();
+            bekannteSubjekte.clear();
             if (proxy == null) {
                 return;
             }
@@ -125,7 +129,7 @@ public final class LuckPermsKontextRechner {
                 if (api == null) {
                     return;
                 }
-                Object manager = api.getClass().getMethod("getContextManager").invoke(api);
+                Object manager = findeMethode(api, "getContextManager", 0).invoke(api);
                 if (manager == null) {
                     return;
                 }
@@ -137,6 +141,7 @@ public final class LuckPermsKontextRechner {
     }
 
     public void signalUpdate() {
+        kontextCache.clear();
         if (rechnerProxy == null) {
             return;
         }
@@ -145,11 +150,15 @@ public final class LuckPermsKontextRechner {
             if (api == null) {
                 return;
             }
-            Object manager = api.getClass().getMethod("getContextManager").invoke(api);
+            Object manager = findeMethode(api, "getContextManager", 0).invoke(api);
             if (manager == null) {
                 return;
             }
-            findeMethode(manager, "signalContextUpdate", 0).invoke(manager);
+            java.util.List<Object> subjekte;
+            synchronized (bekannteSubjekte) { subjekte = java.util.List.copyOf(bekannteSubjekte.keySet()); }
+            Method aktualisieren = manager.getClass().getMethod("signalContextUpdate", Object.class);
+            aktualisieren.setAccessible(true);
+            for (Object subjekt : subjekte) { aktualisieren.invoke(manager, subjekt); }
         } catch (Throwable t) {
             logger.debug("LuckPerms-Kontext-Update fehlgeschlagen: {}", t.toString());
         }
@@ -171,11 +180,14 @@ public final class LuckPermsKontextRechner {
         }
         UUID uuid;
         try {
-            Object raw = subjekt.getClass().getMethod("getUniqueId").invoke(subjekt);
+            Method idMethode = subjekt.getClass().getMethod("getUniqueId");
+            idMethode.setAccessible(true);
+            Object raw = idMethode.invoke(subjekt);
             if (!(raw instanceof UUID id)) {
                 return;
             }
             uuid = id;
+            bekannteSubjekte.put(subjekt, Boolean.TRUE);
         } catch (Throwable t) {
             logger.debug("LuckPerms-Kontext: UUID konnte nicht gelesen werden: {}", t.toString());
             return;
@@ -282,7 +294,7 @@ public final class LuckPermsKontextRechner {
             return;
         }
         try {
-            Method accept = kontextVerbraucher.getClass().getMethod("accept",
+            Method accept = Class.forName("net.luckperms.api.context.ContextConsumer").getMethod("accept",
                     String.class, String.class);
             accept.invoke(kontextVerbraucher, schluessel, wert ? "true" : "false");
         } catch (Throwable t) {
@@ -294,7 +306,7 @@ public final class LuckPermsKontextRechner {
     private static Object luckPermsApi() {
         try {
             Class<?> provider = Class.forName("net.luckperms.api.LuckPermsProvider");
-            return provider.getMethod("getApi").invoke(null);
+            return provider.getMethod("get").invoke(null);
         } catch (IllegalStateException e) {
             return null;
         } catch (Exception e) {
@@ -315,6 +327,7 @@ public final class LuckPermsKontextRechner {
         for (Method methode : ziel.getClass().getMethods()) {
             if (methode.getName().equals(name)
                     && methode.getParameterCount() == parameterAnzahl) {
+                methode.setAccessible(true);
                 return methode;
             }
         }

@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.MessageKeys;
@@ -71,6 +73,13 @@ public final class VerstossService {
         }
     }
 
+    /** Unterscheidet die fachliche Sperre von einem fehlgeschlagenen Schreibauftrag. */
+    public static final class AutoBannAktivException extends IllegalStateException {
+        public AutoBannAktivException() {
+            super("Verstoß-Add bei aktivem Auto-Bann ist nicht erlaubt.");
+        }
+    }
+
     public VerstossRecord hinzufuegen(UUID zielUuid, String zielName, String grund, String ausfuehrer) {
         return hinzufuegen(zielUuid, zielName, grund, ausfuehrer, null);
     }
@@ -87,6 +96,9 @@ public final class VerstossService {
 
     public VerstossRecord hinzufuegen(UUID zielUuid, String zielName, String grund, String ausfuehrer,
                                       VerstossStufe stufe, boolean silent, de.lightrixx.punish.core.BefehlsSender sender) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> hinzufuegen(zielUuid, zielName, grund, ausfuehrer, stufe, silent, sender));
+        }
         try {
             if (!protectionService.istErlaubteSelbstbestrafung(sender, zielUuid)
                     && protectionService.istGeschuetzt(zielUuid, ProtectionService.IgnoreTyp.VERSTOSS)) {
@@ -116,8 +128,7 @@ public final class VerstossService {
         }
 
         if (istAutoBannAktiv(zielUuid)) {
-            throw new IllegalStateException(
-                    "Verstoß-Add bei aktivem Auto-Bann ist nicht erlaubt.");
+            throw new AutoBannAktivException();
         }
 
         Konfiguration.LimitSnapshot snapshot = configManager.limitSnapshot();
@@ -162,7 +173,7 @@ public final class VerstossService {
             historyService.hinzufuegen(HistoryType.VERSTOSS_ADD, ausfuehrer, zielUuid, zielName,
                     "[" + effektiveStufe.schluessel() + "] " + grund, null, silent);
         } catch (Exception e) {
-            LOG.warn("Verstoß-Add-History für {} konnte nicht geschrieben werden (Verstoß bleibt bestehen).",
+            LOG.warn("Verstoß-Add-History für {} konnte nicht geschrieben werden.",
                     zielUuid, e);
         }
 
@@ -187,6 +198,9 @@ public final class VerstossService {
     }
 
     public boolean entfernen(UUID zielUuid, String zielName, int nummer, String ausfuehrer, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> entfernen(zielUuid, zielName, nummer, ausfuehrer, silent));
+        }
         bereinigeVerfallene(zielUuid, zielName);
         var entfernt = verstossRepository.entfernen(zielUuid, nummer);
         if (entfernt.isEmpty()) {
@@ -247,6 +261,9 @@ public final class VerstossService {
 
     public boolean bearbeiten(UUID zielUuid, String zielName, int nummer, String neuerGrund,
                               VerstossStufe neueStufe, String ausfuehrer, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> bearbeiten(zielUuid, zielName, nummer, neuerGrund, neueStufe, ausfuehrer, silent));
+        }
         var bearbeitet = verstossRepository.bearbeiten(zielUuid, nummer, neuerGrund, neueStufe);
         if (bearbeitet.isEmpty()) {
             return false;
@@ -266,7 +283,7 @@ public final class VerstossService {
                     "Bearbeitet (Nr. " + nummer + ", Stufe: " + bearbeitet.get().stufe().schluessel()
                             + ", Grund: " + neuerGrund + ")", null, silent);
         } catch (Exception e) {
-            LOG.warn("Verstoß-Edit-History für {} konnte nicht geschrieben werden (Edit bleibt wirksam).",
+            LOG.warn("Verstoß-Edit-History für {} konnte nicht geschrieben werden.",
                     zielUuid, e);
         }
 
@@ -301,6 +318,10 @@ public final class VerstossService {
     }
 
     public void autoBannErneutPruefen(UUID zielUuid, String zielName, String ausfuehrer) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> { autoBannErneutPruefen(zielUuid, zielName, ausfuehrer); return null; });
+            return;
+        }
         if (zielUuid == null) {
             return;
         }
@@ -322,6 +343,9 @@ public final class VerstossService {
     }
 
     public int autoBannErneutPruefenFuerAlle(String ausfuehrer) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> autoBannErneutPruefenFuerAlle(ausfuehrer));
+        }
         int ausgeloest = 0;
         java.util.Map<UUID, java.util.List<VerstossRecord>> stand;
         try {
@@ -374,6 +398,9 @@ public final class VerstossService {
     }
 
     public int leeren(UUID zielUuid, String zielName, String ausfuehrer, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> leeren(zielUuid, zielName, ausfuehrer, silent));
+        }
         List<VerstossRecord> entfernt = verstossRepository.zuruecksetzen(zielUuid);
         if (entfernt.isEmpty()) {
             return 0;
@@ -477,6 +504,9 @@ public final class VerstossService {
     }
 
     public int bereinigeVerfallene(UUID zielUuid, String zielName) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> bereinigeVerfallene(zielUuid, zielName));
+        }
         Objects.requireNonNull(zielUuid, "Die Spieler-UUID darf nicht null sein.");
         long jetzt = System.currentTimeMillis();
         List<VerstossRecord> verfallen;
@@ -493,7 +523,7 @@ public final class VerstossService {
         if (effektiverName == null || effektiverName.isBlank()) {
             effektiverName = verfallen.getFirst().spielerName();
         }
-        LOG.info("Verfall: {} verfallene Verstöße von {} ({}) automatisch entfernt.",
+        SpeicherTransaktion.protokolliereErfolg(LOG, "Verfall: {} verfallene Verstöße von {} ({}) automatisch entfernt.",
                 verfallen.size(), effektiverName, zielUuid);
         for (VerstossRecord record : verfallen) {
             try {
@@ -518,6 +548,9 @@ public final class VerstossService {
     }
 
     public int bereinigeAlleVerfallenen() {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> bereinigeAlleVerfallenen());
+        }
         java.util.Set<UUID> spieler;
         try {
             spieler = verstossRepository.alle().keySet();
@@ -540,6 +573,10 @@ public final class VerstossService {
     }
 
     private void zielInformieren(UUID zielUuid, String schluessel, Map<String, String> platzhalter) {
+        var rueckmeldung2 = platzhalter == null ? null : new java.util.HashMap<>(platzhalter);
+        if (SpeicherTransaktion.verzoegere(() -> zielInformieren(zielUuid, schluessel, rueckmeldung2))) {
+            return;
+        }
         if (!verzeichnis.darfDirektAusfuehren()) {
 
             try {

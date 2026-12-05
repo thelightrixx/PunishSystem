@@ -60,6 +60,10 @@ class BanDoppelAusfuehrungTest {
                         }
                     }));
                 }
+                assertTrue(aufgaben.stream().noneMatch(java.util.concurrent.Future::isDone),
+                        "Änderungen dürfen die blockierte Schreibqueue nicht überholen");
+                assertTrue(repo.alle().isEmpty(), "Vor der Schreibbestätigung darf kein Bann sichtbar werden");
+                weiter.countDown();
                 for (var aufgabe : aufgaben) {
                     aufgabe.get(5, TimeUnit.SECONDS);
                 }

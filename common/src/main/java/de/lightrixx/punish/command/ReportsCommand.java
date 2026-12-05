@@ -162,6 +162,7 @@ public final class ReportsCommand extends PunishCommand {
             liste = nurOffen ? reportService.offene() : reportService.alle();
         } catch (Exception e) {
             LOG.warn("Report-Liste konnte nicht geladen werden.", e);
+            messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
             return;
         }
         if (liste == null || liste.isEmpty()) {
@@ -203,6 +204,7 @@ public final class ReportsCommand extends PunishCommand {
             gefunden = reportService.findenNachId(id.get());
         } catch (Exception e) {
             LOG.warn("Report-Info für {} konnte nicht geladen werden.", id.get(), e);
+            messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
             return;
         }
         if (gefunden.isEmpty()) {
@@ -235,6 +237,7 @@ public final class ReportsCommand extends PunishCommand {
             return;
         } catch (Exception e) {
             LOG.warn("Report-Status für {} konnte nicht gesetzt werden.", id.get(), e);
+            messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
             return;
         }
         if (geschlossen.isEmpty()) {
@@ -261,6 +264,7 @@ public final class ReportsCommand extends PunishCommand {
             entfernt = reportService.entfernen(id.get(), ausfuehrerName(sender));
         } catch (Exception e) {
             LOG.warn("Report-Delete für {} fehlgeschlagen.", id.get(), e);
+            messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
             return;
         }
         if (entfernt.isEmpty()) {

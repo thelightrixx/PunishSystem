@@ -562,7 +562,7 @@ details>div{padding:14px 18px 2px}
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
   </button>
   <button class="brand" id="brand" aria-label="Zur Startseite des Handbuchs"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="#d62a1d"/><g fill="none" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><g fill="white" transform="rotate(45 14 14)"><rect x="10" y="5" width="11" height="7" rx="1.4"/><rect x="14" y="11" width="3" height="12" rx="1.2"/></g><path d="M5.5 24h13"/></g></svg>PunishSystem <small>Handbuch</small></button>
-  <span class="ver">v4.5.3</span>
+  <span class="ver">v4.6.0</span>
   <div class="grow"></div>
   <button class="search-btn" id="searchBtn" aria-label="Handbuch durchsuchen">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -609,7 +609,7 @@ details>div{padding:14px 18px 2px}
       <div class="bs-chat"><em>Strafdaten auf dem Proxy.</em><br><b>Global oder je Server moderieren.</b></div>
     </div>
   </div>
-<p class="doc-meta">Handbuchstand: <time datetime="2026-12-03">03.12.2026</time> · v4.5.3 · Velocity und Paper/Purpur</p>
+<p class="doc-meta">Handbuchstand: <time datetime="2026-12-05">05.12.2026</time> · v4.6.0 · Velocity und Paper/Purpur</p>
 <!-- SHARED:overview-cards -->
 <h2 data-anchor="was-moechtest-du-tun">Was möchtest du tun?</h2>
 <div class="cards">
@@ -671,7 +671,7 @@ details>div{padding:14px 18px 2px}
       <tr><td>Proxy</td><td>Velocity 3.4.0 oder neuer, Java 21</td></tr>
       <tr><td>Backend mit Minecraft 26.x</td><td>Paper oder Purpur 26.1 oder neuer, Java 25, Jar <code>bridge</code></td></tr>
       <tr><td>Backend mit Minecraft 1.21.x</td><td>Paper oder Purpur 1.21.x, Java 21, Jar <code>bridge-1.21</code></td></tr>
-      <tr><td>Speicher auf dem Proxy</td><td>MySQL 8.x mit Datenbank und Benutzer; alternativ YAML-Dateien (veraltet, weiterhin nutzbar).</td></tr>
+      <tr><td>Speicher auf dem Proxy</td><td>MySQL 8.4 oder neuer mit Datenbank und Benutzer; alternativ YAML-Dateien (veraltet, weiterhin nutzbar).</td></tr>
       <tr><td>Optional</td><td>LuckPerms für Rang-Bündel, PlaceholderAPI für Platzhalter. Beides wird automatisch erkannt.</td></tr>
     </tbody>
   </table></div>
@@ -679,29 +679,29 @@ details>div{padding:14px 18px 2px}
   <p>Die Backends müssen bereits in der <code>velocity.toml</code> des Proxys registriert sein. Notiere dir ihre Namen: Jeder Name identifiziert später das passende Backend und sein Secret. Ein Backend ist ein Minecraft-Server hinter Velocity, etwa <code>lobby</code> oder <code>survival</code>.</p>
 
   <h2 data-anchor="schritt-1-jars-einspielen">Schritt 1: JARs einspielen</h2>
-  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.3">Release v4.5.3</a> herunter. Es enthält die drei Jars und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden Jars jeweils in deren <code>plugins/</code>-Ordner:</p>
+  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.0">Release v4.6.0</a> herunter. Es enthält die drei Jars und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden Jars jeweils in deren <code>plugins/</code>-Ordner:</p>
   <div class="tbl"><table>
     <thead><tr><th scope="col">JAR</th><th scope="col">Ziel</th><th scope="col">Server</th></tr></thead>
     <tbody>
-      <tr><td><code>PunishSystem-v4.5.3-velocity.jar</code></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
-      <tr><td><code>PunishSystem-v4.5.3-bridge.jar</code></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
-      <tr><td><code>PunishSystem-v4.5.3-bridge-1.21.jar</code></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
+      <tr><td><code>PunishSystem-v4.6.0-velocity.jar</code></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
+      <tr><td><code>PunishSystem-v4.6.0-bridge.jar</code></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
+      <tr><td><code>PunishSystem-v4.6.0-bridge-1.21.jar</code></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
     </tbody>
   </table></div>
   <p>Installiere auf jedem Backend <strong>genau eine</strong> der beiden Bridge-Varianten. Alle verwendeten JARs müssen aus demselben Release und Build stammen. Stabile Releases wie dieses tragen keine zusätzliche Buildnummer.</p>
 
 
   <h2 data-anchor="download-pruefen">Downloads mit SHA-256 prüfen</h2>
-<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.5.3/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
-<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.5.3-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
+<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.0/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
+<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.6.0-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
 <h3 data-anchor="windows-powershell">Windows PowerShell</h3>
-<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.5.3-velocity.jar
+<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.6.0-velocity.jar
 Get-Content -LiteralPath .\SHA256SUMS.txt</pre>
 <h3 data-anchor="linux">Linux</h3>
-<pre data-lang="shell">sha256sum PunishSystem-v4.5.3-velocity.jar
+<pre data-lang="shell">sha256sum PunishSystem-v4.6.0-velocity.jar
 cat SHA256SUMS.txt</pre>
 <h3 data-anchor="macos">macOS</h3>
-<pre data-lang="shell">shasum -a 256 PunishSystem-v4.5.3-velocity.jar
+<pre data-lang="shell">shasum -a 256 PunishSystem-v4.6.0-velocity.jar
 cat SHA256SUMS.txt</pre>
 <p>Installiere die Datei erst, wenn ihr Hash genau übereinstimmt. Prüfsummen erkennen abweichende Dateien; die Liste muss aus derselben vertrauenswürdigen Release-Quelle stammen.</p>
 <h2 data-anchor="schritt-2-einmal-starten-und-konfiguration-anlegen">Schritt 2: Einmal starten und Konfiguration anlegen</h2>
@@ -745,7 +745,7 @@ cat SHA256SUMS.txt</pre>
   <div class="callout warn"><div><span class="ttl">Fehlgeschlagener Speicherstart</span><p>Ist MySQL eingestellt, aber nicht erreichbar, bricht die Initialisierung des Plugins ab. Der Velocity-Proxy läuft weiter, jedoch ohne PunishSystem-Strafverwaltung. Es gibt keinen automatischen Wechsel auf leere YAML-Listen. Die Ursache steht im Proxy-Log; Diagnosebefehle stehen nach einem fehlgeschlagenen Start nicht zuverlässig zur Verfügung.</p></div></div>
 
   <h2 data-anchor="schritt-4-tunnel-secrets-setzen">Schritt 4: Tunnel-Secrets setzen</h2>
-  <p>Ein Secret ist ein geheimes Kennwort für die Verbindung zwischen Proxy und Bridge. Die Signatur prüft Herkunft und Unversehrtheit der Nachrichten, verschlüsselt sie aber nicht. Jede Bridge benötigt ein eigenes Secret. Am einfachsten erzeugt es der gestartete Proxy: Gib in der <strong>Velocity-Konsole</strong> ein:</p>
+  <p>Ein Secret ist ein geheimes Kennwort für die Verbindung zwischen Proxy und Bridge. Ab Protokoll v8 werden beide Transportwege mit frischen Sitzungsschlüsseln verschlüsselt und gegen erneut eingespielte Nachrichten geschützt. Jede Bridge benötigt ein eigenes Secret. Am einfachsten erzeugt es der gestartete Proxy: Gib in der <strong>Velocity-Konsole</strong> ein:</p>
   <pre data-lang="text">punish-setup secrets</pre>
   <p>Der Befehl erzeugt für registrierte Velocity-Server ohne Secret einen zufälligen Wert, speichert und aktiviert ihn auf dem Proxy. Für jeden neu erzeugten Wert schreibt er eine Datei wie <code>plugins/PunishSystemVelocity/setup/bridge-lobby.yml</code>. Den angezeigten Dateipfad benötigst du im nächsten Schritt.</p>
   <p>Kommt die Meldung „Keine Server in Velocity registriert“, prüfe die Server in der <code>velocity.toml</code> und starte Velocity nach der Korrektur neu. Ist ein Secret bereits vorhanden, wird es nicht neu erzeugt. Um die passende Datei erneut zu schreiben, verwende in der Velocity-Konsole <code>punish-setup bridge &lt;Server&gt;</code>, zum Beispiel <code>punish-setup bridge lobby</code>. Ein zu kurzes vorhandenes Secret muss korrigiert werden; der Setup-Befehl ersetzt es nicht.</p>
@@ -773,6 +773,8 @@ cat SHA256SUMS.txt</pre>
   </ol>
   <p>Ohne gültiges Secret bleibt der Tunnel deaktiviert. Ein falsches Secret oder ein abweichender Servername verhindert die Verbindung. Regeln und Texte werden zentral auf dem Proxy gepflegt und bei bestehender Verbindung an die Bridges verteilt; Details stehen unter <a href="#/config-uebersicht">Dateien und Zuständigkeiten</a>.</p>
 
+  <p>Für Abgleiche ohne Spieler den optionalen <a href="#/config-general/direkttunnel">Direkttunnel</a> auf Proxy und Bridges einrichten. Er bleibt nach dem Update zunächst ausgeschaltet.</p>
+
   <h2 data-anchor="schritt-6-rechte-vergeben">Schritt 6: Rechte vergeben</h2>
   <p>Für die technische Prüfung kannst du die Konsolen verwenden. Für Befehle im Spiel benötigen Teammitglieder passende Rechte auf Proxy und Backend. Mit LuckPerms kann eine Gruppe eine passende Bündel-Node erhalten, zum Beispiel <code>punish.moderator</code>. Das Plugin löst sie über <code>rang-buendel</code> in der Proxy-<code>general.yml</code> in Einzelrechte auf. Nach Änderungen an der Datei <code>punish-reload</code> auf dem Proxy ausführen.</p>
   <ul>
@@ -783,7 +785,7 @@ cat SHA256SUMS.txt</pre>
   <p>Für <code>/punish-setup</code> im Spiel ist zusätzlich <code>punish.setup</code> nötig; das mitgelieferte <code>admin</code>-Bündel enthält es nicht. Ohne LuckPerms können Einzelrechte über das verwendete Rechtesystem vergeben werden. Die vollständige Liste steht unter <a href="#/rechte">Berechtigungen</a>, Beispiele stehen unter <a href="#/rang-buendel">Rang-Bündel und LuckPerms</a>.</p>
 
   <h2 data-anchor="schritt-7-starten-und-pruefen">Schritt 7: Starten und prüfen</h2>
-  <p>Verbinde einen Spieler mit jedem zu prüfenden Backend. Der Tunnel nutzt Plugin-Nachrichten und benötigt dafür einen verbundenen Spieler; ein leeres Backend kann in der Übersicht fehlen und synchronisiert sich beim nächsten Beitritt.</p>
+  <p>Mit eingerichtetem <a href="#/config-general/direkttunnel">Direkttunnel</a> können auch leere Backends sofort synchronisieren. Beim standardmäßigen Plugin-Kanal einen Spieler mit jedem zu prüfenden Backend verbinden; dort wird der Abgleich beim nächsten Beitritt nachgeholt.</p>
   <p>Gib in der <strong>Velocity-Konsole</strong> ein:</p>
   <pre data-lang="text">punish-setup check
 punish-diagnostics
@@ -799,7 +801,7 @@ punish-version</pre>
     <thead><tr><th scope="col">Beobachtung</th><th scope="col">Das kannst du prüfen</th></tr></thead>
     <tbody>
       <tr><td>Bridge meldet „Tunnel-Signatur inaktiv“</td><td>Auf der Bridge prüfen, ob <code>tunnel-secret</code> gesetzt und lang genug ist; nach Korrektur Backend neu starten.</td></tr>
-      <tr><td>Bridge verbindet sich nicht oder fehlt in der Übersicht</td><td>Spieler mit dem Backend verbinden. Servername und Secret mit dem passenden Proxy-Eintrag vergleichen; Logs beider Seiten prüfen.</td></tr>
+      <tr><td>Bridge verbindet sich nicht oder fehlt in der Übersicht</td><td>Direkttunnel auf beiden Seiten einschließlich Host, Port, Servername und Secret prüfen; beim Plugin-Kanal zusätzlich einen Spieler verbinden. Logs beider Seiten lesen.</td></tr>
       <tr><td>PunishSystem startet auf dem Proxy nicht</td><td>Proxy-Log lesen; bei MySQL Host, Zugangsdaten, Datenbank und TLS prüfen. Nach einer Korrektur den Proxy neu starten.</td></tr>
       <tr><td>Befehle fehlen für einen Spieler</td><td>Rechte auf Proxy und Backend sowie die Zuweisung und Definition des <code>rang-buendel</code> prüfen.</td></tr>
     </tbody>
@@ -948,7 +950,7 @@ punish-version</pre>
       <tr><td>Backend-Konsole</td><td>Der Proxy weist getunnelte Aktionen ohne Spieler-Identität ab. Netzwerkbefehle deshalb in der Velocity-Konsole ausführen. Die <a href="#/befehle-system/punish-diagnostics">Bridge-Diagnose</a> kann lokal ausgeführt werden.</td></tr>
     </tbody>
   </table></div>
-  <p>Der Tunnel nutzt Plugin-Nachrichten. Dafür muss ein Spieler mit dem jeweiligen Backend verbunden sein. Ein leeres Backend kann in der Versions- und Sync-Übersicht fehlen; nach dem nächsten Beitritt erneut prüfen. Welche Dateien zentral oder lokal gelten, steht unter <a href="#/config-uebersicht">Dateien und Zuständigkeiten</a>.</p>
+  <p>Mit aktiviertem <a href="#/config-general/direkttunnel">Direkttunnel</a> erfolgen Verbindung und Abgleich auch ohne Spieler. Der Rückfallweg über Plugin-Nachrichten benötigt einen Spieler auf dem jeweiligen Backend. Bei ausschließlichem Plugin-Kanal kann ein leeres Backend in der Versions- und Sync-Übersicht fehlen; nach dem nächsten Beitritt erneut prüfen. Welche Dateien zentral oder lokal gelten, steht unter <a href="#/config-uebersicht">Dateien und Zuständigkeiten</a>.</p>
 </section>
 
 <section class="page" data-id="scopes" data-group="Moderation" data-title="Server-Scopes">
@@ -1719,7 +1721,7 @@ punish-version</pre>
   <p>Wie aus Warns und Verstößen automatisch ein Bann entsteht, erklärt <a href="#/verstoesse">Verstöße und Auto-Bann</a>.</p>
 
   <article data-anchor="warn" class="cmd-card" data-cmd="/warn" data-alias="/warnung, /verwarnung" data-perm="punish.warn" data-scope="nein">
-    <p class="desc">Verwarnt einen Spieler. Er erhält die Verwarnung als Nachricht, sobald er online ist. Erreicht die Anzahl eine Schwelle, entsteht automatisch ein Verstoß.</p>
+    <p class="desc">Verwarnt einen Spieler. Ist er bei der Ausführung online, erhält er eine Nachricht. Offline vergebene Verwarnungen bleiben in der Akte, werden dem Spieler aber nicht beim nächsten Beitritt nachgesendet. Erreicht die Anzahl eine Schwelle, entsteht automatisch ein Verstoß.</p>
     <pre data-lang="cmd">/warn &lt;Spieler&gt; &lt;Grund&gt; [-s]
 /warn add &lt;Spieler&gt; [Grund] [-s]
 /warn delete &lt;Spieler&gt; &lt;Nr&gt; [-s]
@@ -1965,9 +1967,9 @@ punish-version</pre>
   </article>
 
   <article data-anchor="punish-delete-ip" class="cmd-card" data-cmd="/punish-delete-ip" data-alias="/psdelete-ip, /psdeleteip" data-perm="punish.deleteip" data-scope="nein">
-    <p class="desc">Löscht die gespeicherten IP-Daten eines Spielers oder einer IP. Gedacht für Datenschutzanfragen.</p>
+    <p class="desc">Hebt passende IP-Strafen auf und entfernt Cache-Zuordnungen sowie geladene History-Daten eines Spielers oder einer IP. Archive, Backups, Exporte und Logs bleiben erhalten.</p>
     <pre data-lang="cmd">/punish-delete-ip &lt;Spieler|IP&gt; [confirm]</pre>
-    <p>Ohne <code>confirm</code> zeigt der Befehl nur den Löschbefehl mit Bestätigung an. Erst <code>/punish-delete-ip &lt;Spieler|IP&gt; confirm</code> löscht endgültig.</p>
+    <p>Ohne <code>confirm</code> zeigt der Befehl nur den Löschbefehl mit Bestätigung an. Erst <code>/punish-delete-ip &lt;Spieler|IP&gt; confirm</code> hebt passende IP-Strafen auf und entfernt Cache-Zuordnungen sowie geladene History-Daten. Archive, Backups, Exporte und Logs bleiben erhalten.</p>
     <p>Aktive IP-Banns, IP-Mutes und IP-Timeouts aller Scopes werden aufgehoben, die gespeicherte IP wird auf „unbekannt“ gesetzt und die IP-Historie im Spieler-Cache sowie die IP-bezogenen History-Einträge (z.&nbsp;B. <code>BAN_IP</code>, <code>IP_MUTE</code>, <code>IP_TIMEOUT</code>) werden gelöscht. Der spielerbezogene Verlauf bleibt bestehen. Das System nennt danach Banns, Mutes, Timeouts und Cache-Einträge. Mehr unter <a href="#/datenschutz">Datenschutz</a>.</p>
   </article>
 </section>
@@ -2037,7 +2039,7 @@ punish-version</pre>
   <div class="tbl"><table>
     <thead><tr><th scope="col">Änderung</th><th scope="col">So wird sie aktiv</th></tr></thead>
     <tbody>
-      <tr><td>Proxy-Einstellungen und Texte</td><td><code>/punish-reload</code>; der Proxy stößt die Verteilung an. Leere Backends holen sie beim nächsten Spielerbeitritt nach.</td></tr>
+      <tr><td>Proxy-Einstellungen und Texte</td><td><code>/punish-reload</code>; der Proxy stößt die Verteilung an. Mit Direkttunnel werden auch leere Backends erreicht; beim Plugin-Kanal erfolgt der Abgleich beim nächsten Spielerbeitritt.</td></tr>
       <tr><td>Speicher-Backend (YAML, MySQL)</td><td>Neustart. <code>/punish-reload</code> wechselt das Backend nicht.</td></tr>
       <tr><td>Servername oder Tunnel-Secret einer Bridge</td><td>Die betroffene Bridge neu starten. Den zugehörigen Proxy-Eintrag ebenfalls aktualisieren und dort <code>/punish-reload</code> ausführen.</td></tr>
       <tr><td>Nur <code>netzwerk.bridge-secrets</code> auf dem Proxy</td><td><code>/punish-reload</code> auf dem Proxy; die Bridge muss bereits dasselbe gültige Secret verwenden.</td></tr>
@@ -2052,7 +2054,7 @@ punish-version</pre>
     <li>Die zuständige Quelle sichern und einen konkreten Wert ändern. Bei Beispielen nur den gezeigten Schlüssel in den vorhandenen Abschnitt übernehmen; keine doppelten YAML-Abschnitte anlegen.</li>
     <li>Einrückung mit Leerzeichen, YAML-Typ und Einheit prüfen. Dezimalzahlen verwenden einen Punkt. Die Bedeutung von 0 steht beim jeweiligen Schlüssel.</li>
     <li>Reload oder Neustart gemäß Tabelle ausführen. Die vollständige Rückmeldung und beide Serverlogs beachten; ein Reload kann Teilfehler melden.</li>
-    <li>Bei Bridge-Verteilung einen Spieler auf dem betroffenen Backend verbinden. Anschließend die tatsächlich angewendete Änderung dort prüfen.</li>
+    <li>Bei Bridge-Verteilung den Direkttunnel prüfen oder für den Plugin-Kanal einen Spieler auf dem betroffenen Backend verbinden. Anschließend die tatsächlich angewendete Änderung dort prüfen.</li>
     <li>Mit einem Testaccount und den dafür vorgesehenen Rechten kontrollieren, dass die Änderung den gewünschten Fall betrifft.</li>
   </ol>
   <p>Ein Fehler beim Lesen des Konfigurationssatzes erhält den bisherigen aktiven Stand. Ein späterer Fehler beim Neuladen einzelner Bestände oder bei Folgearbeiten kann eine Teilfehlermeldung erzeugen. Diese Meldung ist keine vollständige Erfolgsbestätigung. Der PunishSystem-Reload lädt zusätzlich Repository-Bestände; er wechselt das Speicher-Backend nicht.</p>
@@ -2195,7 +2197,7 @@ punish-version</pre>
   </ol>
 
   <div class="callout warn">
-    <div><span class="ttl">Bündel nur auf dem Proxy pflegen (Sync verteilt automatisch)</span><p>Der Abschnitt <code>rang-buendel</code> wird nur in der <code>general.yml</code> des Proxys gepflegt. <code>/punish-reload</code> verteilt den Stand per Text-Sync an erreichbare Bridges; leere Backends holen ihn beim nächsten Spielerbeitritt nach.</p></div>
+    <div><span class="ttl">Bündel nur auf dem Proxy pflegen (Sync verteilt automatisch)</span><p>Der Abschnitt <code>rang-buendel</code> wird nur in der <code>general.yml</code> des Proxys gepflegt. <code>/punish-reload</code> verteilt den Stand per Text-Sync an erreichbare Bridges; mit Direkttunnel auch an leere Backends. Beim Plugin-Kanal wird der Stand beim nächsten Spielerbeitritt nachgeholt.</p></div>
   </div>
 
   <div class="callout"><div><span class="ttl">Bündeldefinition und Gruppenzuweisung sind zwei Schritte</span><p>PunishSystem verteilt die Definition der Bündel. Dass ein Spieler beispielsweise <code>punish.moderator</code> erhält, regelt weiterhin das Rechteplugin. Diese Zuweisung muss auf Proxy und Backend verfügbar sein, da beide die Rechte prüfen. Bei getrennten LuckPerms-Speichern deshalb beide Seiten prüfen.</p></div></div>
@@ -2300,6 +2302,17 @@ anzeige-zone: "Europe/Berlin"</pre>
     lobby: "&lt;Secret nur für lobby&gt;"
     survival: "&lt;anderes Secret nur für survival&gt;"</pre>
       <p>Auf dem Proxy bleibt <code>server-name</code> leer. Der Standard-Scope ergibt sich aus dem Server, auf dem der Ausführende steht. Die Serverliste für die TAB-Vervollständigung nach <code>--</code> kommt live aus der Velocity-Konfiguration. <code>server-liste</code> ist veraltet und wird nur noch als Zusatz gelesen; ihre Einträge werden mit der Live-Liste zusammengeführt. <code>bridge-secrets</code> ordnet jedem Velocity-Servernamen ein eigenes Tunnel-Secret zu. Die Bridge trägt genau dieses Secret unter <code>netzwerk.tunnel-secret</code> ein. Fehlt ein Eintrag oder das Secret, kann sich die Bridge nicht mit dem Proxy verbinden.</p>
+      <h3 data-anchor="direkttunnel">Direkttunnel ohne Spieler</h3>
+      <p>Ab v4.6.0 kann jede Bridge eine dauerhafte ausgehende TCP-Verbindung zum Proxy aufbauen. HELLO, Straf-, Text- und Modell-Sync, Reload-Verteilung und Update-Push benötigen dann keinen Spieler. Auf beiden Seiten dieselbe Version und das eigene Backend-Secret verwenden. Der Kanal verschlüsselt Nachrichten mit AES-GCM, bindet sie an eine frische Sitzung und weist wiederholte oder manipulierte Pakete ab.</p>
+      <p>Der Standard <code>aktiv: false</code> öffnet keinen neuen Port. Zum Einschalten auf dem Proxy in dessen vorhandenem <code>netzwerk</code>-Abschnitt ergänzen:</p>
+      <pre data-lang="yaml">  direkt:
+    aktiv: true
+    host: "127.0.0.1"
+    port: 25954</pre>
+      <p><code>host</code> ist am Proxy die lokale Bind-Adresse, auf der Bridge die erreichbare Proxy-Adresse. Bei getrennten Rechnern am Proxy die passende lokale Netzwerkschnittstelle wählen und diesen TCP-Port nur für die Backends freigeben. <code>127.0.0.1</code> funktioniert nur auf demselben Rechner beziehungsweise im selben Netzwerk-Namensraum. Der Port muss zwischen 1 und 65535 liegen und frei sein.</p>
+      <p>Auf jeder Bridge den Abschnitt ebenfalls einschalten, deren erreichbaren Proxy-Host und denselben Port eintragen. Zusätzlich <code>netzwerk.server-name</code> explizit auf den kanonischen Namen aus <code>velocity.toml</code> setzen, etwa <code>lobby</code>; das lokale <code>netzwerk.tunnel-secret</code> muss zum Proxy-Eintrag passen. Diese lokalen Verbindungsdaten werden nicht durch Text-Sync überschrieben.</p>
+      <p>Proxy-Änderungen mit <code>/punish-reload</code> übernehmen, lokale Bridge-Änderungen bei einem regulären Backend-Neustart. Auf beiden Seiten die einmalige Meldung über den verbundenen Direkttunnel und anschließend <code>/punish-diagnostics</code> prüfen. Wiederverbindungen erfolgen automatisch; Ausfallmeldungen sind begrenzt. Ist der Direkttunnel nicht verfügbar, bleibt der Plugin-Kanal als Rückfallweg erhalten und benötigt einen verbundenen Spieler.</p>
+
     </div>
   </details>
 
@@ -2625,7 +2638,7 @@ vorschlaege:
   </details>
 
   <h2 data-anchor="standarddatei">Vollständige Standardwerte</h2>
-  <p>Dieser Stand stammt aus der mitgelieferten Proxy-Konfiguration von <code>v4.5.3</code>; reine Kommentar- und Leerzeilen sind ausgelassen. Er enthält keine für dein Netzwerk eingerichteten Secrets oder Datenbankzugänge. Vorhandene Dateien deshalb gezielt abgleichen und angepasste Werte erhalten. Die vorherigen Abschnitte erklären die Wirkung der Einstellungen.</p>
+  <p>Dieser Stand stammt aus der mitgelieferten Proxy-Konfiguration von <code>v4.6.0</code>; reine Kommentar- und Leerzeilen sind ausgelassen. Er enthält keine für dein Netzwerk eingerichteten Secrets oder Datenbankzugänge. Vorhandene Dateien deshalb gezielt abgleichen und angepasste Werte erhalten. Die vorherigen Abschnitte erklären die Wirkung der Einstellungen.</p>
   <details data-anchor="vollstaendige-standardwerte-der-proxy-general-yml"><summary>Vollständige Standardwerte der Proxy-general.yml</summary><div>
   <pre data-lang="yaml">config-version: "2026-11-01"
 befehle:
@@ -2635,6 +2648,10 @@ netzwerk:
   server-name: ""
   server-liste: []
   bridge-secrets: {}
+  direkt:
+    aktiv: false
+    host: "127.0.0.1"
+    port: 25954
 anzeige-zone: "Europe/Berlin"
 schutz:
   fail-closed: true
@@ -3026,7 +3043,7 @@ defaults:
     <li>Die Vorlage auf dem Proxy sichern und ändern.</li>
     <li><code>/punish-reload</code> ausführen und auf Erfolg beziehungsweise Teilfehler achten.</li>
     <li>Die bearbeitete Nachricht mit einem geeigneten Testfall auslösen und Werte, Zeilenumbrüche und Formatierung prüfen.</li>
-    <li>Bei Backend-Texten einen verbundenen Spieler und den aktuellen Text-Sync prüfen. Die Browser-Vorschau bestätigt keine tatsächlich geladene Servervorlage.</li>
+    <li>Bei Backend-Texten die Verbindung über den Direkttunnel oder einen Spieler sowie den aktuellen Text-Sync prüfen. Die Browser-Vorschau bestätigt keine tatsächlich geladene Servervorlage.</li>
   </ol>
 
 </section>
@@ -3040,7 +3057,7 @@ defaults:
   server-name: "lobby"
   tunnel-secret: "gleiches-secret-wie-proxy-eintrag-lobby"</pre>
   <ul>
-    <li><code>server-name</code> ist der Eigenname dieses Servers, zum Beispiel <code>lobby</code>. Er sollte gesetzt sein, denn danach richtet sich der Scope aller Strafen auf diesem Server. Leer lassen geht auch: Dann startet die Bridge im Lern-Modus und übernimmt den Namen automatisch vom Proxy (bis dahin fail-closed, mit Warnung im Log).</li>
+    <li><code>server-name</code> ist der Eigenname dieses Servers, zum Beispiel <code>lobby</code>. Er sollte gesetzt sein, denn danach richtet sich der Scope aller Strafen auf diesem Server. Beim Plugin-Kanal darf er leer bleiben: Die Bridge übernimmt den Namen vom Proxy (bis dahin fail-closed, mit Warnung im Log). Für den <a href="#/config-general/direkttunnel">Direkttunnel</a> ist ein expliziter kanonischer Servername erforderlich.</li>
     <li><code>server-liste</code> ist veraltet und wird nur noch als Zusatz gelesen; TAB-Vorschläge für Scopes kommen live vom Proxy.</li>
     <li><code>tunnel-secret</code> ist das <strong>eigene</strong> Secret dieser Bridge und muss dem Eintrag <code>netzwerk.bridge-secrets.&lt;servername&gt;</code> auf dem Proxy entsprechen. Pro Bridge einen anderen zufälligen Wert mit mindestens 16 Zeichen nach dem Trimmen verwenden. Leere und kürzere Werte werden abgewiesen; für diese Bridge bleibt der Tunnel deaktiviert.</li>
     <li><code>rang-gewicht</code> wird wie die übrigen Abschnitte per Text-Sync vom Proxy übernommen. Gepflegt wird die Liste in der Proxy-<code>general.yml</code>; die lokale Kopie ist nur der Stand vor dem ersten Sync. Fehlende Gruppen fallen auf 0 zurück; höhere Gewichte dürfen niedrigere bestrafen, nie umgekehrt.</li>
@@ -3065,7 +3082,7 @@ defaults:
   <div class="tbl"><table>
     <thead><tr><th scope="col">Schlüssel</th><th scope="col">Ausgelieferter Wert</th><th scope="col">Wirkung und Übernahme</th></tr></thead>
     <tbody>
-      <tr><td><code>netzwerk.server-name</code></td><td><code>""</code></td><td>Leer: lernt den kanonischen Backend-Namen vom Proxy. Ein gesetzter Name muss zur Velocity-Registrierung passen. Nach Änderung Bridge neu starten.</td></tr>
+      <tr><td><code>netzwerk.server-name</code></td><td><code>""</code></td><td>Beim Plugin-Kanal darf der Name leer bleiben und wird vom Proxy gelernt. Für den Direkttunnel ausdrücklich setzen; der Name muss zur Velocity-Registrierung passen. Nach Änderung Bridge neu starten.</td></tr>
       <tr><td><code>netzwerk.tunnel-secret</code></td><td><code>""</code></td><td>Pro Bridge eigener zufälliger Wert mit mindestens 16 Zeichen nach dem Trimmen. Muss zum Proxy-Eintrag passen. Leer deaktiviert den Tunnel; Änderungen auf der Bridge brauchen einen Neustart.</td></tr>
       <tr><td><code>netzwerk.server-liste</code></td><td><code>[]</code></td><td>Veraltete Zusatzliste. Die registrierten Velocity-Server liefern die maßgebliche Liste für Scope-Vorschläge.</td></tr>
       <tr><td><code>befehle.ueberschreiben</code></td><td><code>true</code></td><td>Wird auf dem Proxy gepflegt und verteilt. Nach der Verteilung Proxy und Backends neu starten; betrifft die Befehlsregistrierung.</td></tr>
@@ -3078,9 +3095,9 @@ defaults:
 # =========================================================
 # Entwickelt von: lightrixx
 # Ordner: plugins/PunishSystemBridge/config/
-# PROXY-ONLY: Alles außer backend-update, netzwerk.server-name und netzwerk.tunnel-secret wird
-# per Text-Sync vom Proxy übernommen (Zwischenspeicher config-sync/, sobald ein
-# Spieler online ist). Das tunnel-secret ist das EIGENE Secret dieser Bridge und
+# PROXY-ONLY: Alles außer backend-update und lokalen Netzwerkeinstellungen wird
+# per Text-Sync vom Proxy übernommen (Zwischenspeicher config-sync/, über den Direkttunnel
+# auch ohne Spieler). Das tunnel-secret ist das EIGENE Secret dieser Bridge und
 # muss dem passenden Eintrag netzwerk.bridge-secrets.&lt;servername&gt; auf dem Proxy
 # entsprechen – es wird nicht verteilt.
 # Daher NUR auf dem Proxy pflegen (/punish-reload verteilt netzwerkweit).
@@ -3105,8 +3122,8 @@ befehle:
   ueberschreiben: true
 
 # --- Netzwerk (Zero-Config) ---
-# server-name: leer lassen = Auto (Proxy meldet kanonischen Namen via HELLO_ACK).
-# Nur setzen, wenn der Auto-Name überschrieben werden soll.
+# server-name: für den Direkttunnel immer explizit wie in velocity.toml setzen.
+# Nur beim Plugin-Kanal darf er leer bleiben (Auto-Name via HELLO_ACK).
 # server-liste: deprecated, optionaler Zusatz. Live-Liste vom Proxy gewinnt.
 netzwerk:
   server-name: ""
@@ -3121,6 +3138,16 @@ netzwerk:
   # Das Geheimnis erscheint nie in Logs.
   # Mindestens 16 Zeichen Zufall; leere oder nach dem Trimmen kürzere Secrets werden abgewiesen.
   tunnel-secret: ""
+  # Direkttunnel ohne Online-Spieler: auf Proxy UND Bridge aktivieren.
+  # Proxy: lokale Bind-Adresse. Bridge: erreichbarer Proxy-Host.
+  # Auf der Bridge netzwerk.server-name explizit wie in velocity.toml setzen.
+  # Getrennte Hosts: den Port am Proxy nur für die Backends freigeben.
+  # Authentifizierung und Verschlüsselung verwenden das eigene Bridge-Secret.
+  # false erhält den Plugin-Kanal; ohne Spieler kann dieser nichts übertragen.
+  direkt:
+    aktiv: false
+    host: "127.0.0.1"
+    port: 25954
 
 # --- Backend-Updates ohne Online-Spieler (lokal auf jeder Bridge einstellen) ---
 # Lädt beim Start und danach regelmäßig die passende Bridge-JAR direkt per HTTPS
@@ -3188,7 +3215,7 @@ gui:
   <ol>
     <li>Die Proxy-Datei sichern und den gewünschten Titel oder die Listen ändern.</li>
     <li>Auf dem Proxy <code>/punish-reload</code> ausführen und die Rückmeldung prüfen.</li>
-    <li>Auf dem betroffenen Backend einen Spieler verbinden, damit der Text-Sync übertragen werden kann.</li>
+    <li>Den Direkttunnel zum betroffenen Backend prüfen oder für den Plugin-Kanal einen Spieler verbinden, damit der Text-Sync übertragen werden kann.</li>
     <li>Die GUI erneut öffnen. Titel und Listen prüfen; bei ausbleibender Änderung Diagnose und Katalog-Cache berücksichtigen.</li>
   </ol>
   <p>Die Konfiguration bietet keine Slot-, Material- oder Inventargrößen-Schlüssel. Die Bedienung mit Spielerwahl, Scope und Bestätigung erklärt <a href="#/gui">PunishGUI</a>.</p>
@@ -3350,7 +3377,7 @@ chatfilter:
       <tr><td>Server regulär neu gestartet</td><td>Der Update-Ordner beziehungsweise Proxy-Hook konnte die vorgemerkte JAR übernehmen.</td><td>Die tatsächlich laufenden Versionen auf Proxy und jedem Backend mit punish-diagnostics vergleichen.</td></tr>
     </tbody>
   </table></div>
-  <p>Eine erfolgreiche Transferquittung bestätigt die bereitgestellte Datei, nicht die bereits laufende Version. Der direkte Backend-Download ab v4.5.3 benötigt keine Spieler. Plugin Messaging für HELLO, Straf-, Text- und Modell-Sync sowie den zusätzlichen Update-Push vom Proxy benötigt weiterhin eine Spielerverbindung. Ohne Spieler den Download im jeweiligen Backend-Log prüfen; der Proxy kennt dort noch keinen neuen Stand.</p>
+  <p>Eine erfolgreiche Transferquittung bestätigt die bereitgestellte Datei; die laufende Version ändert sich erst beim Neustart. Der direkte HTTPS-Download vom Backend benötigt keine Spieler. Ab v4.6.0 transportiert der optionale Direkttunnel auch HELLO, Straf-, Text- und Modell-Sync sowie den zusätzlichen Update-Push vom Proxy ohne Spieler. Nur der Rückfallweg über Plugin-Messages benötigt weiterhin eine Spielerverbindung. Eine lokal heruntergeladene Datei meldet für sich allein noch keine neue laufende Version an den Proxy.</p>
   <p>Ab v4.4.2 übernimmt die neue Version beim anschließenden Start auch den <a href="#/config-uebersicht/config-abgleich">Config-Abgleich</a>: Fehlende Optionen und aktuelle Standardkommentare werden in die vorhandenen Dateien geschrieben, eigene Einstellungen bleiben erhalten. Der Downloadbefehl selbst startet keine Server.</p>
   <h2 data-anchor="hook">Welche Übernahme braucht welchen Server?</h2>
   <ul>
@@ -3400,7 +3427,7 @@ chatfilter:
   <ol>
     <li>Auf dem Proxy unter <code>chatfilter/wortliste.txt</code> einen harmlosen Testeintrag ergänzen, etwa <code>filtertestwort</code>.</li>
     <li>In der Proxy-<code>general.yml</code> <code>chatfilter.aktiv: true</code> und für den gewünschten Kanal, etwa <code>chatfilter.kanaele.chat</code>, den Modus <code>stufe1</code> setzen.</li>
-    <li><code>/punish-reload</code> ausführen und einen Spieler auf dem betroffenen Backend verbinden, damit der Sync übertragen werden kann.</li>
+    <li><code>/punish-reload</code> ausführen und die Verbindung zum betroffenen Backend prüfen. Ohne Direkttunnel benötigt der Sync einen verbundenen Spieler.</li>
     <li>Mit <code>/chatfilter test filtertestwort</code> die zentrale Wortliste prüfen. Anschließend mit einem Account ohne Bypass den Text im Backend-Chat ausprobieren: Er muss blockiert werden. Dieser zweite Test prüft auch Sync, Kanal und Bypass.</li>
     <li>Den Testeintrag nach der Prüfung mit <code>/chatfilter remove filtertestwort</code> entfernen.</li>
   </ol>
@@ -3651,7 +3678,7 @@ Verstöße: %punish_verstoss_punkte%</pre>
   </ul>
 
   <h2 data-anchor="start-hook-fuer-linux-und-pelican-einrichten">Start-Hook für Linux und Pelican einrichten</h2>
-  <p>Beim Wechsel von einer Version vor <code>v4.2.0</code> alle drei Module einmalig manuell auf <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.3">v4.5.3</a> aktualisieren und neu starten. Der bisherige Updater kann den neuen Ablauf noch nicht ausführen. Beim Start erzeugt der Proxy <code>plugins/update-pending/apply-update.sh</code>.</p>
+  <p>Beim Wechsel von einer Version vor <code>v4.2.0</code> alle drei Module einmalig manuell auf <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.0">v4.6.0</a> aktualisieren und neu starten. Der bisherige Updater kann den neuen Ablauf noch nicht ausführen. Beim Start erzeugt der Proxy <code>plugins/update-pending/apply-update.sh</code>.</p>
   <p>Der Hook aktualisiert das PunishSystem-Plugin auf dem Velocity-Proxy vor dem Java-Start. Die Velocity-Serversoftware selbst wird dadurch nicht aktualisiert. In einem Netzwerk wird der Hook nur beim Velocity-Proxy eingerichtet; die Backends übernehmen ihre Bridge-Updates über den konfigurierten Server-Update-Ordner.</p>
   <ol class="steps">
     <li><strong>Skript auf dem Proxy prüfen</strong>
@@ -3683,13 +3710,13 @@ Verstöße: %punish_verstoss_punkte%</pre>
 
   <h2 data-anchor="updates-einspielen">Updates einspielen</h2>
   <p><code>/punish-update check</code> prüft GitHub Releases aus <code>update.github-repository</code> (Standard <code>thelightrixx/PunishSystem</code>). Für stabile Updates <code>update.channel</code> in der <code>general.yml</code> des Proxys auf <code>Release</code> setzen und mit <code>/punish-reload</code> neu laden. Die Kanäle <code>Beta</code> und <code>Snapshot</code> berücksichtigen auch Vorabversionen. Bei gleicher RC-Version entscheidet die Buildnummer. Ein Release muss alle drei Jars und <code>SHA256SUMS.txt</code> enthalten.</p>
-  <p>Für den erstmaligen Wechsel auf den spielerlosen Backend-Download Proxy und alle Bridges bei gestoppten Servern einmalig manuell auf <code>v4.5.3</code> aktualisieren. Danach laden laufende Backends die passende stabile Bridge-Version auch ohne Spieler. Im Backend-Log die Meldung <code>per HTTPS für den nächsten Neustart vorgemerkt</code> abwarten und das Backend anschließend regulär neu starten. Die lokalen Schalter stehen unter <a href="#/config-updates/backend-download">Backend-Download ohne Spieler</a>.</p>
+  <p>Proxy und alle Bridges gemeinsam auf <code>v4.6.0</code> aktualisieren und regulär neu starten. Protokoll v8 tauscht keine Aktionen mit älteren Versionen aus; den gemeinsamen Neustart deshalb planen. Laufende Backends ab v4.5.3 können die passende stabile Bridge-Version bereits ohne Spieler herunterladen. Im Backend-Log die Meldung <code>per HTTPS für den nächsten Neustart vorgemerkt</code> abwarten und das Backend anschließend regulär neu starten. Die lokalen Schalter stehen unter <a href="#/config-updates/backend-download">Backend-Download ohne Spieler</a>.</p>
   <ol class="steps">
     <li><strong>Update prüfen und bereitstellen</strong>
       <pre data-lang="cmd">/punish-update check
 /punish-update apply confirm
 /punish-update status</pre>
-      <p><code>apply confirm</code> lädt und prüft alle drei Jars und verteilt die passende Variante an erreichbare Bridges. Die Verteilung läuft asynchron. Vor dem Neustart für jedes Backend eine erfolgreiche Transferquittung und <code>Proxy-Start-Hook=aktiv</code> prüfen. Eine Quittung bestätigt die vorgemerkte Datei, noch nicht die laufende Version. Mit aktuellem Proxy kann derselbe Befehl die Backend-Verteilung erneut anstoßen. Ein leerer Server mit v4.5.3 lädt seine Bridge unabhängig davon direkt von GitHub; dort die Vormerkung im Backend-Log prüfen.</p>
+      <p><code>apply confirm</code> lädt und prüft alle drei Jars und verteilt die passende Variante an erreichbare Bridges. Die Verteilung läuft asynchron. Vor dem Neustart für jedes Backend eine erfolgreiche Transferquittung und <code>Proxy-Start-Hook=aktiv</code> prüfen. Eine Quittung bestätigt die vorgemerkte Datei, noch nicht die laufende Version. Mit aktuellem Proxy kann derselbe Befehl die Backend-Verteilung erneut anstoßen. Ein leerer Server ab v4.5.3 lädt seine Bridge unabhängig davon direkt von GitHub; dort die Vormerkung im Backend-Log prüfen. Mit aktiviertem Direkttunnel ab v4.6.0 ist zusätzlich die Proxy-Verteilung ohne Spieler möglich.</p>
     </li>
     <li><strong>Bereitgestellte Dateien finden</strong>
       <div class="tbl"><table>
@@ -3705,7 +3732,7 @@ Verstöße: %punish_verstoss_punkte%</pre>
       <p>Nach vollständiger Verteilung die Backends und anschließend den Proxy über den eingerichteten Startbefehl neu starten. Der jeweilige Server übernimmt die Backend-JAR beim Start; der Proxy-Hook ersetzt die Proxy-JAR, bevor Java startet. Ein zusätzliches Kopieren ist für erfolgreich verteilte Updates nicht nötig. Der Befehl selbst stoppt oder startet keine Server.</p>
     </li>
     <li><strong>Starten und Ergebnis prüfen</strong>
-      <p>Proxy und Backends starten. <code>/punish-diagnostics</code> auf dem Proxy und auf jedem Backend sowie <code>/punish-update status</code> prüfen. Leere Backends nach dem ersten Spielerbeitritt erneut prüfen. Ab v4.4.2 werden die vorhandenen Konfigurationsdateien beim Start um fehlende Schlüssel und aktuelle Standardkommentare ergänzt; eigene Werte bleiben erhalten. Vor jeder Dateianpassung entsteht eine <code>.vor-config-update.bak</code>-Sicherung. Den Abgleich und mögliche Fehler im Log prüfen; Details unter <a href="#/config-uebersicht/config-abgleich">automatischer Config-Abgleich</a>.</p>
+      <p>Proxy und Backends starten. <code>/punish-diagnostics</code> auf dem Proxy und auf jedem Backend sowie <code>/punish-update status</code> prüfen. Mit Direkttunnel leere Backends direkt prüfen; beim Plugin-Kanal nach dem ersten Spielerbeitritt erneut prüfen. Ab v4.4.2 werden die vorhandenen Konfigurationsdateien beim Start um fehlende Schlüssel und aktuelle Standardkommentare ergänzt; eigene Werte bleiben erhalten. Vor jeder Dateianpassung entsteht eine <code>.vor-config-update.bak</code>-Sicherung. Den Abgleich und mögliche Fehler im Log prüfen; Details unter <a href="#/config-uebersicht/config-abgleich">automatischer Config-Abgleich</a>.</p>
     </li>
   </ol>
   <div class="callout warn"><div><span class="ttl">Neustart aktiviert das vorgemerkte Update</span><p>Mit eingerichtetem Proxy-Start-Hook und erfolgreichen Backend-Quittungen genügt nach <code>apply</code> der Neustart. Ein Reload lädt keinen neuen Plugin-Code. Laufende Backends ab v4.5.3 laden stabile Updates auch ohne Spieler. Ausgeschaltete Backends können erst nach ihrem Start herunterladen; das vorgemerkte Update wird bei einem weiteren regulären Start aktiv.</p></div></div>
@@ -3733,6 +3760,21 @@ Verstöße: %punish_verstoss_punkte%</pre>
   <h1>Changelog</h1>
 <div class="command-tools" role="search" aria-label="Versionen filtern"><label for="changelogFilter">Versionen filtern</label><div class="command-filter-row"><input id="changelogFilter" type="search" placeholder="Name, Stichwort oder Version" autocomplete="off" spellcheck="false" aria-controls="changelogVersions" aria-describedby="changelogFilterHint"><button type="button" id="changelogReset">Zurücksetzen</button></div><p id="changelogFilterHint">Mehrere Wörter grenzen die Treffer ein.</p><p id="changelogCount" role="status"></p></div><p id="changelogEmpty" class="empty" hidden>Keine passenden Treffer. Filter zurücksetzen.</p>
 <p class="callout note">Eine frühere Veröffentlichung mit der Nummer v4.5.2 wurde zurückgezogen, weil sie nur Werkzeuge und Dokumentation änderte. Die aktuelle Ausgabe v4.5.2 enthält den neuen Vorlagenalias. Bereits installierte JARs der früheren Ausgabe müssen manuell durch die aktuellen Dateien ersetzt werden; der Updater erkennt bei gleicher Versionsnummer kein Update.</p>
+<h2 data-anchor="v4-6-0">v4.6.0</h2>
+<p><time datetime="2026-12-05">05.12.2026</time> · Stabile Version</p>
+<ul>
+  <li><strong>Bestätigte Speicherung:</strong> Straf- und Moderationsänderungen werden erst nach erfolgreichem Schreiben bestätigt. Bei Teilfehlern werden betroffene Zustände unter einer gemeinsamen Sperre zurückgenommen; History, Rückmeldungen, Cache-Beobachter und verzögerte Kicks folgen dem bestätigten Stand. Katalogstrafen und ihre Falldokumentation sowie Chatfilter-Folgeaktionen und Korrekturen gehören jeweils zur gemeinsamen Speicheraktion. IP-Anonymisierung erhält den tatsächlichen letzten Besuch. Fehlgeschlagene History-Schreibvorgänge rotieren keine alten Archive. Ein unlesbarer Report-Zähler verwirft den unvollständigen SQL-Ladevorgang und erhält beim Reload den bisherigen Bestand.</li>
+  <li><strong>Straflogik:</strong> Massen-Mutes und -Timeouts werden beim Bearbeiten und bei Undo korrekt berücksichtigt. Undo verwendet die historische UUID und prüft zwischenzeitliche Änderungen erneut. Serverspezifische Timeout-Änderungen trennen keine Spieler auf anderen Backends. Alte Auto-Bann-Aufträge können neuere Ablaufaufträge nicht mehr entfernen oder abbrechen.</li>
+  <li><strong>LuckPerms und Lebenszyklus:</strong> Tatsächliche Provider-, Gewichts- und Kontextverträge verwenden; Kontextänderungen werden sofort sichtbar. Startfehler schließen bereits angelegte Ressourcen. Abgebrochene Aufgaben werden freigegeben und Aufgabenregistrierung berücksichtigt einen gleichzeitigen Shutdown.</li>
+  <li><strong>Tunnel v8:</strong> Frische, bestätigte Sitzungen schützen beide Transportwege vor Replay nach HELLO. Der optional aktivierte, verschlüsselte TCP-Direkttunnel trägt die bestehenden Abgleiche und Verteilungen auch ohne Spieler. Plugin-Messages bleiben Rückfallweg; normale HELLO-Refreshs stehen nur im Debug-Log. Die Diagnose berücksichtigt bestätigten Kontakt neben dem Vollabgleich.</li>
+  <li><strong>GUI:</strong> Verspätete Katalogantworten überschreiben kein inzwischen anderes Menü mehr. Ein entfernter Server-Scope wird nicht durch global ersetzt; der Servername <code>server</code> erzeugt das richtige explizite Flag.</li>
+  <li><strong>Weitere Korrekturen:</strong> Große ẞ werden in Wortlisten korrekt normalisiert. Leere IP-Suchindexmengen werden entfernt. Datenbankverbindungen sowie GitHub- und Modelldownloads haben begrenzte Wartezeiten. TAB für zeitbegrenzte Massenstrafen bietet keine permanenten Dauern mehr an. Das Einzelrecht <code>punish.verstoss.edit</code> macht die vorhandene Bearbeitung auch am Proxy zugänglich. IP-Löschbestätigung, Kommentare und Handbuch nennen den tatsächlichen Umfang. Setup-Dateien erhalten Sonderzeichen in manuell konfigurierten Secrets. Übergroße Nummern in beschädigten Notizdaten bleiben unverändert in Quarantäne. Zahlen außerhalb des Integer-Bereichs werden vor Strafberechnung und Verbindungsaufbau geprüft. Fehlgeschlagene Legacy-Migrationen erhalten ihre Quelle und können wiederholt werden. Lösch- und TAB-Vorschauen beachten die bestehenden Schutzregeln für Moderationsinhalte. Statusanzeigen berücksichtigen abgelaufene Warnungen und Verstöße; sehr lange Warn-Dauern laufen nicht mehr über. Abfrage-TAB beachtet Einzelrechte und Freeze-Filter; leere Spielerlisten brechen TAB nicht mehr ab.</li>
+  <li><strong>Chatfilter und Anzeigen:</strong> Fehlgeschlagene Staffelaktionen werden beim nächsten Treffer erneut versucht. Beschädigte Chatfilter-Konfigurationen werden durch Laufzeitschalter nicht überschrieben. Abgelaufene Authentifizierungszähler werden freigegeben, aktive Sperren bleiben erhalten. Die Teamstatistik zählt IP-Banns. Hilfe und TAB beachten Einzelrechte; Befehlsbeschreibungen zeigen gültige Scope- und Report-Syntax. Chatfilter-Rückmeldungen unterscheiden gesendete Steuerung und wirksamen Backend-Zustand und nennen die tatsächlich gespeicherten Schalter.</li>
+</ul>
+<h3>Kompatibilität und Update-Schritte</h3>
+<p>Proxy und alle Bridges gemeinsam aktualisieren und regulär neu starten: Ältere Protokolle können mit v8 keine Aktionen austauschen. Zuerst Sicherungen und passende JARs für alle Plattformen vorbereiten. Laufende Bridges ab v4.5.3 können ihre neue JAR bereits selbst per HTTPS von GitHub vormerken. Ein Download oder eine Transferquittung aktiviert keine neue Version. Bei Paper/Purpur 1.21.x die Variante <code>bridge-1.21</code> und Java 21 beibehalten; Paper/Purpur 26.1 verwendet <code>bridge</code> und Java 25. Velocity ab 3.4.0 benötigt Java 21. Folia bleibt ausgeschlossen.</p>
+<p>Connector/J wurde wegen der vom Hersteller behobenen Sicherheits- und Validierungsfehler auf 26.10.0 aktualisiert. MySQL 8.4 oder neuer ist erforderlich. Bestehende MySQL-8.0-Installationen vor dem Plugin-Update mit einer eigenen Datenbanksicherung und nach der Herstelleranleitung migrieren; PunishSystem aktualisiert keine Datenbankserver.</p>
+<p>Befehle, Rechte und bestehende Datenformate bleiben erhalten. Der Direkttunnel ist zunächst deaktiviert; Host/Port, Servername und Backend-Secret nach der <a href="#/config-general/direkttunnel">Einrichtungsanleitung</a> setzen. Eigene Konfigurationswerte erhalten. Bei einem gemeldeten Speicher-Rollbackfehler den betroffenen Datenbestand prüfen und aus einer zusammengehörigen Sicherung wiederherstellen. Der <a href="audit-v4.6.0.md">Auditbericht</a> nennt die Einzelbefunde und tatsächlich ausgeführten Prüfungen einschließlich ihrer Grenzen.</p>
 <h2 data-anchor="v4-5-3">v4.5.3</h2>
 <p><time datetime="2026-12-03">03.12.2026</time> · Stabile Version</p>
 <ul>
@@ -3953,10 +3995,10 @@ Verstöße: %punish_verstoss_punkte%</pre>
     <thead><tr><th scope="col">Symptom</th><th scope="col">Erste Prüfung</th></tr></thead>
     <tbody>
       <tr><td>Plugin startet auf dem Proxy nicht</td><td>Proxy-Startlog lesen; bei Speicherfehlern zu <a href="#/fehlerbehebung/punishsystem-deaktiviert-sich-mysql">MySQL-Startfehler</a>. Ein Diagnosebefehl ist nach abgebrochener Initialisierung nicht zuverlässig verfügbar.</td></tr>
-      <tr><td>Bridge erhält weder Befehlsantworten noch Daten</td><td><a href="#/fehlerbehebung/tunnel-signatur-inaktiv-oder-ungueltig">Tunnel-Secrets</a> prüfen und einen Spieler auf dem Backend verbinden.</td></tr>
+      <tr><td>Bridge erhält weder Befehlsantworten noch Daten</td><td><a href="#/fehlerbehebung/tunnel-signatur-inaktiv-oder-ungueltig">Tunnel-Secrets</a> und Direkttunnel prüfen; beim Plugin-Kanal zusätzlich einen Spieler auf dem Backend verbinden.</td></tr>
       <tr><td>Einzelner Moderator kann eine Aktion nicht ausführen</td><td><a href="#/fehlerbehebung/dazu-hast-du-keine-berechtigung">Befehlsrecht und Bündel</a> prüfen; bei einem geschützten Ziel anschließend <a href="#/schutz">Schutzregeln</a> prüfen.</td></tr>
       <tr><td>Strafe wirkt unerwartet oder bleibt nach dem Aufheben aktiv</td><td><a href="#/fehlerbehebung/die-strafe-wirkt-auf-dem-falschen-server-oder-gar-nicht">Scope im Status prüfen</a>.</td></tr>
-      <tr><td>Geänderte Einstellung kommt nicht an</td><td><a href="#/config-uebersicht">Zuständige Datei</a>, Reload-Ergebnis und Spielertransport zum Backend prüfen.</td></tr>
+      <tr><td>Geänderte Einstellung kommt nicht an</td><td><a href="#/config-uebersicht">Zuständige Datei</a>, Reload-Ergebnis und Verbindung zum Backend prüfen (Direkttunnel oder Spielertransport).</td></tr>
       <tr><td>Chatfilter prüft keine Inhalte</td><td><a href="#/fehlerbehebung/der-chatfilter-blockiert-nichts">Aktivierung, Wortliste, Kanal und Laufzeitschalter</a> prüfen.</td></tr>
     </tbody>
   </table></div>
@@ -4046,7 +4088,7 @@ Verstöße: %punish_verstoss_punkte%</pre>
   </details>
   <details data-anchor="nachrichten-werden-blockiert-aber-es-folgt-keine-strafe">
     <summary>Nachrichten werden blockiert, aber es folgt keine Strafe</summary>
-    <div><p>Die Staffel ist auf dem Proxy zuständig. <code>chatfilter.aktiv</code> und <code>staffel</code> in der <code>general.yml</code> des Proxys sind zu prüfen. Der Zähler verwendet ein gleitendes Zeitfenster: Eine ausgelöste Stufe wird erst erneut aktiv, wenn die Trefferzahl unter ihre Schwelle gefallen und danach wieder gestiegen ist. Ein Laufzeit-<code>/chatfilter on</code> auf der Bridge aktiviert die Proxy-Staffel nicht. Siehe <a href="#/chatfilter/die-staffel-auf-dem-proxy">Staffel auf dem Proxy</a>.</p></div>
+    <div><p>Die Staffel ist auf dem Proxy zuständig. <code>chatfilter.aktiv</code> und <code>staffel</code> in der <code>general.yml</code> des Proxys sind zu prüfen. Der Zähler verwendet ein gleitendes Zeitfenster: Eine erfolgreich angewendete Stufe wird erst erneut aktiv, wenn die Trefferzahl unter ihre Schwelle gefallen und danach wieder gestiegen ist. Scheitert die Aktion, etwa an einem Speicherfehler, wird sie beim nächsten Treffer erneut versucht. Ein Laufzeit-<code>/chatfilter on</code> auf der Bridge aktiviert die Proxy-Staffel nicht. Siehe <a href="#/chatfilter/die-staffel-auf-dem-proxy">Staffel auf dem Proxy</a>.</p></div>
   </details>
   <details data-anchor="zu-viele-harmlose-nachrichten-werden-blockiert">
     <summary>Zu viele harmlose Nachrichten werden blockiert</summary>
@@ -4078,7 +4120,7 @@ Verstöße: %punish_verstoss_punkte%</pre>
         <li>Auf dem Proxy in <code>config/general.yml</code> den Eintrag <code>netzwerk.bridge-secrets.&lt;Servername&gt;</code> prüfen. Er gehört zum registrierten Velocity-Server.</li>
         <li>Auf der betroffenen Bridge <code>netzwerk.tunnel-secret</code> prüfen: Der Wert muss zum Proxy-Eintrag passen und nach dem Trimmen mindestens 16 Zeichen lang sein. Leer oder zu kurz deaktiviert den Tunnel; unterschiedliche Werte führen zur Ablehnung der Signatur.</li>
         <li>Den Proxy-Eintrag mit <code>/punish-reload</code> übernehmen, die Bridge nach lokalen Secret-Änderungen neu starten.</li>
-        <li>Einen Spieler auf dem Backend verbinden und <code>/punish-diagnostics</code> auf Proxy und Bridge erneut prüfen. Ein leeres Backend kann keine Plugin-Nachrichten transportieren.</li>
+        <li>Bei eingerichtetem Direkttunnel Host, Port und den expliziten kanonischen Servernamen prüfen. Sonst einen Spieler auf dem Backend verbinden. <code>/punish-diagnostics</code> auf Proxy und Bridge erneut prüfen; der Plugin-Kanal allein kann auf einem leeren Backend nichts übertragen.</li>
       </ol>
       <p>Secrets beim Vergleichen lokal halten und vor dem Weitergeben von Konfigurationen entfernen. Die Einrichtung ist unter <a href="#/installation/schritt-4-tunnel-secrets-setzen">Tunnel-Secrets setzen</a> beschrieben.</p>
     </div>
@@ -4096,9 +4138,9 @@ Verstöße: %punish_verstoss_punkte%</pre>
     <div>
       <ul>
         <li>In den ersten 10 Sekunden nach dem Start lehnt die Bridge Logins mit „Server startet noch“ ab (Fail-Closed), solange Bann-, Timeout- oder Mute-Cache noch nicht synchron sind. Danach ist der Login fail-open.</li>
-        <li>Ohne verbundenen Spieler wartet die Bridge, auch auf Whitelist-Servern. Nach dem nächsten Beitritt werden Verbindung und Synchronisierung automatisch fortgesetzt; echte Versand- oder Konfigurationsfehler werden weiterhin protokolliert.</li>
+        <li>Mit aktiviertem Direkttunnel baut die Bridge die Verbindung selbst auf und verbindet sich nach einem Ausfall automatisch neu. Nur beim Plugin-Kanal wartet ein leeres Backend, auch auf Whitelist-Servern, bis zum nächsten Beitritt. Versand- und Konfigurationsfehler stehen weiterhin im Log; reguläre HELLO-Refreshs nur im Debug-Log.</li>
         <li>Danach greifen synchronisierte Banns und Timeouts auch ohne Proxy-Kontakt weiter. Neue Strafen gehen nur über den Proxy.</li>
-        <li><code>/punish-diagnostics</code> auf der Bridge zeigt, ob und wann der letzte Sync war (mindestens ein Spieler muss online gewesen sein).</li>
+        <li><code>/punish-diagnostics</code> auf der Bridge zeigt Erstabgleich, Abgleichalter und letzten bestätigten Proxy-Kontakt. Mit Direkttunnel ist dafür kein Spieler nötig.</li>
       </ul>
     </div>
   </details>

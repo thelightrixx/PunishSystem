@@ -8,6 +8,25 @@ import static org.mockito.Mockito.*;
 
 class PunishBridgeTest {
 
+    @Test
+    void diagnoseErkenntGesundenKontaktZwischenVollabgleichen() {
+        var kanal = mock(KanalClient.class);
+        var cache = mock(MuteCache.class);
+        when(cache.istJeSynchronisiert()).thenReturn(true);
+        when(cache.letzteSyncMillis()).thenReturn(System.currentTimeMillis() - 20 * 60000L);
+        when(kanal.letzteProxyBestaetigungMillis()).thenReturn(System.currentTimeMillis());
+        var diagnose = new BridgeDiagnosticsBefehl(mock(BridgeKonfiguration.class), kanal, cache,
+                () -> "v4.6.0", () -> "v4.6.0", () -> new BridgeDiagnosticsBefehl.ChatfilterInfo(false, "aus"));
+
+        assertTrue(diagnose.pruefe().stream().filter(z -> z.name().equals("Proxy-Sync")).findFirst().orElseThrow().ok());
+
+        when(kanal.letzteProxyBestaetigungMillis()).thenReturn(System.currentTimeMillis() - 20 * 60000L);
+        assertFalse(diagnose.pruefe().stream().filter(z -> z.name().equals("Proxy-Sync")).findFirst().orElseThrow().ok());
+        when(cache.istJeSynchronisiert()).thenReturn(false);
+        when(kanal.letzteProxyBestaetigungMillis()).thenReturn(System.currentTimeMillis());
+        assertFalse(diagnose.pruefe().stream().filter(z -> z.name().equals("Proxy-Sync")).findFirst().orElseThrow().ok());
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"true,false,true", "false,true,true", "false,false,false"})
     void diagnoseErlaubtKonsoleUndPrueftSpielerrechte(boolean konsole, boolean recht, boolean erlaubt) {

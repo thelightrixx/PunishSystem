@@ -128,8 +128,8 @@ public final class PunishBridge extends JavaPlugin {
 
         try {
             if (!getServer().getOnlineMode()) {
-                LOG.warn("Backend läuft im Offline-Mode: UUIDs sind fälschbar, UUID-Banns umgehbar. "
-                        + "Online-Mode + Velocity-Forwarding empfohlen; IP-Sperren bleiben wirksam.");
+                LOG.warn("Backend läuft im Offline-Mode: Velocity-Forwarding und Firewall-Zugriff nur vom Proxy "
+                        + "korrekt einrichten. Ungeschützte Direktjoins erlauben gefälschte UUIDs und umgehen UUID-Banns.");
             }
         } catch (Exception e) {
             LOG.debug("Online-Mode-Check übersprungen.", e);
@@ -306,6 +306,11 @@ public final class PunishBridge extends JavaPlugin {
         }
 
         try {
+            kanalClient.konfiguriereDirekt(config.direktAktiv(), config.direktHost(), config.direktPort(), config.serverName());
+        } catch (RuntimeException e) {
+            LOG.error("Direkttunnel konnte nicht gestartet werden; Plugin-Kanal bleibt verfügbar.", e);
+        }
+        try {
             kanalClient.sendeHello(config.serverName());
         } catch (Exception e) {
             LOG.debug("Initiales HELLO ohne Online-Spieler verworfen (Join-Heilung aktiv).", e);
@@ -456,7 +461,7 @@ public final class PunishBridge extends JavaPlugin {
             return null;
         }
         if (cfConfig.hatLadeFehler()) {
-            LOG.warn("Chatfilter-Konfiguration unlesbar, Filter bleibt aus (Fail-Closed).");
+            LOG.warn("Chatfilter-Konfiguration unlesbar, Filter bleibt aus; Nachrichten werden durch diesen Filter nicht geprüft.");
             return null;
         }
         stelleLaufzeitSchalterWiederHer(cfConfig);
@@ -573,6 +578,7 @@ public final class PunishBridge extends JavaPlugin {
                     KanalClient aktuell = kanal;
                     if (aktuell != null) {
                         aktuell.setTunnelSecret(config.tunnelSecret());
+                        aktuell.konfiguriereDirekt(config.direktAktiv(), config.direktHost(), config.direktPort(), config.serverName());
                     }
                 } catch (Exception e) {
                     LOG.debug("Tunnel-Secret konnte nach Reload nicht übernommen werden.", e);
@@ -693,7 +699,7 @@ public final class PunishBridge extends JavaPlugin {
             BridgeKonfiguration config = bridgeKonfiguration;
             if (config != null && config.backendUpdateAktiv()) {
                 var updater = new BridgeUpdater(liesPluginVersion(), kanalClient.variante(), empfaenger,
-                        de.lightrixx.punish.update.HangarUpdateService.standardAbruf());
+                        de.lightrixx.punish.update.GithubUpdateService.standardAbruf());
                 bridgeUpdater = updater;
                 Runnable pruefung = () -> updater.pruefeMitLog(config.backendUpdateRepository());
                 long minuten = config.backendUpdateIntervallMinuten();

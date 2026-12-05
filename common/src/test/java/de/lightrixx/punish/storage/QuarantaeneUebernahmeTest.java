@@ -233,6 +233,27 @@ class QuarantaeneUebernahmeTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs = {4_294_967_297L, 4_294_967_305L})
+    void uebergrosseNotizNummerBleibtUnveraendertInQuarantaene(long nummer) throws Exception {
+        var uuid = UUID.randomUUID();
+        var ordner = new File(temp, "notizen");
+        assertTrue(ordner.mkdirs());
+        var datei = new File(ordner, uuid + ".yml");
+        assertTrue(datei.createNewFile());
+        var gueltig = Map.<String, Object>of("nummer", 1L, "spieler-name", "Steve", "text", "Gültig",
+                "ausfuehrer", "Mod", "erstellt-am", 1000L);
+        var ungueltig = Map.<String, Object>of("nummer", nummer, "spieler-name", "Steve", "text", "Rohdaten",
+                "ausfuehrer", "Mod", "erstellt-am", 1000L);
+        speicher.dateien.put(datei.getAbsolutePath(), Map.of("notizen", List.of(gueltig, ungueltig)));
+        var repository = new NoteRepository(temp, speicher, ioExecutor);
+        repository.laden();
+
+        assertEquals(1, repository.finden(uuid).size());
+        assertEquals(2, repository.hinzufuegen(uuid, "Steve", "Neu", "Mod").nummer());
+        assertTrue(((List<?>) speicher.dateien.get(datei.getAbsolutePath()).get("notizen")).contains(ungueltig));
+    }
+
     @Test
     @DisplayName("F-014: Warn-Datei mit falschem Abschnittstyp behält den Speicherstand (Fail-Closed)")
     void warnDateiMitFalschemAbschnittTypBehaeltBestand() throws Exception {

@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.MessageKeys;
@@ -35,6 +37,9 @@ public final class ReportService {
     }
 
     private void meldeAenderung(ReportRecord record, boolean silent) {
+        if (SpeicherTransaktion.verzoegere(() -> meldeAenderung(record, silent))) {
+            return;
+        }
         for (var beobachter : beobachter) {
             try {
                 beobachter.accept(record);
@@ -179,6 +184,11 @@ public final class ReportService {
 
     public Ergebnis melden(UUID zielUuid, String zielName, UUID reporterUuid,
                            String reporterName, String grund, String server) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(reportRepository.ioExecutor(), () -> melden(zielUuid, zielName, reporterUuid, reporterName, grund, server));
+        }
+        SpeicherTransaktion.sichereKarte(cooldowns, cooldowns, (vorher, geaendert) -> { });
+        SpeicherTransaktion.sichereKarte(ipCooldowns, ipCooldowns, (vorher, geaendert) -> { });
         Objects.requireNonNull(zielUuid, "Die Ziel-UUID darf nicht null sein.");
         Objects.requireNonNull(zielName, "Der Zielname darf nicht null sein.");
         Objects.requireNonNull(reporterName, "Der Reportername darf nicht null sein.");
@@ -269,7 +279,7 @@ public final class ReportService {
                 historyService.hinzufuegen(HistoryType.REPORT_ADD, reporterName,
                         zielUuid, zielName, sauber, null, false);
             } catch (Exception e) {
-                LOG.warn("Report-History für {} konnte nicht geschrieben werden (Report bleibt bestehen).",
+                LOG.warn("Report-History für {} konnte nicht geschrieben werden.",
                         zielUuid, e);
             }
         }
@@ -299,7 +309,11 @@ public final class ReportService {
         });
     }
 
-    public synchronized void wartung(long jetzt) {
+    public void wartung(long jetzt) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            SpeicherTransaktion.ausfuehren(reportRepository.ioExecutor(), () -> { wartung(jetzt); return null; });
+            return;
+        }
         long ipCooldown = config.reportCooldownIpSekunden();
         ipCooldowns.entrySet().removeIf(eintrag ->
                 ipCooldown <= 0 || (jetzt - eintrag.getValue()) / 1000L >= ipCooldown);
@@ -326,6 +340,9 @@ public final class ReportService {
 
     public Optional<ReportRecord> schliessen(long id, ReportStatus status,
                                              String bearbeiter, String grund, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(reportRepository.ioExecutor(), () -> schliessen(id, status, bearbeiter, grund, silent));
+        }
         Objects.requireNonNull(status, "Der Status darf nicht null sein.");
         Objects.requireNonNull(bearbeiter, "Der Bearbeiter darf nicht null sein.");
         String saubererGrund = grund == null ? "" : grund.trim();
@@ -400,6 +417,9 @@ public final class ReportService {
     }
 
     public Optional<ReportRecord> entfernen(long id, String bearbeiter) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(reportRepository.ioExecutor(), () -> entfernen(id, bearbeiter));
+        }
         Optional<ReportRecord> entfernt = reportRepository.entfernen(id);
         entfernt.ifPresent(record -> {
             if (historyService != null) {

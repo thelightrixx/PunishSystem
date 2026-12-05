@@ -21,6 +21,44 @@ import static org.mockito.Mockito.*;
 
 class TabHilfeTest {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void kickIpSchlaegtAdressenNurMitDemSichtrechtVor(boolean darfIpSehen) {
+        var verzeichnis = mock(de.lightrixx.punish.core.SpielerVerzeichnis.class);
+        when(verzeichnis.onlineSpieler()).thenReturn(List.of(
+                new OnlineSpieler(UUID.randomUUID(), "Notch", "192.0.2.7", false)));
+        var sender = mock(BefehlsSender.class);
+        when(sender.hatRecht(de.lightrixx.punish.core.Permissions.PUNISH_ALTS.node()))
+                .thenReturn(darfIpSehen);
+        var befehl = new KickIpCommand(mock(MessageService.class), mock(Konfiguration.class),
+                mock(ProtectionService.class), mock(PlayerCache.class),
+                mock(de.lightrixx.punish.service.KickService.class), verzeichnis);
+
+        List<String> vorschlaege = befehl.vervollstaendigen(sender, new String[]{""});
+
+        assertEquals(darfIpSehen, vorschlaege.contains("192.0.2.7"));
+        assertTrue(vorschlaege.contains("Notch"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"mute", "timeout"})
+    void zeitbegrenzteMassenstrafenSchlagenKeinPermanentVor(String art) {
+        var config = mock(Konfiguration.class);
+        when(config.dauerListe(art)).thenReturn(List.of("1h", "perm", "permanent", "perma"));
+        var messages = mock(MessageService.class);
+        var schutz = mock(ProtectionService.class);
+        var cache = mock(PlayerCache.class);
+        var planer = mock(AuftragsPlaner.class);
+        var verzeichnis = mock(de.lightrixx.punish.core.SpielerVerzeichnis.class);
+        PunishCommand befehl = art.equals("mute")
+                ? new MuteAllCommand(messages, config, schutz, cache,
+                        mock(de.lightrixx.punish.service.MuteService.class), new TimeParser(), planer, verzeichnis)
+                : new TimeoutAllCommand(messages, config, schutz, cache,
+                        mock(de.lightrixx.punish.service.TimeoutService.class), new TimeParser(), planer, verzeichnis);
+
+        assertEquals(List.of("1h"), befehl.vervollstaendigen(sender(), new String[]{""}));
+    }
+
     @Test
     void teile_behaeltNachgestelltesLeerzeichen() {
         assertArrayEquals(new String[]{""}, TabHinweis.teile(null));

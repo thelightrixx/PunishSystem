@@ -119,12 +119,69 @@ class BridgeSicherheitRegressionTest {
 
     private static void registriereBefehl(CommandManager manager, MessageService nachrichten,
                                            String name, List<String> aliase, PunishCommand befehl) throws Exception {
+        registriereBefehl(manager, nachrichten, name, aliase, befehl, mock(ProxyServer.class));
+    }
+
+    private static void registriereBefehl(CommandManager manager, MessageService nachrichten,
+                                         String name, List<String> aliase, PunishCommand befehl,
+                                         ProxyServer proxy) throws Exception {
         var registrieren = VelocityBefehle.class.getDeclaredMethod("registrar",
                 CommandManager.class, PunishVelocity.class, ProxyServer.class,
                 MessageService.class, String.class, List.class, PunishCommand.class);
         registrieren.setAccessible(true);
-        registrieren.invoke(null, manager, mock(PunishVelocity.class), mock(ProxyServer.class),
+        registrieren.invoke(null, manager, mock(PunishVelocity.class), proxy,
                 nachrichten, name, aliase, befehl);
+    }
+
+    @Test
+    void zusaetzlicheServerVorschlaegeEnthaltenKeinUngueltigesServerFlag() throws Exception {
+        var manager = mock(CommandManager.class);
+        var builder = mock(CommandMeta.Builder.class, RETURNS_SELF);
+        var meta = mock(CommandMeta.class);
+        when(manager.metaBuilder("ban")).thenReturn(builder);
+        when(builder.build()).thenReturn(meta);
+        var befehl = mock(PunishCommand.class);
+        when(befehl.sichtbarFuer(any())).thenReturn(true);
+        var proxy = mock(ProxyServer.class);
+        var server = mock(com.velocitypowered.api.proxy.server.RegisteredServer.class);
+        var info = mock(com.velocitypowered.api.proxy.server.ServerInfo.class);
+        when(server.getServerInfo()).thenReturn(info);
+        when(info.getName()).thenReturn("server");
+        when(proxy.getAllServers()).thenReturn(List.of(server));
+        registriereBefehl(manager, mock(MessageService.class), "ban", List.of(), befehl, proxy);
+        var registriert = ArgumentCaptor.forClass(BrigadierCommand.class);
+        verify(manager).register(eq(meta), registriert.capture());
+        var dispatcher = new CommandDispatcher<CommandSource>();
+        dispatcher.getRoot().addChild(registriert.getValue().getNode());
+        var flags = dispatcher.getCompletionSuggestions(
+                dispatcher.parse("ban Steve 5m Grund --s", mock(CommandSource.class))).get().getList()
+                .stream().map(com.mojang.brigadier.suggestion.Suggestion::getText).toList();
+        assertTrue(flags.contains("--server=server"));
+        assertFalse(flags.contains("--server"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"punish-status", "punish-status Ziel"})
+    void fehlgeschlageneSpeicherungMeldetFehlerStattBefehlserfolg(String eingabe) throws Exception {
+        var manager = mock(CommandManager.class);
+        var builder = mock(CommandMeta.Builder.class, RETURNS_SELF);
+        var meta = mock(CommandMeta.class);
+        when(manager.metaBuilder("punish-status")).thenReturn(builder);
+        when(builder.build()).thenReturn(meta);
+        var befehl = mock(PunishCommand.class);
+        when(befehl.sichtbarFuer(any())).thenReturn(true);
+        when(befehl.hatRecht(any(), any())).thenReturn(true);
+        org.mockito.Mockito.doThrow(new IllegalStateException("Speichern fehlgeschlagen"))
+                .when(befehl).ausfuehren(any(), any());
+        var nachrichten = mock(MessageService.class);
+        registriereBefehl(manager, nachrichten, "punish-status", List.of(), befehl);
+        var registriert = ArgumentCaptor.forClass(BrigadierCommand.class);
+        verify(manager).register(eq(meta), registriert.capture());
+        var dispatcher = new CommandDispatcher<CommandSource>();
+        dispatcher.getRoot().addChild(registriert.getValue().getNode());
+
+        assertEquals(0, dispatcher.execute(eingabe, mock(CommandSource.class)));
+        verify(nachrichten).senden(any(), eq(de.lightrixx.punish.core.MessageKeys.AKTION_FEHLGESCHLAGEN));
     }
 
     @Test
@@ -253,11 +310,15 @@ class BridgeSicherheitRegressionTest {
         var info = mock(com.velocitypowered.api.proxy.server.ServerInfo.class);
         when(info.getName()).thenReturn("lobby");
         when(ziel.getServerInfo()).thenReturn(info);
+        var tunnel = TunnelTestHilfe.verbinde(kanal, ziel, "punish-test-secret-lange");
         java.util.List<byte[]> rahmen = new java.util.ArrayList<>();
         when(ziel.sendPluginMessage(
                 any(com.velocitypowered.api.proxy.messages.ChannelIdentifier.class),
                 any(byte[].class))).thenAnswer(einwurf -> {
-                    rahmen.add(einwurf.getArgument(1, byte[].class));
+                    rahmen.add(de.lightrixx.punish.net.TunnelSignatur.pruefenUndAbziehen(
+                            TunnelTestHilfe.innen(tunnel, einwurf.getArgument(1, byte[].class)),
+                            de.lightrixx.punish.net.TunnelSignatur.schluesselAus("punish-test-secret-lange",
+                                    de.lightrixx.punish.net.TunnelSignatur.Richtung.PROXY_ZU_BRIDGE)));
                     return true;
                 });
 
@@ -319,9 +380,13 @@ class BridgeSicherheitRegressionTest {
         var info = mock(com.velocitypowered.api.proxy.server.ServerInfo.class);
         when(info.getName()).thenReturn("lobby");
         when(server.getServerInfo()).thenReturn(info);
+        var tunnel = TunnelTestHilfe.verbinde(kanal, server, "punish-test-secret-lange");
         var typen = new java.util.ArrayList<Integer>();
         when(server.sendPluginMessage(any(), any(byte[].class))).thenAnswer(inv -> {
-            typen.add(de.lightrixx.punish.net.Protokoll.paket(inv.getArgument(1, byte[].class)).typ());
+            typen.add(de.lightrixx.punish.net.Protokoll.paket(de.lightrixx.punish.net.TunnelSignatur.pruefenUndAbziehen(
+                    TunnelTestHilfe.innen(tunnel, inv.getArgument(1, byte[].class)),
+                    de.lightrixx.punish.net.TunnelSignatur.schluesselAus("punish-test-secret-lange",
+                            de.lightrixx.punish.net.TunnelSignatur.Richtung.PROXY_ZU_BRIDGE))).typ());
             return true;
         });
         assertTrue(kanal.mutePushAn(server));
@@ -348,11 +413,15 @@ class BridgeSicherheitRegressionTest {
         var info = mock(com.velocitypowered.api.proxy.server.ServerInfo.class);
         when(info.getName()).thenReturn("lobby");
         when(server.getServerInfo()).thenReturn(info);
+        var tunnel = TunnelTestHilfe.verbinde(kanal, server, "punish-test-secret-lange");
         var nummer = new java.util.concurrent.atomic.AtomicInteger();
         var gesendet = new java.util.ArrayList<Integer>();
         when(server.sendPluginMessage(any(), any(byte[].class))).thenAnswer(inv -> {
             int nr = nummer.getAndIncrement();
-            int typ = de.lightrixx.punish.net.Protokoll.paket(inv.getArgument(1, byte[].class)).typ();
+            int typ = de.lightrixx.punish.net.Protokoll.paket(de.lightrixx.punish.net.TunnelSignatur.pruefenUndAbziehen(
+                    TunnelTestHilfe.innen(tunnel, inv.getArgument(1, byte[].class)),
+                    de.lightrixx.punish.net.TunnelSignatur.schluesselAus("punish-test-secret-lange",
+                            de.lightrixx.punish.net.TunnelSignatur.Richtung.PROXY_ZU_BRIDGE))).typ();
             if (nr == fehlerBei) {
                 return false;
             }

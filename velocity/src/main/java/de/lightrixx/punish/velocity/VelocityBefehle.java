@@ -684,8 +684,11 @@ public final class VelocityBefehle {
                                         if (serverName == null || serverName.isBlank()) {
                                             continue;
                                         }
-                                        String kandidat = "--" + serverName.trim().toLowerCase(
-                                                java.util.Locale.ROOT);
+                                        String normalisiert = ServerScope.normalisiereServerName(serverName);
+                                        if (normalisiert == null) {
+                                            continue;
+                                        }
+                                        String kandidat = ServerScope.server(normalisiert).alsFlag();
                                         boolean schon = false;
                                         for (String vorhanden : alle) {
                                             if (vorhanden != null && vorhanden.equalsIgnoreCase(kandidat)) {
@@ -744,6 +747,8 @@ public final class VelocityBefehle {
                             } catch (Exception e) {
                                 org.slf4j.LoggerFactory.getLogger(VelocityBefehle.class)
                                         .warn("Fehler bei /{} von {}.", name, sender.name(), e);
+                                messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                                return 0;
                             }
                             return 1;
                         }));
@@ -759,6 +764,8 @@ public final class VelocityBefehle {
             } catch (Exception e) {
                 org.slf4j.LoggerFactory.getLogger(VelocityBefehle.class)
                         .warn("Fehler bei /{} von {}.", name, sender.name(), e);
+                messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                return 0;
             }
             return 1;
         });

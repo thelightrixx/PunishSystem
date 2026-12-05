@@ -110,20 +110,21 @@ class MysqlBanRepositoryTest {
     }
 
     @Test
-    void schreibfehlerWirdAlsIoFehlerSichtbar() throws Exception {
+    void schreibfehlerWirdDirektGemeldetUndNichtAlsBannBestaetigt() throws Exception {
         when(statement.executeQuery(anyString())).thenReturn(ergebnis);
         when(ergebnis.next()).thenReturn(false);
         when(prepared.executeUpdate()).thenThrow(new java.sql.SQLException("DB weg"));
 
         BanRepository repository = new BanRepository(mysql, io);
         repository.laden();
-        repository.bannenWennFrei(new BanRecord(UUID.randomUUID(), "Alex",
-                "Hacking", "Konsole", System.currentTimeMillis(), null, false, ServerScope.global()));
+        assertThrows(IllegalStateException.class, () -> repository.bannenWennFrei(new BanRecord(UUID.randomUUID(), "Alex",
+                "Hacking", "Konsole", System.currentTimeMillis(), null, false, ServerScope.global())));
 
-        org.junit.jupiter.api.Assertions.assertFalse(io.warteAufIdle(200, TimeUnit.MILLISECONDS));
+        assertTrue(repository.alle().isEmpty());
+        assertFalse(io.warteAufIdle(200, TimeUnit.MILLISECONDS), "Auch die simulierte Rollback-Löschung schlägt fehl");
         assertTrue(io.anzahlFehler() >= 1);
         org.junit.jupiter.api.Assertions.assertFalse(io.istGesund());
-        org.junit.jupiter.api.Assertions.assertFalse(io.herunterfahren(0, TimeUnit.SECONDS));
+        assertFalse(io.herunterfahren(5, TimeUnit.SECONDS));
     }
 
     @Test
@@ -174,9 +175,11 @@ class MysqlBanRepositoryTest {
             }
         });
         try {
-            assertTrue(repository.entbannen(uuid, scope).isPresent());
-            var vorgang = java.util.concurrent.CompletableFuture.supplyAsync(
-                    () -> repository.bannenWennFreiDauerhaft(neu));
+            var pardon = java.util.concurrent.CompletableFuture.supplyAsync(() -> repository.entbannen(uuid, scope));
+            var vorgang = pardon.thenApply(entfernt -> {
+                assertTrue(entfernt.isPresent());
+                return repository.bannenWennFreiDauerhaft(neu);
+            });
             assertThrows(java.util.concurrent.TimeoutException.class,
                     () -> vorgang.get(200, TimeUnit.MILLISECONDS));
             schreibeWeiter.countDown();

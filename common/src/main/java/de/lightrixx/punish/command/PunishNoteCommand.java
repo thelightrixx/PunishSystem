@@ -335,6 +335,16 @@ public final class PunishNoteCommand extends PunishCommand {
     }
 
     private void sendeNotizListe(BefehlsSender sender, CachedPlayer spieler) {
+        try {
+            if (protectionService.istGeschuetzt(spieler.uuid(), ProtectionService.IgnoreTyp.NOTE)) {
+                return;
+            }
+        } catch (Exception e) {
+            LOG.warn("Notiz-Schutzprüfung für die Löschvorschau von {} fehlgeschlagen.", spieler.uuid(), e);
+            if (protectionService.istFailClosed()) {
+                return;
+            }
+        }
         List<NoteRecord> notizen;
         try {
             notizen = noteService.findeNotizen(spieler.uuid());

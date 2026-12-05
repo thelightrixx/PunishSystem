@@ -148,8 +148,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         try {
             kanal.sendeBefehl(alsUuid, zeile.toString());
         } catch (Exception e) {
-            sender.sendMessage(prefixHinweis("Der Proxy ist nicht erreichbar "
-                    + "(mind. 1 Spieler muss online sein, damit die Bridge tunneln kann).", NamedTextColor.RED));
+            sender.sendMessage(prefixHinweis("Der Proxy ist nicht erreichbar. Verbindung und Diagnose prüfen.", NamedTextColor.RED));
         }
     }
 
@@ -340,7 +339,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             return spielerVorschlag(sender, aktuell);
         }
         if (args.length == 2) {
-            List<String> dauern = new ArrayList<>(dauernFuer(befehl));
+            List<String> dauern = new ArrayList<>(dauernOhnePermFuer(befehl));
             if ("ban-ip".equals(befehl) && ! dauern.stream().anyMatch(d -> d.equalsIgnoreCase("perm"))
                     && hat(sender, "punish.permabann")) {
                 dauern.add("perm");
@@ -463,7 +462,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
 
     private List<String> banAll(CommandSender sender, String[] args, String aktuell) {
         if (args.length == 1) {
-            List<String> dauern = new ArrayList<>(dauernFuer("ban"));
+            List<String> dauern = new ArrayList<>(dauernOhnePermFuer("ban"));
             if (hat(sender, "punish.permabann") && dauern.stream().noneMatch(d -> d.equalsIgnoreCase("perm"))) {
                 dauern.add("perm");
             }
@@ -478,7 +477,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
     private List<String> muteTimeoutAll(CommandSender sender, String[] args, String aktuell,
                                          String schluessel) {
         if (args.length == 1) {
-            return TabHinweis.filtere(new ArrayList<>(dauernFuer(schluessel)), aktuell);
+            return TabHinweis.filtere(dauernOhnePermFuer(schluessel), aktuell);
         }
         if (args.length == 2) {
             return TabHinweis.filtere(List.of("confirm"), aktuell);
@@ -523,11 +522,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
 
     private List<String> entstrafeFlags(CommandSender sender, String aktuell) {
         if (aktuell.startsWith("--")) {
-            List<String> flags = new ArrayList<>();
-            flags.add("--global");
-            for (String server : serverNamen()) {
-                flags.add("--" + server);
-            }
+            List<String> flags = new ArrayList<>(scopeVorschlaege());
             flags.add("--unbekannt");
             return TabHinweis.filtere(flags, aktuell);
         }
@@ -612,7 +607,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
     private List<String> spielerVorschlagFallback(String prefix) {
         try {
             Set<String> vorschlaege = new LinkedHashSet<>(filtereBestrafbareOnline(null, ""));
-            List<String> gefiltert = TabHinweis.filtere(new ArrayList<>(vorschlaege), prefix);
+            List<String> gefiltert = new ArrayList<>(TabHinweis.filtere(new ArrayList<>(vorschlaege), prefix));
             gefiltert.sort(String.CASE_INSENSITIVE_ORDER);
             return TabHinweis.begrenzeDistinct(gefiltert, MAX_VORSCHLAEGE);
         } catch (Exception e) {
@@ -751,10 +746,16 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
     }
 
     private List<String> dauernOhnePermFuerEdit(String befehl, CommandSender sender) {
-        List<String> alle = new ArrayList<>(dauernFuer(befehl));
-        if (hat(sender, "punish.permabann")) {
-            return alle;
+        String typ = befehl.toLowerCase(Locale.ROOT);
+        String basis = befehlOhneIp(typ);
+        if ((typ.equals("ban") || typ.equals("ban-ip")) && hat(sender, "punish.permabann")) {
+            return new ArrayList<>(dauernFuer(basis));
         }
+        return dauernOhnePermFuer(basis);
+    }
+
+    private List<String> dauernOhnePermFuer(String befehl) {
+        List<String> alle = new ArrayList<>(dauernFuer(befehl));
         alle.removeIf(d -> d != null && (d.trim().equalsIgnoreCase("perm")
                 || d.trim().equalsIgnoreCase("permanent") || d.trim().equalsIgnoreCase("perma")));
         return alle;
@@ -794,7 +795,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             }
             if (key.equals("dauer") || key.equals("duration") || key.equals("zeit")) {
                 List<String> vorschlaege = new ArrayList<>();
-                for (String d : dauernOhnePermFuerEdit("ban", sender)) {
+                for (String d : dauernOhnePermFuerEdit(typ, sender)) {
                     vorschlaege.add("dauer=" + d);
                 }
                 return TabHinweis.filtere(vorschlaege, aktuell);
@@ -824,6 +825,9 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
 
     private List<String> statusHistory(String befehl, CommandSender sender, String[] args, String aktuell) {
         List<String> filterNamen = filterNamen(befehl);
+        boolean history = "punish-history".equals(befehl) || "pshistory".equals(befehl);
+        String grundRecht = history ? "punish.history" : "punish.status";
+        boolean darfFremd = hat(sender, grundRecht);
         int trenner = Math.max(aktuell.indexOf(':'), aktuell.indexOf('='));
         if (trenner >= 0) {
             String schluessel = aktuell.substring(0, trenner).toLowerCase(Locale.ROOT);
@@ -838,6 +842,9 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             if (schluessel.equals("player") || schluessel.equals("spieler")
                     || schluessel.equals("target") || schluessel.equals("ziel")
                     || schluessel.equals("p")) {
+                if (!darfFremd) {
+                    return List.of();
+                }
                 List<String> namen = new ArrayList<>();
                 for (String n : spielerVorschlag(sender, aktuell.substring(trenner + 1))) {
                     namen.add(praefix + n);
@@ -849,10 +856,12 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         boolean hatZiel = enthaeltZiel(args, args.length - 1);
         boolean hatFilter = enthaeltFilter(args, args.length - 1);
         if (! hatZiel) {
-            List<String> vorschlaege = new ArrayList<>(List.of("self", "server"));
-            vorschlaege.addAll(spielerVorschlag(sender, aktuell));
+            List<String> vorschlaege = new ArrayList<>();
+            if (darfFremd || hat(sender, "punish.own")) { vorschlaege.add("self"); }
+            if (hat(sender, grundRecht + ".server")) { vorschlaege.add("server"); }
+            if (darfFremd) { vorschlaege.addAll(spielerVorschlag(sender, aktuell)); }
             vorschlaege.add("filter:");
-            vorschlaege.add("player:");
+            if (darfFremd) { vorschlaege.add("player:"); }
             vorschlaege.add("page:");
             return TabHinweis.filtere(vorschlaege.stream().distinct().toList(), aktuell);
         }
@@ -873,9 +882,9 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
     private static List<String> filterNamen(String befehl) {
         boolean history = "punish-history".equals(befehl) || "pshistory".equals(befehl);
         return history
-                ? List.of("all", "bans", "mutes", "timeouts", "verstoesse", "warns", "kicks",
+                ? List.of("all", "bans", "mutes", "timeouts", "freezes", "verstoesse", "warns", "kicks",
                         "ipbans", "ipmutes", "iptimeouts")
-                : List.of("all", "bans", "mutes", "timeouts", "verstoesse", "warns",
+                : List.of("all", "bans", "mutes", "timeouts", "freezes", "verstoesse", "warns",
                         "ipbans", "ipmutes", "iptimeouts");
     }
 
@@ -958,7 +967,10 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
     private List<String> scopeVorschlaege() {
         List<String> flags = new ArrayList<>(List.of("--global"));
         for (String server : serverNamen()) {
-            flags.add("--" + server);
+            String normalisiert = de.lightrixx.punish.model.ServerScope.normalisiereServerName(server);
+            if (normalisiert != null) {
+                flags.add(de.lightrixx.punish.model.ServerScope.server(normalisiert).alsFlag());
+            }
         }
         return flags;
     }
@@ -1106,7 +1118,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 kombiniert.add(offline);
             }
         }
-        List<String> ergebnis = TabHinweis.filtere(new ArrayList<>(kombiniert), prefix);
+        List<String> ergebnis = new ArrayList<>(TabHinweis.filtere(new ArrayList<>(kombiniert), prefix));
         ergebnis.sort(String.CASE_INSENSITIVE_ORDER);
         return TabHinweis.begrenzeDistinct(ergebnis, MAX_VORSCHLAEGE);
     }

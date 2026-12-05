@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VelocitySetupBefehlTest {
@@ -61,5 +62,19 @@ class VelocitySetupBefehlTest {
         assertTrue(inhalt.contains("server-name: \"survival\""), inhalt);
         assertTrue(inhalt.contains("tunnel-secret: \"geheim\""), inhalt);
         assertTrue(inhalt.contains("plugins/PunishSystemBridge/config/general.yml"), inhalt);
+    }
+
+    @Test
+    void bridgeDateiErhaeltEinKonfiguriertesSecretMitSonderzeichen(
+            @org.junit.jupiter.api.io.TempDir Path ordner) throws Exception {
+        String secret = "manuell-konfiguriert\"mit\\Sonderzeichen\nund-Zeilenumbruch";
+        Path datei = VelocitySetupBefehl.schreibeBridgeDatei(ordner, "survival", secret);
+        var optionen = new org.yaml.snakeyaml.LoaderOptions();
+        Object daten = new org.yaml.snakeyaml.Yaml(new org.yaml.snakeyaml.constructor.SafeConstructor(optionen))
+                .load(Files.readString(datei));
+
+        var netzwerk = (java.util.Map<?, ?>) ((java.util.Map<?, ?>) daten).get("netzwerk");
+        assertEquals("survival", netzwerk.get("server-name"));
+        assertEquals(secret, netzwerk.get("tunnel-secret"));
     }
 }

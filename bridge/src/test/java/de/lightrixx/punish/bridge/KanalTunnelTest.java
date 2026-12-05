@@ -68,6 +68,7 @@ class KanalTunnelTest {
         when(plugin.getServer()).thenReturn(server);
         KanalClient client = new KanalClient(plugin, new MuteCache());
         client.setTunnelSecret("punish-test-secret-lange");
+        TunnelTestHilfe.verbinde(client, "punish-test-secret-lange");
         UUID absender = UUID.randomUUID();
 
         String praefix = "ban Notch 7d ";
@@ -78,7 +79,7 @@ class KanalTunnelTest {
         org.mockito.ArgumentCaptor<byte[]> captor =
                 org.mockito.ArgumentCaptor.forClass(byte[].class);
         verify(spieler).sendPluginMessage(eq(plugin), eq(Protokoll.KANAL), captor.capture());
-        byte[] klar = TunnelSignatur.pruefenUndAbziehen(captor.getValue(),
+        byte[] klar = TunnelSignatur.pruefenUndAbziehen(TunnelTestHilfe.nachInnen(client, "punish-test-secret-lange", captor.getValue()),
                 TunnelSignatur.schluesselAus("punish-test-secret-lange", TunnelSignatur.Richtung.BRIDGE_ZU_PROXY));
         Protokoll.SequenzRahmen rahmen = Protokoll.entrahmeSequenz(klar);
         assertTrue(rahmen.sequenziert(), "Befehl muss sequenziert gesendet werden");
@@ -116,7 +117,7 @@ class KanalTunnelTest {
     }
 
     @Test
-    void versandMitSecretErreichtTraeger() {
+    void versandMitSecretErreichtTraeger() throws Exception {
         Plugin plugin = mock(Plugin.class);
         org.bukkit.Server server = mock(org.bukkit.Server.class);
         org.bukkit.entity.Player spieler = mock(org.bukkit.entity.Player.class);
@@ -125,6 +126,7 @@ class KanalTunnelTest {
         when(plugin.getServer()).thenReturn(server);
         KanalClient client = new KanalClient(plugin, new MuteCache());
         client.setTunnelSecret("punish-test-secret-lange");
+        TunnelTestHilfe.verbinde(client, "punish-test-secret-lange");
         assertDoesNotThrow(() -> client.sendeBefehl(UUID.randomUUID(), "mute Ziel 10m Spam"));
         verify(spieler).sendPluginMessage(eq(plugin), eq(Protokoll.KANAL), any(byte[].class));
     }
@@ -150,13 +152,14 @@ class KanalTunnelTest {
     void replayBeiV7Abgewiesen() throws Exception {
         KanalClient client = client();
         client.setTunnelSecret("punish-test-secret-lange");
+        TunnelTestHilfe.verbinde(client, "punish-test-secret-lange");
         byte[] ack = Protokoll.rahmeMitSequenz(
-                Protokoll.helloAck(7, "lobby", "1.0"), 1L);
+                Protokoll.helloAck(Protokoll.VERSION, "lobby", "1.0"), 1L);
         byte[] versand = TunnelSignatur.signieren(ack,
                 TunnelSignatur.schluesselAus("punish-test-secret-lange",
                         TunnelSignatur.Richtung.PROXY_ZU_BRIDGE));
-        client.onPluginMessageReceived(Protokoll.KANAL, (org.bukkit.entity.Player) null, versand);
-        assertEquals(7, client.proxyVersion());
+        client.onPluginMessageReceived(Protokoll.KANAL, (org.bukkit.entity.Player) null, TunnelTestHilfe.nachAussen(client, "punish-test-secret-lange", versand));
+        assertEquals(Protokoll.VERSION, client.proxyVersion());
 
         byte[] paket = Protokoll.muteSync(List.of());
         byte[] gerahmt = Protokoll.rahmeMitSequenz(paket, 2L);
@@ -175,6 +178,7 @@ class KanalTunnelTest {
         doReturn(List.of(spieler)).when(server).getOnlinePlayers();
         var client = new KanalClient(plugin, new MuteCache());
         client.setTunnelSecret("punish-test-secret-lange");
+        TunnelTestHilfe.verbinde(client, "punish-test-secret-lange");
         byte[] sync = Protokoll.muteSync(List.of());
         assertNotNull(client.sequenzGeprueft(Protokoll.rahmeMitSequenz(sync, 100L)));
         client.sendeHello("lobby");
@@ -182,7 +186,7 @@ class KanalTunnelTest {
         verify(spieler, org.mockito.Mockito.times(4))
                 .sendPluginMessage(eq(plugin), eq(Protokoll.KANAL), fang.capture());
         byte[] hello = Protokoll.entrahmeSequenz(TunnelSignatur.pruefenUndAbziehen(
-                fang.getAllValues().getFirst(), TunnelSignatur.schluesselAus("punish-test-secret-lange",
+                TunnelTestHilfe.nachInnen(client, "punish-test-secret-lange", fang.getAllValues().getFirst()), TunnelSignatur.schluesselAus("punish-test-secret-lange",
                         TunnelSignatur.Richtung.BRIDGE_ZU_PROXY))).paket();
         String session = Protokoll.leseHello(Protokoll.paket(hello).nutzdaten()).sessionId();
         byte[] fremdesAck = helloAckMitSession("alte-session");
@@ -229,6 +233,7 @@ class KanalTunnelTest {
         }).when(spieler).sendPluginMessage(eq(plugin), eq(Protokoll.KANAL), any(byte[].class));
         var client = new KanalClient(plugin, new MuteCache());
         client.setTunnelSecret("punish-test-secret-lange");
+        TunnelTestHilfe.verbinde(client, "punish-test-secret-lange");
         try (var pool = java.util.concurrent.Executors.newSingleThreadExecutor()) {
             var async = pool.submit(() -> client.sendeBefehl(UUID.randomUUID(), "mute Ziel 10m Spam"));
             var aufgabe = geplant.poll(5, java.util.concurrent.TimeUnit.SECONDS);
@@ -239,8 +244,8 @@ class KanalTunnelTest {
         }
         var schluessel = TunnelSignatur.schluesselAus("punish-test-secret-lange", TunnelSignatur.Richtung.BRIDGE_ZU_PROXY);
         assertEquals(2, versand.size());
-        long erste = Protokoll.entrahmeSequenz(TunnelSignatur.pruefenUndAbziehen(versand.get(0), schluessel)).sequenz();
-        long zweite = Protokoll.entrahmeSequenz(TunnelSignatur.pruefenUndAbziehen(versand.get(1), schluessel)).sequenz();
+        long erste = Protokoll.entrahmeSequenz(TunnelSignatur.pruefenUndAbziehen(TunnelTestHilfe.nachInnen(client, "punish-test-secret-lange", versand.get(0)), schluessel)).sequenz();
+        long zweite = Protokoll.entrahmeSequenz(TunnelSignatur.pruefenUndAbziehen(TunnelTestHilfe.nachInnen(client, "punish-test-secret-lange", versand.get(1)), schluessel)).sequenz();
         assertTrue(erste < zweite, "Server-Thread muss in steigender Sequenz senden");
     }
 }

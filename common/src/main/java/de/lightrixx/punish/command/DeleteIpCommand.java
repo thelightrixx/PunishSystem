@@ -159,27 +159,10 @@ public final class DeleteIpCommand extends PunishCommand {
         }
         int anonymisiert = 0;
         try {
-            for (CachedPlayer kandidat : playerCache.findeNachIp(kanonisch)) {
-                if (kandidat == null) {
-                    continue;
-                }
-                try {
-                    playerCache.aktualisieren(new CachedPlayer(kandidat.uuid(), kandidat.name(),
-                            "unbekannt", System.currentTimeMillis()));
-                    anonymisiert++;
-                } catch (Exception e) {
-                    LOG.debug("Delete-IP: Cache-Anonymisierung für {} fehlgeschlagen.", kandidat.uuid(), e);
-                }
-            }
+            anonymisiert = playerCache.anonymisiereIpUndHistorie(kanonisch);
         } catch (Exception e) {
-            fehler.add("Cache");
-            LOG.warn("Delete-IP: Cache-Suche fehlgeschlagen.", e);
-        }
-        try {
-            playerCache.loescheIpHistorie(kanonisch);
-        } catch (Exception e) {
-            fehler.add("IP-Historie");
-            LOG.warn("Delete-IP: IP-Historie-Löschung fehlgeschlagen.", e);
+            fehler.add("Cache/IP-Historie");
+            LOG.warn("Delete-IP: IP-Anonymisierung fehlgeschlagen.", e);
         }
         LOG.info("IP-Löschung durchgeführt (Banns={}, Mutes={}, Timeouts={}, Cache={}).",
                 banns, mutes, timeouts, anonymisiert);
@@ -223,8 +206,9 @@ public final class DeleteIpCommand extends PunishCommand {
         String befehl = "/punish-delete-ip " + kanonisch + " " + BESTAETIGUNGS_ARGUMENT;
         try {
             Component hinweis = messageService.komponente(MessageKeys.BESTAETIGUNG_NOETIG, Map.of());
-            Component umfang = Component.text("Löscht alle IP-Daten (Banns, Mutes, Timeouts, Cache, History) für "
-                    + PunishStatusCommand.maskeIp(sender, kanonisch) + " unwiderruflich.", NamedTextColor.YELLOW);
+            Component umfang = Component.text("Entfernt IP-Strafen, Cache-Zuordnungen und geladene History für "
+                    + PunishStatusCommand.maskeIp(sender, kanonisch)
+                    + ". Archive, Backups, Exporte und Logs bleiben erhalten.", NamedTextColor.YELLOW);
             Component klickbar = Component.text(befehl, NamedTextColor.WHITE)
                     .clickEvent(ClickEvent.suggestCommand(befehl));
             messageService.sendeKomponente(sender, hinweis.append(Component.newline()).append(umfang)

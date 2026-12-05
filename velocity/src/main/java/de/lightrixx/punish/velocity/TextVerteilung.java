@@ -156,6 +156,7 @@ public final class TextVerteilung {
             netz.remove("server-name");
             netz.remove("tunnel-secret");
             netz.remove("bridge-secrets");
+            netz.remove("direkt");
             karte.put("netzwerk", netz);
         }
         org.yaml.snakeyaml.DumperOptions optionen = new org.yaml.snakeyaml.DumperOptions();

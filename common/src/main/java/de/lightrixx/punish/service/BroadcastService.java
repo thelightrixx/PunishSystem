@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.MessageKeys;
@@ -50,6 +52,10 @@ public final class BroadcastService {
     }
 
     public void senden(String typ, Map<String, String> platzhalter, boolean silent) {
+        var rueckmeldung1 = platzhalter == null ? null : new java.util.HashMap<>(platzhalter);
+        if (SpeicherTransaktion.verzoegere(() -> senden(typ, rueckmeldung1, silent))) {
+            return;
+        }
         Objects.requireNonNull(typ, "Der Broadcast-Typ darf nicht null sein.");
 
         if (!aktiv.getAsBoolean()) {

@@ -10,7 +10,7 @@ Lizenztexte liegen diesem Jar bei.
    Umbenannt/relocatet nach: de.lightrixx.punish.lib.zaxxer
    Copyright: Brett Wooldridge und Mitwirkende
 
-2. MySQL Connector/J 9.7.0 (com.mysql:mysql-connector-j)
+2. MySQL Connector/J 26.10.0 (com.mysql:mysql-connector-j)
    Lizenz: GNU General Public License, Version 2, mit FOSS-Exception
    Lizenztext und Hinweise: LICENSE, README, INFO_BIN, INFO_SRC im
    Wurzelverzeichnis dieses Jars (unverändert aus dem Original-Jar)
@@ -18,7 +18,7 @@ Lizenztexte liegen diesem Jar bei.
 
 3. PunishSystem Common (eigener Code, de.lightrixx.punish)
    Lizenz: MIT – siehe LICENSE im Quell-Repository
-   (https://github.com/lightrixx/PunishSystem, Datei LICENSE)
+   (https://github.com/thelightrixx/PunishSystem, Datei LICENSE)
 
 Hinweis zum Chatfilter-KI-Modell: Das Modell „ankekat1000/toxic-bert-german"
 und dessen vocab.txt werden NICHT mit diesem Jar verteilt (CC-BY-NC-SA-4.0,

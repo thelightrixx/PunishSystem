@@ -30,7 +30,7 @@ public final class KanalClient implements PluginMessageListener {
     private final java.security.SecureRandom zufall = new java.security.SecureRandom();
     private volatile int proxyVersion = -1;
     private volatile long letzteProxyBestaetigungMillis;
-    private String offeneHelloSession = "";
+    private volatile String offeneHelloSession = "";
     private volatile String proxyPluginVersion = "";
     private volatile String pluginVersion = "";
     private volatile String gemeldeteProxyPluginVersion;
@@ -56,6 +56,11 @@ public final class KanalClient implements PluginMessageListener {
             new java.util.concurrent.atomic.AtomicLong();
     private final Protokoll.SequenzPruefer empfangsPruefer = new Protokoll.SequenzPruefer();
     private final TunnelAuthBremse authBremse = new TunnelAuthBremse();
+    private volatile de.lightrixx.punish.net.TunnelSitzung pluginSitzung;
+    private volatile de.lightrixx.punish.net.DirektClient direkt;
+    private String direktAdresse = "";
+    private volatile String letzterServerName = "unbekannt";
+    private final Object versandSperre = new Object();
 
     public KanalClient(Plugin plugin, MuteCache muteCache) {
         this(plugin, muteCache, null, null, null);
@@ -91,6 +96,8 @@ public final class KanalClient implements PluginMessageListener {
     }
 
     public void abmelden() {
+        schliesseDirekt();
+        pluginSitzung = null;
         try {
             alleWarterAbbrechen();
         } catch (Exception e) {
@@ -144,6 +151,7 @@ public final class KanalClient implements PluginMessageListener {
     }
 
     public void setTunnelSecret(String geheimnis) {
+        byte[] vorher = bridgeZuProxySchluessel;
         if (de.lightrixx.punish.net.TunnelSignatur.istKonfiguriert(geheimnis)
                 && !de.lightrixx.punish.net.TunnelSignatur.istSchwach(geheimnis)) {
             this.proxyZuBridgeSchluessel = de.lightrixx.punish.net.TunnelSignatur.schluesselAus(
@@ -161,6 +169,48 @@ public final class KanalClient implements PluginMessageListener {
                     + "ausreichend langes Secret für diese Bridge gesetzt ist.",
                     de.lightrixx.punish.net.TunnelSignatur.MINDESTLAENGE);
         }
+        if (!java.util.Arrays.equals(vorher, bridgeZuProxySchluessel)) {
+            schliesseDirekt();
+            pluginSitzung = tunnelSigniert() ? new de.lightrixx.punish.net.TunnelSitzung(false, "plugin",
+                    proxyZuBridgeSchluessel, bridgeZuProxySchluessel) : null;
+            proxyVersion = -1;
+            offeneHelloSession = "";
+            empfangsPruefer.zuruecksetzen();
+        }
+    }
+
+    public synchronized void konfiguriereDirekt(boolean aktiv, String host, int port, String serverName) {
+        String adresse = aktiv ? host + ":" + port + ":" + serverName : "";
+        if (adresse.equals(direktAdresse)) { return; }
+        schliesseDirekt();
+        if (!aktiv) { return; }
+        if (!tunnelSigniert() || host == null || host.isBlank() || port < 1 || port > 65535
+                || !de.lightrixx.punish.model.ServerScope.istGueltigerServerName(serverName)
+                || "unbekannt".equalsIgnoreCase(serverName)) {
+            throw new IllegalArgumentException("Direkttunnel braucht Host, Port, eigenes Secret und netzwerk.server-name.");
+        }
+        letzterServerName = serverName;
+        byte[] hin = proxyZuBridgeSchluessel.clone(), zurueck = bridgeZuProxySchluessel.clone();
+        var gestartet = new java.util.concurrent.CountDownLatch(1);
+        direkt = new de.lightrixx.punish.net.DirektClient(host, port,
+                () -> new de.lightrixx.punish.net.TunnelSitzung(false, serverName, hin, zurueck),
+                innen -> verarbeiteSignierteNachricht(null, innen), () -> {
+                    try {
+                        gestartet.await();
+                        pluginSitzung = new de.lightrixx.punish.net.TunnelSitzung(false, "plugin", hin, zurueck);
+                        empfangsPruefer.zuruecksetzen();
+                        sendeHello(serverName);
+                    } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                });
+        direktAdresse = adresse;
+        gestartet.countDown();
+    }
+
+    private synchronized void schliesseDirekt() {
+        var client = direkt;
+        direkt = null;
+        direktAdresse = "";
+        if (client != null) { client.close(); }
     }
 
     public boolean tunnelSigniert() {
@@ -207,12 +257,10 @@ public final class KanalClient implements PluginMessageListener {
         }
     }
 
-    public synchronized void sendeHello(String serverName) {
-        // Der Sendezähler läuft weiter. Der Proxy setzt seinen Empfangszähler bei HELLO
-        // selbst zurück (BrueckenKanal.sequenzPruefen)
-        // und akzeptiert danach jede Sequenz > 0. Ein Reset hier kollidiert mit parallel
-        // laufenden Sendern (Chatfilter-Treffer, GUI-Anfragen): Beide könnten dieselbe
-        // Sequenz vergeben, der Proxy verwirft das zweite Paket als Replay.
+    public void sendeHello(String serverName) {
+        letzterServerName = serverName;
+        // Der innere Sendezähler läuft weiter. Der äußere Sitzungszähler wird
+        // ausschließlich nach beidseitiger Challenge-Bestätigung neu begonnen.
         try {
             if (!sendeAnProxy(Protokoll.hello(serverName, pluginVersion, variante, vollSyncNoetig()))) {
                 return;
@@ -337,11 +385,13 @@ public final class KanalClient implements PluginMessageListener {
             return;
         }
         try {
-            sendeAnProxy(Protokoll.befehlAusfuehren(alsUuid, sauber));
+            if (!sendeAnProxy(Protokoll.befehlAusfuehren(alsUuid, sauber))) {
+                throw new IllegalStateException("Tunnel-Verbindung wird aufgebaut; Befehl erneut ausführen.");
+            }
         } catch (Exception e) {
             LOG.warn("Befehl konnte nicht an den Proxy gesendet werden: /{}",
                     sanierenFuerLog(sauber), e);
-            throw new IllegalStateException("Kein Proxy-Träger (Spieler online nötig).", e);
+            throw new IllegalStateException("Keine bestätigte Verbindung zum Proxy.", e);
         }
     }
 
@@ -467,6 +517,12 @@ public final class KanalClient implements PluginMessageListener {
             throw new IllegalStateException("Tunnel-Versand ohne Secret blockiert "
                     + "(netzwerk.tunnel-secret fehlt).");
         }
+        var verbindung = direkt;
+        synchronized (versandSperre) {
+            if (verbindung != null && verbindung.istVerbunden() && verbindung.senden(signierePaket(paket))) {
+                return true;
+            }
+        }
         try {
             if (!plugin.getServer().isPrimaryThread()) {
                 final byte[] versandFinal = paket;
@@ -541,23 +597,31 @@ public final class KanalClient implements PluginMessageListener {
             throw new IllegalStateException("Tunnel-Versand ohne Secret blockiert "
                     + "(netzwerk.tunnel-secret fehlt).");
         }
-        byte[] versand;
+        synchronized (versandSperre) {
+            var sitzung = pluginSitzung;
+            byte[] versand;
+            try {
+                if (sitzung == null) { throw new java.io.IOException("Tunnel-Secret fehlt."); }
+                if (!sitzung.istBereit()) {
+                    traeger.sendPluginMessage(plugin, Protokoll.KANAL, sitzung.beginnen());
+                    return false;
+                }
+                versand = sitzung.senden(signierePaket(paket));
+            } catch (java.io.IOException e) { throw new IllegalStateException("Tunnel-Versand fehlgeschlagen.", e); }
+            traeger.sendPluginMessage(plugin, Protokoll.KANAL, versand);
+            return true;
+        }
+    }
+
+    private byte[] signierePaket(byte[] paket) {
         try {
             if ((paket[0] & 0xFF) == Protokoll.HELLO) {
                 offeneHelloSession = Protokoll.leseHello(Protokoll.paket(paket).nutzdaten()).sessionId();
             }
             long seq = sendeSeq.incrementAndGet();
-            if (seq <= 0) {
-                sendeSeq.set(1L);
-                seq = 1L;
-            }
-            versand = Protokoll.rahmeMitSequenz(paket, seq);
-            versand = de.lightrixx.punish.net.TunnelSignatur.signieren(versand, bridgeZuProxySchluessel);
-        } catch (Exception e) {
-            throw new IllegalStateException("Tunnel-Paket konnte nicht signiert werden.", e);
-        }
-        traeger.sendPluginMessage(plugin, Protokoll.KANAL, versand);
-        return true;
+            if (seq <= 0) { throw new IllegalStateException("Tunnel-Sequenz erschöpft; Bridge neu starten."); }
+            return de.lightrixx.punish.net.TunnelSignatur.signieren(Protokoll.rahmeMitSequenz(paket, seq), bridgeZuProxySchluessel);
+        } catch (java.io.IOException e) { throw new IllegalStateException("Tunnel-Paket konnte nicht signiert werden.", e); }
     }
 
     @Override
@@ -565,6 +629,33 @@ public final class KanalClient implements PluginMessageListener {
         if (!Protokoll.KANAL.equals(kanal) || nachricht == null || nachricht.length == 0) {
             return;
         }
+        var sitzung = pluginSitzung;
+        if (sitzung == null) { return; }
+        var verbindung = direkt;
+        if (verbindung != null && verbindung.istVerbunden()) { return; }
+        long jetzt = System.currentTimeMillis();
+        if (spieler != null && (authBremse.gesperrt(spieler.getUniqueId(), jetzt) || authBremse.globalGesperrt(jetzt))) {
+            return;
+        }
+        try {
+            var ergebnis = sitzung.empfangen(nachricht);
+            if (spieler != null) { authBremse.erfolg(spieler.getUniqueId()); }
+            if (ergebnis.antwort() != null) {
+                if (spieler == null) { return; }
+                spieler.sendPluginMessage(plugin, Protokoll.KANAL, ergebnis.antwort());
+            }
+            if (ergebnis.verbunden()) {
+                empfangsPruefer.zuruecksetzen();
+                sendeHello(letzterServerName);
+            }
+            if (ergebnis.paket() != null) { verarbeiteSignierteNachricht(spieler, ergebnis.paket()); }
+        } catch (java.io.IOException e) {
+            if (spieler != null) { authBremse.fehlschlag(spieler.getUniqueId(), jetzt); }
+            LOG.debug("Ungültiger oder veralteter Proxy-Sitzungsrahmen verworfen.", e);
+        }
+    }
+
+    private void verarbeiteSignierteNachricht(Player spieler, byte[] nachricht) {
         long jetztMillis = System.currentTimeMillis();
         if (spieler != null && (authBremse.gesperrt(spieler.getUniqueId(), jetztMillis)
                 || authBremse.globalGesperrt(jetztMillis))) {

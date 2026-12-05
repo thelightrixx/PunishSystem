@@ -68,6 +68,11 @@ public final class BrueckenKanal {
     private final java.util.concurrent.ConcurrentHashMap<String, java.util.ArrayDeque<String>>
             helloSessionen = new java.util.concurrent.ConcurrentHashMap<>();
     private static final int MAX_HELLO_SESSIONEN = 128;
+    private final java.util.concurrent.ConcurrentHashMap<String, de.lightrixx.punish.net.TunnelSitzung> pluginSitzungen =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile de.lightrixx.punish.net.DirektServer direkt;
+    private volatile java.util.function.BiConsumer<RegisteredServer, byte[]> tunnelEmpfang;
+    private String direktAdresse = "";
 
     private final ChannelIdentifier kanalId =
             MinecraftChannelIdentifier.from(Protokoll.KANAL);
@@ -261,7 +266,18 @@ public final class BrueckenKanal {
                 neu.put(name, new BrueckenSchluessel(hin, zurueck));
             }
         }
+        var bisher = this.brueckenSchluessel;
         this.brueckenSchluessel = Map.copyOf(neu);
+        for (var eintrag : bisher.entrySet()) {
+            var aktuell = neu.get(eintrag.getKey());
+            if (aktuell == null || !java.util.Arrays.equals(aktuell.proxyZuBridge(), eintrag.getValue().proxyZuBridge())
+                    || !java.util.Arrays.equals(aktuell.bridgeZuProxy(), eintrag.getValue().bridgeZuProxy())) {
+                pluginSitzungen.remove(eintrag.getKey());
+                var server = direkt;
+                if (server != null) { server.trennen(eintrag.getKey()); }
+                neueTransportSitzung(eintrag.getKey());
+            }
+        }
         if (neu.isEmpty()) {
             logger.warn("Tunnel-Signatur inaktiv (keine netzwerk.bridge-secrets): "
                     + "Fail-closed – Tunnel-Nachrichten werden abgewiesen, bis pro Bridge ein "
@@ -300,11 +316,81 @@ public final class BrueckenKanal {
             throw new IllegalStateException("Tunnel-Paket konnte nicht signiert werden.", e);
         }
         try {
-            if (!server.sendPluginMessage(kanalId, versand)) {
+            var verbindung = direkt;
+            String name = schluesselFuer(server);
+            if (verbindung != null && verbindung.senden(name, versand)) {
+                return;
+            }
+            var sitzung = pluginSitzungen.get(name);
+            if (sitzung == null || !sitzung.istBereit()
+                    || !server.sendPluginMessage(kanalId, sitzung.senden(versand))) {
                 throw new IllegalStateException("Keine Verbindung zur Bridge verfügbar.");
             }
         } catch (Exception e) {
             throw new IllegalStateException("Tunnel-Versand an " + schluesselFuer(server) + " fehlgeschlagen.", e);
+        }
+    }
+
+    public void mitTunnelEmpfang(java.util.function.BiConsumer<RegisteredServer, byte[]> empfang) {
+        tunnelEmpfang = Objects.requireNonNull(empfang);
+    }
+
+    public synchronized void konfiguriereDirekt(boolean aktiv, String host, int port) throws java.io.IOException {
+        String adresse = aktiv ? host + ":" + port : "";
+        if (adresse.equals(direktAdresse)) { return; }
+        if (aktiv && (host == null || host.isBlank() || port < 1 || port > 65535)) {
+            throw new IllegalArgumentException("Ungültiger Host/Port für netzwerk.direkt.");
+        }
+        schliesseDirekt();
+        if (!aktiv) { return; }
+        if (tunnelEmpfang == null) { throw new IllegalStateException("Tunnel-Empfang noch nicht registriert."); }
+        direkt = new de.lightrixx.punish.net.DirektServer(host, port, Math.max(16, brueckenSchluessel.size() * 2), name -> {
+            if (proxy.getServer(name).isEmpty()) { return null; }
+            var paar = brueckenSchluessel.get(name);
+            return paar == null ? null : new de.lightrixx.punish.net.TunnelSitzung(true, name,
+                    paar.proxyZuBridge(), paar.bridgeZuProxy());
+        }, (name, paket) -> proxy.getServer(name).ifPresent(server -> tunnelEmpfang.accept(server, paket)),
+                name -> {
+                    pluginSitzungen.remove(name);
+                    neueTransportSitzung(name);
+                });
+        direktAdresse = adresse;
+        logger.info("Direkttunnel lauscht auf {}:{} (ohne Spieler nutzbar).", host, port);
+    }
+
+    public synchronized void schliesseDirekt() {
+        var server = direkt;
+        direkt = null;
+        direktAdresse = "";
+        if (server != null) { server.close(); }
+    }
+
+    private void neueTransportSitzung(String name) {
+        empfangsPruefer.remove(name);
+        letzteHelloSequenzen.remove(name);
+        letzterVollSync.remove(syncSchluessel(name));
+        helloBekannt.remove(name);
+        protokollVersionen.remove(name);
+    }
+
+    public byte[] empfangePlugin(RegisteredServer server, byte[] roh) {
+        var paar = signaturSchluessel(server);
+        if (paar == null) { return null; }
+        String name = schluesselFuer(server);
+        var verbindung = direkt;
+        if (verbindung != null && verbindung.istVerbunden(name)) { return null; }
+        try {
+            var sitzung = pluginSitzungen.computeIfAbsent(name, n ->
+                    new de.lightrixx.punish.net.TunnelSitzung(true, "plugin", paar.proxyZuBridge(), paar.bridgeZuProxy()));
+            var ergebnis = sitzung.empfangen(roh);
+            if (ergebnis.antwort() != null && !server.sendPluginMessage(kanalId, ergebnis.antwort())) {
+                return null;
+            }
+            if (ergebnis.verbunden()) { neueTransportSitzung(name); }
+            return ergebnis.paket();
+        } catch (java.io.IOException e) {
+            logger.debug("Ungültiger oder veralteter Plugin-Tunnelrahmen von '{}' verworfen.", name, e);
+            return null;
         }
     }
 
@@ -434,14 +520,18 @@ public final class BrueckenKanal {
                 logger.warn("HELLO-Replay von '{}' verworfen (Session bereits gesehen).", schluessel);
                 return null;
             }
+            boolean neustart = !rahmen.sequenziert();
             if (rahmen.sequenziert()) {
                 Long vorher = letzteHelloSequenzen.put(schluessel, rahmen.sequenz());
                 if (vorher != null && rahmen.sequenz() <= vorher) {
+                    neustart = true;
                     letzterVollSync.remove(syncSchluessel(schluessel));
                 }
             }
-            empfangsPruefer.computeIfAbsent(schluessel,
-                    k -> new Protokoll.SequenzPruefer()).zuruecksetzen();
+            if (neustart) {
+                empfangsPruefer.computeIfAbsent(schluessel,
+                        k -> new Protokoll.SequenzPruefer()).zuruecksetzen();
+            }
             return paket;
         }
         if (!helloBekannt.contains(schluessel)) {
@@ -1042,7 +1132,10 @@ public final class BrueckenKanal {
         }
         String kanalName = schluesselFuer(server);
         protokollVersionen.put(kanalName, version);
-        helloBekannt.add(kanalName);
+        boolean ersteMeldung = helloBekannt.add(kanalName);
+        if (ersteMeldung) {
+            logger.info("Bridge '{}' verbunden (Protokoll v{}).", kanonisch, version);
+        }
         merkeBridgeVersion(kanonisch, bridgePluginVersion);
         merkeBridgeVariante(kanonisch, variante);
         UpdateVerteilung updates = updateVerteilung;
@@ -1066,7 +1159,7 @@ public final class BrueckenKanal {
             return;
         }
         if (laufendeVollSyncs.add(syncName)) {
-            logger.info("Bridge-HELLO von '{}' (kanonisch '{}', Protokoll v{}).", sauber, kanonisch, version);
+            logger.debug("Bridge-Abgleich für '{}' (Protokoll v{}).", kanonisch, version);
             planeVollSync(server, syncName);
         }
     }

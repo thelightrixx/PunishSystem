@@ -22,6 +22,40 @@ import static org.mockito.Mockito.when;
 class BridgeDateienTest {
 
     @ParameterizedTest
+    @ValueSource(strings = {"config.yml", "config/messages.yml"})
+    void lesefehlerBeiLegacyMigrationErhaeltQuelleUndBeschaedigteDatei(String ziel,
+            @TempDir Path ordner) throws Exception {
+        var legacy = Files.writeString(ordner.resolve("config.yml"), "prefix: Eigen\nmessages:\n  test: Alt\n");
+        Files.createDirectories(ordner.resolve("config"));
+        var beschaedigt = Files.writeString(ordner.resolve(ziel), "messages: [\n");
+        var plugin = mock(JavaPlugin.class);
+        when(plugin.getDataFolder()).thenReturn(ordner.toFile());
+        assertThrows(IllegalStateException.class, () -> new BridgeKonfiguration(plugin).laden());
+        assertTrue(Files.isRegularFile(legacy));
+        assertEquals("messages: [\n", Files.readString(beschaedigt));
+    }
+
+    @Test
+    void schreibfehlerBeiLegacyMigrationErhaeltQuelleUndErlaubtWiederanlauf(@TempDir Path ordner) throws Exception {
+        var legacy = Files.writeString(ordner.resolve("config.yml"),
+                "prefix: 'Eigen'\nmessages:\n  test: 'Eigener Text'\nscreens:\n  test: 'Bild'\nbroadcasts:\n  test: 'Meldung'\ngui:\n  titel: 'Eigen'\n");
+        var blocker = Files.createDirectories(ordner.resolve("config/messages.yml"));
+        var kind = Files.writeString(blocker.resolve("blockiert"), "Test");
+        var plugin = mock(JavaPlugin.class);
+        when(plugin.getDataFolder()).thenReturn(ordner.toFile());
+        var config = new BridgeKonfiguration(plugin);
+
+        assertThrows(IllegalStateException.class, config::laden);
+        assertTrue(Files.isRegularFile(legacy));
+        Files.delete(kind);
+        Files.delete(blocker);
+        config.laden();
+        assertEquals("Eigen", config.praefix());
+        assertEquals("Eigener Text", config.nachricht("test"));
+        assertTrue(Files.isRegularFile(ordner.resolve("config.yml.vor-config-split.bak")));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"general.yml", "messages.yml", "screens.yml", "broadcasts.yml", "gui.yml"})
     void vorhandeneBridgeConfigsErhaltenStandardsUndKommentare(String name, @TempDir Path ordner) throws Exception {
         var plugin = mock(JavaPlugin.class);

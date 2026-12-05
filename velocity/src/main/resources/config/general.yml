@@ -46,6 +46,16 @@ netzwerk:
   # Die Secrets erscheinen nie in Logs. Mindestens 16 Zeichen Zufall;
   # leere oder nach dem Trimmen kürzere Secrets werden abgewiesen.
   bridge-secrets: {}
+  # Direkttunnel ohne Online-Spieler: auf Proxy UND Bridge aktivieren.
+  # Proxy: lokale Bind-Adresse. Bridge: erreichbarer Proxy-Host.
+  # Auf der Bridge netzwerk.server-name explizit wie in velocity.toml setzen.
+  # Getrennte Hosts: den Port am Proxy nur für die Backends freigeben.
+  # Authentifizierung und Verschlüsselung verwenden das eigene Bridge-Secret.
+  # false erhält den Plugin-Kanal; ohne Spieler kann dieser nichts übertragen.
+  direkt:
+    aktiv: false
+    host: "127.0.0.1"
+    port: 25954
 
 # --- Zeit-Format für History-Einträge ---
 # Bestimmt, in welcher Zeitzone die Datum- und Zeitangaben angezeigt werden.

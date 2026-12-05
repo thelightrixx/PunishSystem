@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.core.OnlineSpieler;
@@ -58,6 +60,9 @@ public final class IpMuteService {
     }
 
     private void benachrichtige() {
+        if (SpeicherTransaktion.verzoegere(() -> benachrichtige())) {
+            return;
+        }
         if (beobachter.isEmpty()) {
             return;
         }
@@ -113,6 +118,9 @@ public final class IpMuteService {
 
     public boolean muten(String ip, long dauerMillis, String grund, String ausfuehrer,
                          ServerScope scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(repository.ioExecutor(), () -> muten(ip, dauerMillis, grund, ausfuehrer, scope, herkunft, silent));
+        }
         ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
@@ -167,7 +175,7 @@ public final class IpMuteService {
             historyService.hinzufuegen(HistoryType.IP_MUTE, ausfuehrer, kanonisch, grund, ablaufAm,
                     wirksam, herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("IP-Mute-History für {} konnte nicht geschrieben werden (Mute bleibt aktiv).", kanonisch, e);
+            LOG.warn("IP-Mute-History für {} konnte nicht geschrieben werden.", kanonisch, e);
         }
 
         broadcastService.senden(MessageKeys.BROADCAST_IP_MUTE, platzhalter, silent);
@@ -184,6 +192,9 @@ public final class IpMuteService {
     }
 
     public boolean entmuten(String ip, String ausfuehrer, ServerScope scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(repository.ioExecutor(), () -> entmuten(ip, ausfuehrer, scope, herkunft, silent));
+        }
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         String kanonisch;
         try {
@@ -246,6 +257,9 @@ public final class IpMuteService {
 
     public Optional<IpMuteRecord> bearbeiten(String ip, long dauerMillis, String grund, String ausfuehrer,
                                              ServerScope scopeSelektor, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(repository.ioExecutor(), () -> bearbeiten(ip, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent));
+        }
         Objects.requireNonNull(scopeSelektor, "Der Scope-Selektor darf nicht null sein.");
         String kanonisch;
         try {
@@ -364,6 +378,9 @@ public final class IpMuteService {
     }
 
     public int bereinigeAbgelaufeneMitHistory(String ausfuehrer) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(repository.ioExecutor(), () -> bereinigeAbgelaufeneMitHistory(ausfuehrer));
+        }
         long jetzt = System.currentTimeMillis();
         List<IpMuteRecord> kandidaten;
         try {
@@ -416,6 +433,10 @@ public final class IpMuteService {
 
     private void zieleInformieren(String kanonischeIp, String schluessel, Map<String, String> platzhalter,
                                  ServerScope scope) {
+        var rueckmeldung2 = platzhalter == null ? null : new java.util.HashMap<>(platzhalter);
+        if (SpeicherTransaktion.verzoegere(() -> zieleInformieren(kanonischeIp, schluessel, rueckmeldung2, scope))) {
+            return;
+        }
         Runnable versand = () -> {
             try {
                 for (OnlineSpieler online : verzeichnis.onlineSpieler()) {

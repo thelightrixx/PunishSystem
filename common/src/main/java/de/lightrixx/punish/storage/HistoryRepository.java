@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.PriorityQueue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,12 +33,19 @@ public final class HistoryRepository {
 
     private static final int MAX_EINTRAEGE_PRO_ZIEL = 1000;
 
-    private volatile ConcurrentHashMap<UUID, List<HistoryEntry>> eintraege = new ConcurrentHashMap<>();
+    private volatile Map<UUID, List<HistoryEntry>> eintraege = new ConcurrentHashMap<>();
 
     private volatile ConcurrentHashMap<UUID, List<Object>> rohQuarantaene = new ConcurrentHashMap<>();
     private final AtomicLong zaehler = new AtomicLong(0);
     private final List<java.util.function.Consumer<de.lightrixx.punish.model.HistoryEreignis>> beobachter =
             new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final List<java.util.function.BiConsumer<UUID, HistoryEntry>> aktionsSammler =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /** Nur interne Sammlung für dieselbe Speicheraktion; externe Rückmeldungen bleiben verzögert. */
+    public void aktionsSammlerHinzufuegen(java.util.function.BiConsumer<UUID, HistoryEntry> sammler) {
+        aktionsSammler.add(Objects.requireNonNull(sammler));
+    }
 
     public void beobachterHinzufuegen(java.util.function.BiConsumer<UUID, HistoryEntry> beobachter) {
         Objects.requireNonNull(beobachter);
@@ -49,12 +57,21 @@ public final class HistoryRepository {
     }
 
     private void meldeNeu(UUID uuid, HistoryEntry eintrag, boolean silent) {
+        for (var sammler : aktionsSammler) {
+            sammler.accept(uuid, eintrag);
+        }
         var ereignis = new de.lightrixx.punish.model.HistoryEreignis(uuid, eintrag, silent);
+        if (!SpeicherTransaktion.verzoegere(() -> meldeBestaetigt(ereignis))) {
+            meldeBestaetigt(ereignis);
+        }
+    }
+
+    private void meldeBestaetigt(de.lightrixx.punish.model.HistoryEreignis ereignis) {
         for (var beobachter : beobachter) {
             try {
                 beobachter.accept(ereignis);
             } catch (RuntimeException e) {
-                LOG.error("History-Beobachter für Eintrag {} fehlgeschlagen.", eintrag.id(), e);
+                LOG.error("History-Beobachter für Eintrag {} fehlgeschlagen.", ereignis.eintrag().id(), e);
             }
         }
     }
@@ -79,6 +96,26 @@ public final class HistoryRepository {
         this.yamlSpeicher = null;
     }
 
+
+    public IoExecutor ioExecutor() {
+        return ioExecutor;
+    }
+
+    private Map<UUID, List<HistoryEntry>> bestand() {
+        return SpeicherTransaktion.karte(this, eintraege);
+    }
+
+    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+        return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
+            SpeicherTransaktion.sichereArbeitskarte(this, eintraege, (vorher, geaendert) -> {
+            for (var key : geaendert) {
+                persistiere(key);
+            }
+            }, neu -> eintraege = neu);
+            return arbeit.get();
+        });
+    }
+
     public boolean istMysql() {
         return mysql != null;
     }
@@ -100,7 +137,7 @@ public final class HistoryRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            int alteGroesse = eintraege.values().stream().filter(Objects::nonNull).mapToInt(liste -> Objects.requireNonNull(liste).size()).sum();
+            int alteGroesse = bestand().values().stream().filter(Objects::nonNull).mapToInt(liste -> Objects.requireNonNull(liste).size()).sum();
             ConcurrentHashMap<UUID, List<HistoryEntry>> tmp = new ConcurrentHashMap<>();
             ConcurrentHashMap<UUID, List<Object>> tmpRoh = new ConcurrentHashMap<>();
             long maximaleId = 0;
@@ -153,7 +190,7 @@ public final class HistoryRepository {
                             tmpRoh.size());
                 }
             }
-            int gesamt = eintraege.values().stream()
+            int gesamt = bestand().values().stream()
                     .filter(list -> list != null)
                     .mapToInt(list -> list.size()).sum();
             LOG.info("Es wurden {} History-Einträge geladen. Die nächste ID ist {}.", gesamt, zaehler.get() + 1);
@@ -179,15 +216,19 @@ public final class HistoryRepository {
     }
 
     private void hinzufuegenIntern(HistoryEntry eintrag, UUID schluessel) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            dauerhaft(() -> { hinzufuegenIntern(eintrag, schluessel); return null; });
+            return;
+        }
 
         boolean istAufhebung = eintrag.typ().istAufhebung();
 
         StoreLock.LOCK.writeLock().lock();
         try {
             final List<HistoryEntry> altSnapshot = List.copyOf(
-                    eintraege.getOrDefault(schluessel, List.of()).stream()
+                    bestand().getOrDefault(schluessel, List.of()).stream()
                             .filter(java.util.Objects::nonNull).toList());
-            eintraege.compute(schluessel, (schluesselWert, alte) -> {
+            bestand().compute(schluessel, (schluesselWert, alte) -> {
                 List<HistoryEntry> basis = (alte == null) ? List.of() : alte;
                 List<HistoryEntry> aktualisiert = new ArrayList<>(basis.size() + 1);
 
@@ -207,7 +248,7 @@ public final class HistoryRepository {
                 return List.copyOf(aktualisiert);
             });
             if (mysql != null) {
-                final List<HistoryEntry> neuListe = eintraege.getOrDefault(schluessel, List.of());
+                final List<HistoryEntry> neuListe = bestand().getOrDefault(schluessel, List.of());
                 final java.util.Set<Long> deaktiviert = deaktivierteIds(altSnapshot, neuListe);
                 final HistoryEntry neuEintrag = eintrag;
                 ioExecutor.ausfuehren(() -> speichereEintragInkrementellNachMysql(schluessel, neuEintrag, deaktiviert));
@@ -237,6 +278,10 @@ public final class HistoryRepository {
     public void hinzufuegenNeu(HistoryType typ, String ausfuehrer, UUID zielUuid,
                                String zielName, String grund, Long ablauf,
                                String scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            dauerhaft(() -> { hinzufuegenNeu(typ, ausfuehrer, zielUuid, zielName, grund, ablauf, scope, herkunft, silent); return null; });
+            return;
+        }
         Objects.requireNonNull(typ, "Der History-Typ darf nicht null sein.");
         Objects.requireNonNull(ausfuehrer, "Der Ausführende darf nicht null sein.");
         Objects.requireNonNull(zielUuid, "Die Ziel-UUID darf nicht null sein.");
@@ -273,6 +318,10 @@ public final class HistoryRepository {
 
     public void hinzufuegenNeu(HistoryType typ, String ausfuehrer, String ziel,
                                String grund, Long ablauf, String scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            dauerhaft(() -> { hinzufuegenNeu(typ, ausfuehrer, ziel, grund, ablauf, scope, herkunft, silent); return null; });
+            return;
+        }
         Objects.requireNonNull(typ, "Der History-Typ darf nicht null sein.");
         Objects.requireNonNull(ausfuehrer, "Der Ausführende darf nicht null sein.");
         Objects.requireNonNull(ziel, "Das Ziel darf nicht null sein.");
@@ -299,7 +348,7 @@ public final class HistoryRepository {
     public List<HistoryEntry> finden(UUID schluessel, int limit) {
         Objects.requireNonNull(schluessel, "Der Schlüssel darf nicht null sein.");
         if (limit <= 0) return List.of();
-        List<HistoryEntry> liste = eintraege.get(schluessel);
+        List<HistoryEntry> liste = bestand().get(schluessel);
         if (liste == null || liste.isEmpty()) return List.of();
         return extrahiereNeueste(liste, limit);
     }
@@ -310,7 +359,7 @@ public final class HistoryRepository {
         PriorityQueue<HistoryEntry> queue = new PriorityQueue<>(
                 Math.max(11, cap + 1), Comparator.comparingLong((HistoryEntry entry) -> Objects.requireNonNull(entry).zeitstempel())
                         .thenComparingLong(eintrag -> Objects.requireNonNull(eintrag).id()));
-        for (List<HistoryEntry> liste : eintraege.values()) {
+        for (List<HistoryEntry> liste : bestand().values()) {
             if (liste == null) {
                 continue;
             }
@@ -366,9 +415,11 @@ public final class HistoryRepository {
                     || bestehend.typ() == HistoryType.PERMABANN
                     || bestehend.typ() == HistoryType.BAN_ALL;
             case MUTE_EDIT -> bestehend.typ() == HistoryType.MUTE
-                    || bestehend.typ() == HistoryType.MUTE_EDIT;
+                    || bestehend.typ() == HistoryType.MUTE_EDIT
+                    || bestehend.typ() == HistoryType.MUTE_ALL;
             case TIMEOUT_EDIT -> bestehend.typ() == HistoryType.TIMEOUT
-                    || bestehend.typ() == HistoryType.TIMEOUT_EDIT;
+                    || bestehend.typ() == HistoryType.TIMEOUT_EDIT
+                    || bestehend.typ() == HistoryType.TIMEOUT_ALL;
             case IP_BAN_EDIT -> bestehend.typ() == HistoryType.BAN_IP
                     || bestehend.typ() == HistoryType.IP_BAN_EDIT;
             case UNMUTE, UNMUTE_ALL -> bestehend.typ() == HistoryType.MUTE
@@ -399,12 +450,18 @@ public final class HistoryRepository {
 
     public Map<UUID, List<HistoryEntry>> alleSchluessel() {
         Map<UUID, List<HistoryEntry>> kopie = new java.util.HashMap<>();
-        eintraege.forEach((schluessel, liste) -> {
+        bestand().forEach((schluessel, liste) -> {
             if (schluessel != null && liste != null && !liste.isEmpty()) {
                 kopie.put(schluessel, List.copyOf(liste));
             }
         });
         return Map.copyOf(kopie);
+    }
+
+    public Optional<UUID> schluesselFuer(HistoryEntry eintrag) {
+        Objects.requireNonNull(eintrag);
+        return bestand().entrySet().stream().filter(paar -> paar.getValue().contains(eintrag))
+                .map(Map.Entry::getKey).findFirst();
     }
 
     public Map<UUID, List<HistoryEntry>> archivEintraege() {
@@ -585,6 +642,9 @@ public final class HistoryRepository {
     public static final long IP_RETENTION_MILLIS_DEFAULT = 90L * 24L * 60L * 60L * 1000L;
 
     public int anonymisiereAbgelaufeneIps(long jetztMillis, long fristMillis) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> anonymisiereAbgelaufeneIps(jetztMillis, fristMillis));
+        }
         if (fristMillis <= 0) {
             return 0;
         }
@@ -592,7 +652,7 @@ public final class HistoryRepository {
         try {
             int geaendert = 0;
             java.util.Map<UUID, List<HistoryEntry>> betroffen = new java.util.HashMap<>();
-            for (Map.Entry<UUID, List<HistoryEntry>> eintrag : eintraege.entrySet()) {
+            for (Map.Entry<UUID, List<HistoryEntry>> eintrag : bestand().entrySet()) {
                 if (eintrag.getKey() == null || eintrag.getValue() == null) {
                     continue;
                 }
@@ -618,11 +678,11 @@ public final class HistoryRepository {
                 }
             }
             for (Map.Entry<UUID, List<HistoryEntry>> eintrag : betroffen.entrySet()) {
-                eintraege.put(eintrag.getKey(), eintrag.getValue());
+                bestand().put(eintrag.getKey(), eintrag.getValue());
                 persistiere(eintrag.getKey());
             }
             if (geaendert > 0) {
-                LOG.info("History-IP-Retention: {} Einträge (> {} Tage) anonymisiert.",
+                SpeicherTransaktion.protokolliereErfolg(LOG, "History-IP-Retention: {} Einträge (> {} Tage) anonymisiert.",
                         geaendert, fristMillis / (24L * 60L * 60L * 1000L));
             }
             return geaendert;
@@ -648,6 +708,9 @@ public final class HistoryRepository {
     }
 
     public int loescheIpEintraege(String ip) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> loescheIpEintraege(ip));
+        }
         if (ip == null || ip.isBlank()) {
             return 0;
         }
@@ -662,7 +725,7 @@ public final class HistoryRepository {
             int entfernt = 0;
             java.util.Map<UUID, List<HistoryEntry>> betroffen = new java.util.HashMap<>();
             java.util.List<Long> idsFuerMysql = new java.util.ArrayList<>();
-            for (Map.Entry<UUID, List<HistoryEntry>> eintrag : eintraege.entrySet()) {
+            for (Map.Entry<UUID, List<HistoryEntry>> eintrag : bestand().entrySet()) {
                 if (eintrag.getKey() == null || eintrag.getValue() == null) {
                     continue;
                 }
@@ -690,9 +753,9 @@ public final class HistoryRepository {
             }
             for (Map.Entry<UUID, List<HistoryEntry>> eintrag : betroffen.entrySet()) {
                 if (eintrag.getValue().isEmpty()) {
-                    eintraege.remove(eintrag.getKey());
+                    bestand().remove(eintrag.getKey());
                 } else {
-                    eintraege.put(eintrag.getKey(), eintrag.getValue());
+                    bestand().put(eintrag.getKey(), eintrag.getValue());
                 }
                 persistiere(eintrag.getKey());
             }
@@ -701,7 +764,7 @@ public final class HistoryRepository {
                 ioExecutor.ausfuehren(() -> loescheIdsNachMysql(ids));
             }
             if (entfernt > 0) {
-                LOG.info("History-IP-Löschung für {}: {} Einträge entfernt.", kanonisch, entfernt);
+                SpeicherTransaktion.protokolliereErfolg(LOG, "History-IP-Löschung für {}: {} Einträge entfernt.", kanonisch, entfernt);
             }
             return entfernt;
         } finally {
@@ -998,12 +1061,18 @@ public final class HistoryRepository {
     }
 
     private void behandleUeberschuss(UUID schluessel) {
-        List<HistoryEntry> momentan = eintraege.get(schluessel);
+        List<HistoryEntry> momentan = bestand().get(schluessel);
         if (momentan == null || momentan.size() <= MAX_EINTRAEGE_PRO_ZIEL) {
             return;
         }
         if (mysql != null) {
-            ioExecutor.ausfuehren(() -> verarbeiteUeberschussNachMysql(schluessel));
+            // Erst bestätigte Hauptakten auslagern. Ein Rollback der Moderationsaktion
+            // darf keine zusätzlichen oder unbestätigten Archivzeilen hinterlassen.
+            Runnable archivierung = () -> dauerhaft(() -> {
+                verarbeiteUeberschussNachMysql(schluessel);
+                return null;
+            });
+            if (!SpeicherTransaktion.verzoegere(archivierung)) { archivierung.run(); }
             return;
         }
         final List<HistoryEntry> snapshot = List.copyOf(
@@ -1014,12 +1083,12 @@ public final class HistoryRepository {
             return;
         }
         kuerzeArchivierteEintraege(schluessel, snapshot);
-        LOG.warn("History für {} überschreitet {} Einträge – {} älteste Einträge nach history/archive/ ausgelagert.",
+        protokolliereArchivierung("History für {} überschreitet {} Einträge – {} älteste Einträge nach history/archive/ ausgelagert.",
                 schluessel, MAX_EINTRAEGE_PRO_ZIEL, snapshot.size());
     }
 
     private void verarbeiteUeberschussNachMysql(UUID schluessel) {
-        List<HistoryEntry> momentan = eintraege.get(schluessel);
+        List<HistoryEntry> momentan = bestand().get(schluessel);
         if (momentan == null || momentan.size() <= MAX_EINTRAEGE_PRO_ZIEL) {
             return;
         }
@@ -1027,7 +1096,7 @@ public final class HistoryRepository {
                 momentan.subList(0, momentan.size() - MAX_EINTRAEGE_PRO_ZIEL));
         if (archiviereNachMysql(schluessel, ueberschuss)) {
             kuerzeArchivierteEintraege(schluessel, ueberschuss);
-            LOG.warn("History für {} überschreitet {} Einträge – {} älteste Einträge ins MySQL-Archiv ausgelagert.",
+            protokolliereArchivierung("History für {} überschreitet {} Einträge – {} älteste Einträge ins MySQL-Archiv ausgelagert.",
                     schluessel, MAX_EINTRAEGE_PRO_ZIEL, ueberschuss.size());
         } else {
             LOG.error("History-Archivierung für {} nach MySQL fehlgeschlagen – {} Einträge bleiben entgegen dem Limit erhalten.",
@@ -1038,7 +1107,7 @@ public final class HistoryRepository {
     private void kuerzeArchivierteEintraege(UUID schluessel, List<HistoryEntry> archiviert) {
         StoreLock.LOCK.writeLock().lock();
         try {
-            eintraege.computeIfPresent(schluessel, (k, liste) -> {
+            bestand().computeIfPresent(schluessel, (k, liste) -> {
                 if (liste == null) {
                     return null;
                 }
@@ -1060,6 +1129,11 @@ public final class HistoryRepository {
         }
     }
 
+    private static void protokolliereArchivierung(String text, Object... argumente) {
+        Runnable meldung = () -> LOG.warn(text, argumente);
+        if (!SpeicherTransaktion.verzoegere(meldung)) { meldung.run(); }
+    }
+
     private boolean archiviereUeberschussDauerhaft(UUID schluessel, List<HistoryEntry> zuArchivieren) {
         final List<HistoryEntry> snapshot = List.copyOf(zuArchivieren);
         try {
@@ -1071,12 +1145,28 @@ public final class HistoryRepository {
             String dateiName = schluessel + "-" + System.currentTimeMillis()
                     + "-" + System.nanoTime() + "-" + UUID.randomUUID().toString().substring(0, 8) + ".yml";
             File archivDatei = new File(archivOrdner, dateiName);
+            if (SpeicherTransaktion.istAktiv()) {
+                SpeicherTransaktion.beiRollback(() -> {
+                    try {
+                        java.nio.file.Files.deleteIfExists(archivDatei.toPath());
+                    } catch (java.io.IOException e) {
+                        throw new IllegalStateException("Unbestätigtes History-Archiv konnte nicht entfernt werden.", e);
+                    }
+                });
+            }
             yamlSpeicher.speichern(konfigurationErstellen(snapshot, java.util.List.of()), archivDatei);
             if (!archivDatei.exists()) {
                 LOG.warn("History-Archivierung für {} wurde nicht bestätigt (Archivdatei fehlt).", schluessel);
                 return false;
             }
-            rotiereArchiv(archivOrdner);
+            Runnable rotation = () -> {
+                // Auch eine bereits bestätigte Aktion darf keine Archive einer
+                // gerade laufenden, noch unbestätigten Aktion mitzählen.
+                StoreLock.LOCK.writeLock().lock();
+                try { rotiereArchiv(archivOrdner); }
+                finally { StoreLock.LOCK.writeLock().unlock(); }
+            };
+            if (!SpeicherTransaktion.verzoegere(rotation)) { rotation.run(); }
             return true;
         } catch (Exception e) {
             LOG.warn("History-Archivierung für {} fehlgeschlagen ({} Einträge).", schluessel, snapshot.size(), e);
@@ -1093,6 +1183,7 @@ public final class HistoryRepository {
             java.util.Arrays.sort(dateien,
                     java.util.Comparator.comparingLong(File::lastModified));
             int zuLoeschen = dateien.length - 200;
+            int geloescht = 0;
             for (int i = 0; i < zuLoeschen; i++) {
                 try {
                     if (!dateien[i].delete()) {
@@ -1100,12 +1191,13 @@ public final class HistoryRepository {
                                 dateien[i].getName());
                         break;
                     }
+                    geloescht++;
                 } catch (Exception e) {
                     LOG.warn("History-Archiv-Rotation fehlgeschlagen.", e);
                     break;
                 }
             }
-            LOG.info("History-Archiv rotiert: {} alte Dateien gelöscht.", zuLoeschen);
+            LOG.info("History-Archiv rotiert: {} alte Dateien gelöscht.", geloescht);
         } catch (Exception e) {
             LOG.warn("History-Archiv-Rotation fehlgeschlagen.", e);
         }
@@ -1114,7 +1206,7 @@ public final class HistoryRepository {
     private void persistiere(UUID schluessel) {
         StoreLock.LOCK.writeLock().lock();
         try {
-            List<HistoryEntry> momentan = eintraege.get(schluessel);
+            List<HistoryEntry> momentan = bestand().get(schluessel);
             final List<HistoryEntry> snapshot = (momentan == null) ? null : List.copyOf(momentan);
             if (mysql != null) {
                 final List<HistoryEntry> effektiv = (snapshot == null) ? List.of() : snapshot;
@@ -1142,25 +1234,17 @@ public final class HistoryRepository {
     }
 
     private void sichereLoeschung(File datei) {
+        if (!datei.exists()) {
+            return;
+        }
+        java.nio.file.Path quelle = datei.toPath();
+        java.nio.file.Path backup = quelle.resolveSibling(
+                datei.getName() + ".deleted-" + UUID.randomUUID() + ".bak");
         try {
-            if (!datei.exists()) {
-                return;
-            }
-            java.nio.file.Path quelle = datei.toPath();
-            java.nio.file.Path backup = quelle.resolveSibling(
-                    datei.getName() + ".deleted-" + System.currentTimeMillis() + ".bak");
-            try {
-                java.nio.file.Files.move(quelle, backup,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                LOG.debug("History-Datei {} als {} gesichert.", datei.getName(), backup.getFileName());
-                rotiereDeletedBackups(datei.getParentFile(), datei.getName());
-            } catch (java.io.IOException e) {
-                if (!datei.delete()) {
-                    LOG.warn("Die History-Datei {} konnte nicht gelöscht werden.", datei.getAbsolutePath());
-                }
-            }
-        } catch (Exception e) {
-            LOG.warn("Sichere Löschung von {} fehlgeschlagen.", datei, e);
+            DateiSicherung.entferneMitSicherung(quelle, backup);
+            rotiereDeletedBackups(datei.getParentFile(), datei.getName());
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("History-Datei konnte nicht mit Sicherung entfernt werden: " + datei, e);
         }
     }
 

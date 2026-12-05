@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.model.NoteRecord;
 import de.lightrixx.punish.storage.NoteRepository;
@@ -34,12 +36,15 @@ public final class NoteService {
 
     public NoteRecord hinzufuegen(UUID zielUuid, String zielName, String text, String ausfuehrer,
                                   boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(noteRepository.ioExecutor(), () -> hinzufuegen(zielUuid, zielName, text, ausfuehrer, silent));
+        }
         Objects.requireNonNull(zielUuid, "Die Ziel-UUID darf nicht null sein.");
         Objects.requireNonNull(zielName, "Der Zielname darf nicht null sein.");
         Objects.requireNonNull(text, "Der Text darf nicht null sein.");
         Objects.requireNonNull(ausfuehrer, "Der Ausführende darf nicht null sein.");
         NoteRecord record = noteRepository.hinzufuegen(zielUuid, zielName, text, ausfuehrer);
-        LOG.info("Notiz #{} für {} von {} eingetragen.", record.nummer(), zielName, ausfuehrer);
+        SpeicherTransaktion.protokolliereErfolg(LOG, "Notiz #{} für {} von {} eingetragen.", record.nummer(), zielName, ausfuehrer);
         broadcasten(MessageKeys.BROADCAST_NOTE_ADD, Map.of(
                 "spieler", zielName,
                 "ausfuehrer", ausfuehrer,
@@ -54,12 +59,15 @@ public final class NoteService {
 
     public Optional<NoteRecord> entfernen(UUID zielUuid, String zielName, int nummer, String ausfuehrer,
                                           boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(noteRepository.ioExecutor(), () -> entfernen(zielUuid, zielName, nummer, ausfuehrer, silent));
+        }
         Objects.requireNonNull(zielUuid, "Die Ziel-UUID darf nicht null sein.");
         Objects.requireNonNull(zielName, "Der Zielname darf nicht null sein.");
         Objects.requireNonNull(ausfuehrer, "Der Ausführende darf nicht null sein.");
         Optional<NoteRecord> entfernt = noteRepository.entfernen(zielUuid, nummer);
         entfernt.ifPresent(notiz -> {
-            LOG.info("Notiz #{} von {} durch {} gelöscht.", nummer, zielName, ausfuehrer);
+            SpeicherTransaktion.protokolliereErfolg(LOG, "Notiz #{} von {} durch {} gelöscht.", nummer, zielName, ausfuehrer);
             broadcasten(MessageKeys.BROADCAST_NOTE_DELETE, Map.of(
                     "spieler", zielName,
                     "ausfuehrer", ausfuehrer,
@@ -76,13 +84,16 @@ public final class NoteService {
 
     public Optional<NoteRecord> bearbeiten(UUID zielUuid, String zielName, int nummer,
                                            String neuerText, String ausfuehrer, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(noteRepository.ioExecutor(), () -> bearbeiten(zielUuid, zielName, nummer, neuerText, ausfuehrer, silent));
+        }
         Objects.requireNonNull(zielUuid, "Die Ziel-UUID darf nicht null sein.");
         Objects.requireNonNull(zielName, "Der Zielname darf nicht null sein.");
         Objects.requireNonNull(neuerText, "Der neue Text darf nicht null sein.");
         Objects.requireNonNull(ausfuehrer, "Der Ausführende darf nicht null sein.");
         Optional<NoteRecord> bearbeitet = noteRepository.bearbeiten(zielUuid, nummer, neuerText);
         bearbeitet.ifPresent(notiz -> {
-            LOG.info("Notiz #{} von {} durch {} bearbeitet.", nummer, zielName, ausfuehrer);
+            SpeicherTransaktion.protokolliereErfolg(LOG, "Notiz #{} von {} durch {} bearbeitet.", nummer, zielName, ausfuehrer);
             broadcasten(MessageKeys.BROADCAST_NOTE_EDIT, Map.of(
                     "spieler", zielName,
                     "ausfuehrer", ausfuehrer,

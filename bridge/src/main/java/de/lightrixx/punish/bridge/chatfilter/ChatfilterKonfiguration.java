@@ -182,7 +182,8 @@ public final class ChatfilterKonfiguration {
                 try {
                     neu.load(datei);
                 } catch (Exception e) {
-                    LOG.debug("Laufzeit-Schalter: vorhandene chatfilter.yml nicht lesbar, lege neu an.", e);
+                    LOG.warn("Laufzeit-Schalter nicht gespeichert: vorhandene chatfilter.yml ist nicht lesbar und bleibt erhalten.", e);
+                    return false;
                 }
             }
             if (filter == null) {
@@ -242,13 +243,13 @@ public final class ChatfilterKonfiguration {
     }
 
     public int maxZeichen() {
-        int wert;
+        long wert;
         try {
-            wert = konfiguration.getInt("chatfilter.max-zeichen", 500);
+            wert = konfiguration.getLong("chatfilter.max-zeichen", 500);
         } catch (Exception e) {
             return 500;
         }
-        return Math.min(2000, Math.max(50, wert));
+        return (int) Math.min(2000L, Math.max(50L, wert));
     }
 
     public List<String> kiFreigaben() {

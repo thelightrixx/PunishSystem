@@ -33,7 +33,7 @@ public final class WarnRepository {
     private static final String SCHLUESSEL_AUSFUEHRER = "ausfuehrer";
     private static final String SCHLUESSEL_ERSTELLT_AM = "erstellt-am";
 
-    private volatile ConcurrentHashMap<UUID, List<WarnRecord>> warns = new ConcurrentHashMap<>();
+    private volatile Map<UUID, List<WarnRecord>> warns = new ConcurrentHashMap<>();
 
     private volatile ConcurrentHashMap<UUID, List<Object>> rohQuarantaene = new ConcurrentHashMap<>();
     private final File warnsOrdner;
@@ -56,6 +56,26 @@ public final class WarnRepository {
         this.yamlSpeicher = null;
     }
 
+
+    public IoExecutor ioExecutor() {
+        return ioExecutor;
+    }
+
+    private Map<UUID, List<WarnRecord>> bestand() {
+        return SpeicherTransaktion.karte(this, warns);
+    }
+
+    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+        return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
+            SpeicherTransaktion.sichereArbeitskarte(this, warns, (vorher, geaendert) -> {
+            for (var key : geaendert) {
+                persistiere(key);
+            }
+            }, neu -> warns = neu);
+            return arbeit.get();
+        });
+    }
+
     public boolean istMysql() {
         return mysql != null;
     }
@@ -76,7 +96,7 @@ public final class WarnRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            int alteGroesse = warns.values().stream().filter(Objects::nonNull).mapToInt(liste -> Objects.requireNonNull(liste).size()).sum();
+            int alteGroesse = bestand().values().stream().filter(Objects::nonNull).mapToInt(liste -> Objects.requireNonNull(liste).size()).sum();
             File[] dateien = warnsOrdner.listFiles((verzeichnis, name) -> name != null && name.endsWith(DATEI_ENDUNG));
             if (dateien == null) {
                 LOG.info("Es wurden keine Warn-Dateien gefunden.");
@@ -122,7 +142,7 @@ public final class WarnRepository {
                 }
             }
             LOG.info("Es wurden {} Warns für {} Spieler aus den Dateien geladen.",
-                    gesamtAnzahl, warns.size());
+                    gesamtAnzahl, bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -136,13 +156,16 @@ public final class WarnRepository {
     }
 
     public HinzufuegeErgebnis hinzufuegenMitAnzahl(UUID spielerUuid, String spielerName, String grund, String ausfuehrer) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> hinzufuegenMitAnzahl(spielerUuid, spielerName, grund, ausfuehrer));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(spielerName, "Der Spielername darf nicht null sein.");
         Objects.requireNonNull(grund, "Der Grund darf nicht null sein.");
         Objects.requireNonNull(ausfuehrer, "Der Ausführende darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
-            List<WarnRecord> neueListe = warns.compute(spielerUuid, (uuid, alte) -> {
+            List<WarnRecord> neueListe = bestand().compute(spielerUuid, (uuid, alte) -> {
                 List<WarnRecord> basis = (alte == null) ? List.of() : alte;
                 int neueNummer = basis.stream()
                         .filter(eintrag -> eintrag != null)
@@ -167,11 +190,14 @@ public final class WarnRepository {
     }
 
     public Optional<WarnRecord> entfernen(UUID spielerUuid, int nummer) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entfernen(spielerUuid, nummer));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
             AtomicReference<WarnRecord> entfernt = new AtomicReference<>();
-            warns.computeIfPresent(spielerUuid, (uuid, alte) -> {
+            bestand().computeIfPresent(spielerUuid, (uuid, alte) -> {
                 List<WarnRecord> verbleibend = new ArrayList<>();
                 for (WarnRecord warn : alte) {
                     if (warn == null) {
@@ -200,12 +226,15 @@ public final class WarnRepository {
     }
 
     public Optional<WarnRecord> bearbeiten(UUID spielerUuid, int nummer, String neuerGrund) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> bearbeiten(spielerUuid, nummer, neuerGrund));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(neuerGrund, "Der neue Grund darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
             AtomicReference<WarnRecord> bearbeitet = new AtomicReference<>();
-            warns.computeIfPresent(spielerUuid, (uuid, alte) -> {
+            bestand().computeIfPresent(spielerUuid, (uuid, alte) -> {
                 List<WarnRecord> neuListe = new ArrayList<>();
                 for (WarnRecord warn : alte) {
                     if (warn == null) {
@@ -238,19 +267,19 @@ public final class WarnRepository {
 
     public List<WarnRecord> finden(UUID spielerUuid) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
-        List<WarnRecord> liste = warns.get(spielerUuid);
+        List<WarnRecord> liste = bestand().get(spielerUuid);
         return liste == null ? List.of() : List.copyOf(liste);
     }
 
     public int anzahl(UUID spielerUuid) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
-        List<WarnRecord> liste = warns.get(spielerUuid);
+        List<WarnRecord> liste = bestand().get(spielerUuid);
         return liste == null ? 0 : liste.size();
     }
 
     public java.util.Map<UUID, List<WarnRecord>> alle() {
         java.util.Map<UUID, List<WarnRecord>> kopie = new java.util.HashMap<>();
-        warns.forEach((uuid, liste) -> {
+        bestand().forEach((uuid, liste) -> {
             if (uuid != null && liste != null && !liste.isEmpty()) {
                 kopie.put(uuid, List.copyOf(liste));
             }
@@ -323,7 +352,7 @@ public final class WarnRepository {
                 }
             }
             warns = fertig;
-            LOG.info("Es wurden {} Warns für {} Spieler aus MySQL geladen.", gesamt, warns.size());
+            LOG.info("Es wurden {} Warns für {} Spieler aus MySQL geladen.", gesamt, bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -454,7 +483,7 @@ public final class WarnRepository {
     }
 
     private void persistiere(UUID spielerUuid) {
-        List<WarnRecord> momentan = warns.get(spielerUuid);
+        List<WarnRecord> momentan = bestand().get(spielerUuid);
         final List<WarnRecord> snapshot = (momentan == null) ? null : List.copyOf(momentan);
         if (mysql != null) {
             final List<WarnRecord> effektiv = (snapshot == null) ? List.of() : snapshot;
@@ -475,25 +504,17 @@ public final class WarnRepository {
     }
 
     private void sichereLoeschung(File datei) {
+        if (!datei.exists()) {
+            return;
+        }
+        java.nio.file.Path quelle = datei.toPath();
+        java.nio.file.Path backup = quelle.resolveSibling(
+                datei.getName() + ".deleted-" + UUID.randomUUID() + ".bak");
         try {
-            if (!datei.exists()) {
-                return;
-            }
-            java.nio.file.Path quelle = datei.toPath();
-            java.nio.file.Path backup = quelle.resolveSibling(
-                    datei.getName() + ".deleted-" + System.currentTimeMillis() + ".bak");
-            try {
-                java.nio.file.Files.move(quelle, backup,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                LOG.debug("Warn-Datei {} als {} gesichert.", datei.getName(), backup.getFileName());
-                rotiereDeletedBackups(datei.getParentFile(), datei.getName());
-            } catch (java.io.IOException e) {
-                if (!datei.delete()) {
-                    LOG.warn("Die Warn-Datei {} konnte nicht gelöscht werden.", datei.getAbsolutePath());
-                }
-            }
-        } catch (Exception e) {
-            LOG.warn("Sichere Löschung von {} fehlgeschlagen.", datei, e);
+            DateiSicherung.entferneMitSicherung(quelle, backup);
+            rotiereDeletedBackups(datei.getParentFile(), datei.getName());
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Warn-Datei konnte nicht mit Sicherung entfernt werden: " + datei, e);
         }
     }
 

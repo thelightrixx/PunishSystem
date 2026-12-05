@@ -131,6 +131,7 @@ public final class PunishEditCommand extends PunishCommand {
         String typ = normalisiereTyp(typArg);
         if (typ == null) {
             return sender.hatRecht(Permissions.PUNISH_VERSTOSS.node())
+                    || sender.hatRecht(Permissions.PUNISH_VERSTOSS_EDIT.node())
                     || sender.hatRecht(Permissions.PUNISH_WARN.node())
                     || sender.hatRecht(Permissions.PUNISH_NOTE.node())
                     || sender.hatRecht(Permissions.PUNISH_BAN.node())

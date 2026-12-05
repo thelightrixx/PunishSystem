@@ -194,7 +194,7 @@ public final class PlatzhalterDienst {
                 long warnAblauf = Math.max(0L, config.warnAblaufMillis());
                 int maxNummer = -1;
                 for (var warn : warnRepository.finden(uuid)) {
-                    if (warn == null || (warnAblauf > 0L && warn.erstelltAm() + warnAblauf <= jetzt)) {
+                    if (warn == null || !warn.istAktiv(jetzt, warnAblauf)) {
                         continue;
                     }
                     warns++;

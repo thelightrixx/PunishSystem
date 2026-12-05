@@ -17,6 +17,14 @@ public final class DateiSicherung {
     private DateiSicherung() {
     }
 
+    public static void entferneMitSicherung(Path quelle, Path backup) throws IOException {
+        java.util.Objects.requireNonNull(quelle, "Die Quelldatei darf nicht null sein.");
+        java.util.Objects.requireNonNull(backup, "Die Sicherungsdatei darf nicht null sein.");
+        // Ohne bestätigte Sicherung bleibt die Originaldatei erhalten. Der
+        // Aufrufer kann damit auch seinen Speicherstand zurücknehmen.
+        Files.move(quelle, backup);
+    }
+
     public static boolean aktualisiereKonfiguration(Path ziel, String vorher, String nachher) throws IOException {
         java.util.Objects.requireNonNull(ziel, "Die Konfigurationsdatei darf nicht null sein.");
         java.util.Objects.requireNonNull(vorher, "Der bisherige Inhalt darf nicht null sein.");

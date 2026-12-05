@@ -31,6 +31,13 @@ class TextNormalisiererTest {
     }
 
     @Test
+    void grossesEszettHatDieselbeWortlistenBedeutungWieKleines() {
+        assertEquals("strasse", TextNormalisierer.normalisiere("STRAẞE"));
+        var filter = new WortlistenFilter(java.util.List.of("scheiße"));
+        assertTrue(filter.ersterTreffer("SCHEIẞE").isPresent());
+    }
+
+    @Test
     void leerzeichen_werdenZusammengezogen() {
         assertEquals("a b", TextNormalisierer.normalisiere("  a   b  "));
     }

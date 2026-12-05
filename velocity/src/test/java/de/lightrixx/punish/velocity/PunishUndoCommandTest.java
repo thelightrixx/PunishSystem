@@ -32,6 +32,9 @@ import static org.mockito.Mockito.when;
 
 class PunishUndoCommandTest {
 
+    private static final java.util.UUID STEVE = java.util.UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private static final java.util.UUID ALEX = java.util.UUID.fromString("00000000-0000-0000-0000-000000000002");
+
     private MessageService messageService;
     private HistoryService historyService;
     private BefehlsSender sender;
@@ -46,6 +49,11 @@ class PunishUndoCommandTest {
     void aufsetzen() {
         messageService = Mockito.mock(MessageService.class);
         historyService = Mockito.mock(HistoryService.class);
+        when(historyService.schluesselFuer(any())).thenAnswer(a -> java.util.Optional.of(
+                ((HistoryEntry) a.getArgument(0)).ziel().equals("Alex") ? ALEX : STEVE));
+        when(historyService.findeSpielerHistory(any(), org.mockito.ArgumentMatchers.anyInt()))
+                .thenAnswer(a -> historyService.findeAlle().stream().filter(e ->
+                        (e.ziel().equals("Alex") ? ALEX : STEVE).equals(a.getArgument(0))).toList());
         var config = Mockito.mock(Konfiguration.class);
         var protection = Mockito.mock(ProtectionService.class);
         playerCache = Mockito.mock(PlayerCache.class);
@@ -83,8 +91,10 @@ class PunishUndoCommandTest {
 
         befehl.ausfuehren(sender, new String[0]);
 
-        verify(pardon).ausfuehren(eq(sender),
-                AdditionalMatchers.aryEq(new String[]{"Steve", "--unbekannt"}));
+        verify(pardon).ausfuehren(org.mockito.ArgumentMatchers.argThat(s -> s != sender
+                && s.name().equals(sender.name()) && s.istSpieler() == sender.istSpieler()
+                && java.util.Objects.equals(s.spielerUuid(), sender.spielerUuid())),
+                AdditionalMatchers.aryEq(new String[]{STEVE.toString(), "--unbekannt"}));
         verify(warn, never()).ausfuehren(any(), any());
     }
 
@@ -130,8 +140,10 @@ class PunishUndoCommandTest {
 
         befehl.ausfuehren(sender, new String[0]);
 
-        verify(unmute).ausfuehren(eq(sender),
-                AdditionalMatchers.aryEq(new String[]{"Alex", "--unbekannt"}));
+        verify(unmute).ausfuehren(org.mockito.ArgumentMatchers.argThat(s -> s != sender
+                && s.name().equals(sender.name()) && s.istSpieler() == sender.istSpieler()
+                && java.util.Objects.equals(s.spielerUuid(), sender.spielerUuid())),
+                AdditionalMatchers.aryEq(new String[]{ALEX.toString(), "--unbekannt"}));
     }
 
     @Test
@@ -142,8 +154,10 @@ class PunishUndoCommandTest {
 
         befehl.ausfuehren(sender, new String[]{"Steve"});
 
-        verify(pardon).ausfuehren(eq(sender),
-                AdditionalMatchers.aryEq(new String[]{"Steve", "--unbekannt"}));
+        verify(pardon).ausfuehren(org.mockito.ArgumentMatchers.argThat(s -> s != sender
+                && s.name().equals(sender.name()) && s.istSpieler() == sender.istSpieler()
+                && java.util.Objects.equals(s.spielerUuid(), sender.spielerUuid())),
+                AdditionalMatchers.aryEq(new String[]{STEVE.toString(), "--unbekannt"}));
     }
     @Test
     void undoBehaeltUrspruenglichenServerScope() {
@@ -151,17 +165,19 @@ class PunishUndoCommandTest {
                 1L, HistoryType.BAN, "ModA", "Steve", "Test", System.currentTimeMillis(),
                 null, true, "survival", "lobby")));
         befehl.ausfuehren(sender, new String[0]);
-        verify(pardon).ausfuehren(eq(sender),
-                AdditionalMatchers.aryEq(new String[]{"Steve", "--survival"}));
+        verify(pardon).ausfuehren(org.mockito.ArgumentMatchers.argThat(s -> s != sender
+                && s.name().equals(sender.name()) && s.istSpieler() == sender.istSpieler()
+                && java.util.Objects.equals(s.spielerUuid(), sender.spielerUuid())),
+                AdditionalMatchers.aryEq(new String[]{STEVE.toString(), "--survival"}));
     }
 
     @Test
     void undoWaehltBeiGleichemGrundKeineVerwarnungEinesAnderenModerators() {
-        var uuid = java.util.UUID.randomUUID();
+        var uuid = STEVE;
         var eintrag = eintrag(1L, HistoryType.WARN_ADD, "ModA", "Steve", "Spam");
         when(historyService.findeAlle()).thenReturn(List.of(eintrag));
         when(playerCache.istFrischeNamensZuordnung("Steve")).thenReturn(true);
-        when(playerCache.findenNachName("Steve")).thenReturn(java.util.Optional.of(
+        when(playerCache.finden(uuid)).thenReturn(java.util.Optional.of(
                 new de.lightrixx.punish.model.CachedPlayer(uuid, "Steve", "unbekannt", eintrag.zeitstempel())));
         when(warnService.findeWarns(uuid)).thenReturn(List.of(
                 new de.lightrixx.punish.model.WarnRecord(2, "Steve", "Spam", "ModB", eintrag.zeitstempel()),
@@ -169,6 +185,8 @@ class PunishUndoCommandTest {
 
         befehl.ausfuehren(sender, new String[0]);
 
-        verify(warn).ausfuehren(eq(sender), AdditionalMatchers.aryEq(new String[]{"delete", "Steve", "1"}));
+        verify(warn).ausfuehren(org.mockito.ArgumentMatchers.argThat(s -> s != sender
+                && s.name().equals(sender.name()) && s.istSpieler() == sender.istSpieler()
+                && java.util.Objects.equals(s.spielerUuid(), sender.spielerUuid())), AdditionalMatchers.aryEq(new String[]{"delete", STEVE.toString(), "1"}));
     }
 }

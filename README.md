@@ -1,4 +1,4 @@
-# PunishSystem v4.5.3
+# PunishSystem v4.6.0
 
 PunishSystem verwaltet die Moderation eines Minecraft-Netzwerks mit Velocity und Paper/Purpur. Auf dem Proxy liegen Befehle, Konfiguration und Strafdaten. Eine Bridge auf jedem Backend setzt die Strafen durch und ergänzt Menüs, Chatfilter und PlaceholderAPI.
 
@@ -16,7 +16,7 @@ Installiere die Proxy-JAR und je Backend genau eine Bridge, jeweils in derselben
 
 Die 1.21-Bridge behält ihre bisherige API-Kennung `1.21` und wird gegen Paper 1.21.8 gebaut.
 
-Richte zuerst den Speicher auf dem Proxy ein: MySQL ist die Vorgabe, YAML eine Alternative. Danach braucht jede Bridge ein eigenes Tunnel-Secret, das auf Proxy und Backend übereinstimmt. Die [Installation](docs/index.html#/installation) enthält alle Dateipfade und Beispiele. Mit `/punish-setup check` und `/punish-diagnostics` prüfst du die Einrichtung.
+Richte zuerst den Speicher auf dem Proxy ein: MySQL ab 8.4 ist die Vorgabe, YAML eine Alternative. Danach braucht jede Bridge ein eigenes Tunnel-Secret, das auf Proxy und Backend übereinstimmt. Die [Installation](docs/index.html#/installation) enthält alle Dateipfade und Beispiele. Mit `/punish-setup check` und `/punish-diagnostics` prüfst du die Einrichtung.
 
 ## Benutzen
 
@@ -26,9 +26,11 @@ Der [Schnellstart](docs/index.html#/schnellstart) führt durch einen Moderations
 
 ## Betrieb und Updates
 
-Ab v4.5.3 laden laufende Backends stabile Updates selbst per HTTPS, auch ohne Online-Spieler. Jede Bridge behält ihre Plattformvariante und bereitet die geprüfte JAR im Server-Update-Ordner für den nächsten Neustart vor. Die lokalen Einstellungen stehen unter `backend-update` in der Bridge-`config/general.yml`; `auto-download: false` schaltet eigene Downloads ab. Der Proxy verwendet weiterhin `/punish-update apply confirm` und unter Linux einen Start-Hook. Lies dafür [Betrieb und Updates](docs/index.html#/betrieb).
+v4.6.0 bestätigt Straf- und Moderationsänderungen erst nach erfolgreicher Speicherung, korrigiert Rollback-, History-, Undo- und LuckPerms-Fehler und schützt den Tunnel durch neue Sitzungen vor erneut eingespielten Nachrichten. Proxy und alle Bridges gemeinsam aktualisieren: Protokoll v8 tauscht keine Aktionen mit älteren Versionen aus. Datenformate, Befehle und Plattformvarianten bleiben kompatibel. Der aktualisierte Datenbanktreiber setzt MySQL ab 8.4 voraus; bestehende MySQL-8.0-Installationen vor dem Plugin-Update gesondert migrieren. Die vollständigen Änderungen stehen im [Changelog](docs/index.html#/changelog/v4-6-0).
 
-Für den Einstieg in den spielerlosen Download alle Module einmalig bei gestoppten Servern auf v4.5.3 aktualisieren. Danach prüfen Backends beim Start und standardmäßig alle 60 Minuten auf neue stabile Releases. Die Freigabe am Proxy und der Backend-Download sind unabhängig; den Proxy ebenfalls auf denselben Stand bringen. HELLO, Straf- und Text-Sync verwenden weiterhin Plugin Messaging und brauchen eine Spielerverbindung.
+Der optionale verschlüsselte Direkttunnel verbindet jede Bridge dauerhaft mit dem Proxy. Damit funktionieren HELLO, Straf-, Text- und Modell-Sync sowie die zusätzliche Update-Verteilung auch auf leeren Backends. Aktiviere `netzwerk.direkt` auf beiden Seiten, setze Host/Port und auf der Bridge den kanonischen Servernamen; siehe [Einrichtung](docs/index.html#/config-general/direkttunnel). Standardmäßig bleibt er ausgeschaltet. Der Rückfallweg über Plugin-Messages benötigt weiterhin einen Spieler. Reguläre HELLO-Refreshs erscheinen nur im Debug-Log.
+
+Backends laden stabile Updates unabhängig davon selbst per HTTPS von GitHub und bereiten ihre passende JAR für den nächsten Neustart vor. Die lokalen Schalter stehen unter `backend-update`; `auto-download: false` schaltet eigene Downloads ab. Der Proxy verwendet `/punish-update apply confirm` und einen eingerichteten Start-Hook. Download und Transferquittung bestätigen die bereitgestellte Datei; aktiv wird die neue Version erst nach einem regulären Neustart. Lies dafür [Betrieb und Updates](docs/index.html#/betrieb).
 
 <!-- SHARED:readme-update-note -->
 Lies vor einem Update den [Changelog](docs/index.html#/changelog). [Speicherung und Sicherungen](docs/index.html#/speicher) nennt die zusammengehörigen Daten; [Betrieb und Updates](docs/index.html#/betrieb) beschreibt Vorbereitung, Neustart und Wiederherstellung.
@@ -46,7 +48,7 @@ Direkt zu [Installation](docs/index.html#/installation), [Schnellstart](docs/ind
 
 ## Download und eigener Build
 
-Im [Release v4.5.3](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.3) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation.
+Im [Release v4.6.0](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.0) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation. Der [Auditbericht](docs/audit-v4.6.0.md) enthält Befunde, Nachweise und Grenzen der Prüfung.
 
 <!-- SHARED:readme-build -->
 Zum Bauen brauchst du JDK 25 oder neuer und Python ab 3.10. Unter Windows führt `build_all_jars.bat nobump ci` alle Prüfungen aus und stellt die Ergebnisse in `dist/` bereit. Maven wird gefunden oder als Version 3.9.11 heruntergeladen. Die [Entwicklungsanleitung](docs/index.html#/projektstandard) beschreibt auch den Build unter Linux und macOS. Ein Build erhöht keine Versionsnummer.

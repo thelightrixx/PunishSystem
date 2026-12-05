@@ -34,7 +34,7 @@ public final class FreezeRepository {
     private static final String SCHLUESSEL_ABLAUF_AM = "ablauf-am";
     private static final String SCHLUESSEL_SCOPE = "scope";
 
-    private volatile ConcurrentHashMap<StrafSchluessel, FreezeRecord> freezes = new ConcurrentHashMap<>();
+    private volatile Map<StrafSchluessel, FreezeRecord> freezes = new ConcurrentHashMap<>();
 
     private volatile ConcurrentHashMap<String, Object> rohQuarantaene = new ConcurrentHashMap<>();
     private final File datei;
@@ -57,6 +57,32 @@ public final class FreezeRepository {
         this.yamlSpeicher = null;
     }
 
+
+    public IoExecutor ioExecutor() {
+        return ioExecutor;
+    }
+
+    private Map<StrafSchluessel, FreezeRecord> bestand() {
+        return SpeicherTransaktion.karte(this, freezes);
+    }
+
+    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+        return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
+            SpeicherTransaktion.sichereArbeitskarte(this, freezes, (vorher, geaendert) -> {
+            if (mysql == null) {
+                speichern();
+            } else {
+                for (var key : geaendert) {
+                    var alt = vorher.get(key);
+                    if (alt == null) { loescheZeileNachMysql(key.uuid(), ServerScope.ausSpeicherwert(key.scope())); }
+                    else { upsertZeileNachMysql(alt); }
+                }
+            }
+            }, neu -> freezes = neu);
+            return arbeit.get();
+        });
+    }
+
     public boolean istMysql() {
         return mysql != null;
     }
@@ -77,7 +103,7 @@ public final class FreezeRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            int alteGroesse = freezes.size();
+            int alteGroesse = bestand().size();
             YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
             Map<String, Object> daten = ladeStatus.daten();
             java.util.concurrent.ConcurrentHashMap<StrafSchluessel, FreezeRecord> tmp = new java.util.concurrent.ConcurrentHashMap<>();
@@ -192,24 +218,27 @@ public final class FreezeRepository {
                     LOG.warn("{} korrupte Freeze-Einträge in Quarantäne (bleiben auf Disk erhalten).", tmpRoh.size());
                 }
             }
-            LOG.info("Es wurden {} Freezes aus der Datei geladen.", freezes.size());
+            LOG.info("Es wurden {} Freezes aus der Datei geladen.", bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
     }
 
     public int entferneAbgelaufene(long jetztMillis) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entferneAbgelaufene(jetztMillis));
+        }
         StoreLock.LOCK.writeLock().lock();
         try {
             java.util.Map<StrafSchluessel, FreezeRecord> abgelaufen = new java.util.HashMap<>();
-            freezes.forEach((key, record) -> {
+            bestand().forEach((key, record) -> {
                 if (record.istAbgelaufen(jetztMillis)) {
                     abgelaufen.put(key, record);
                 }
             });
             int entfernt = 0;
             for (java.util.Map.Entry<StrafSchluessel, FreezeRecord> eintrag : abgelaufen.entrySet()) {
-                if (freezes.remove(eintrag.getKey(), eintrag.getValue())) {
+                if (bestand().remove(eintrag.getKey(), eintrag.getValue())) {
                     entfernt++;
                 }
             }
@@ -220,7 +249,7 @@ public final class FreezeRepository {
                 } else {
                     speichern();
                 }
-                LOG.info("Es wurden {} abgelaufene Freezes bereinigt.", entfernt);
+                SpeicherTransaktion.protokolliereErfolg(LOG, "Es wurden {} abgelaufene Freezes bereinigt.", entfernt);
             }
             return entfernt;
         } finally {
@@ -229,18 +258,21 @@ public final class FreezeRepository {
     }
 
     public boolean freezenWennFrei(FreezeRecord freeze) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> freezenWennFrei(freeze));
+        }
         Objects.requireNonNull(freeze, "Der Freeze darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
             long jetzt = System.currentTimeMillis();
-            for (Map.Entry<StrafSchluessel, FreezeRecord> eintrag : freezes.entrySet()) {
+            for (Map.Entry<StrafSchluessel, FreezeRecord> eintrag : bestand().entrySet()) {
                 FreezeRecord bestehend = eintrag.getValue();
                 if (bestehend != null && eintrag.getKey().uuid().equals(freeze.spielerUuid())
                         && bestehend.istAktiv(jetzt) && bestehend.scope().decktAb(freeze.scope())) {
                     return false;
                 }
             }
-            freezes.put(StrafSchluessel.von(freeze.spielerUuid(), freeze.scope()), freeze);
+            bestand().put(StrafSchluessel.von(freeze.spielerUuid(), freeze.scope()), freeze);
             if (mysql != null) {
                 final FreezeRecord snapshot = freeze;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -254,11 +286,14 @@ public final class FreezeRepository {
     }
 
     public Optional<FreezeRecord> entfreezen(UUID spielerUuid, ServerScope scope) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entfreezen(spielerUuid, scope));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
-            FreezeRecord entfernt = freezes.remove(StrafSchluessel.von(spielerUuid, scope));
+            FreezeRecord entfernt = bestand().remove(StrafSchluessel.von(spielerUuid, scope));
             if (entfernt != null) {
                 if (mysql != null) {
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(spielerUuid, scope));
@@ -274,14 +309,17 @@ public final class FreezeRepository {
 
     public Optional<FreezeRecord> entfreezenWenn(UUID spielerUuid, ServerScope scope,
                                                 java.util.function.Predicate<FreezeRecord> bedingung) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entfreezenWenn(spielerUuid, scope, bedingung));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         Objects.requireNonNull(bedingung, "Die Bedingung darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
             StrafSchluessel key = StrafSchluessel.von(spielerUuid, scope);
-            FreezeRecord bestehend = freezes.get(key);
-            if (bestehend != null && bedingung.test(bestehend) && freezes.remove(key, bestehend)) {
+            FreezeRecord bestehend = bestand().get(key);
+            if (bestehend != null && bedingung.test(bestehend) && bestand().remove(key, bestehend)) {
                 if (mysql != null) {
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(spielerUuid, scope));
                 } else {
@@ -298,13 +336,13 @@ public final class FreezeRepository {
     public Optional<FreezeRecord> finden(UUID spielerUuid, ServerScope scope) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
-        return Optional.ofNullable(freezes.get(StrafSchluessel.von(spielerUuid, scope)));
+        return Optional.ofNullable(bestand().get(StrafSchluessel.von(spielerUuid, scope)));
     }
 
     public List<FreezeRecord> alleFuer(UUID spielerUuid) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         List<FreezeRecord> treffer = new ArrayList<>();
-        for (Map.Entry<StrafSchluessel, FreezeRecord> eintrag : freezes.entrySet()) {
+        for (Map.Entry<StrafSchluessel, FreezeRecord> eintrag : bestand().entrySet()) {
             if (eintrag.getKey().uuid().equals(spielerUuid) && eintrag.getValue() != null) {
                 treffer.add(eintrag.getValue());
             }
@@ -315,21 +353,21 @@ public final class FreezeRepository {
     public Optional<FreezeRecord> findeAbdeckend(UUID spielerUuid, ServerScope ziel, long jetztMillis) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(ziel, "Der Ziel-Scope darf nicht null sein.");
-        FreezeRecord exakt = freezes.get(StrafSchluessel.von(spielerUuid, ziel));
+        FreezeRecord exakt = bestand().get(StrafSchluessel.von(spielerUuid, ziel));
         if (exakt != null && exakt.istAktiv(jetztMillis)) {
             return Optional.of(exakt);
         }
-        FreezeRecord global = freezes.get(StrafSchluessel.von(spielerUuid, ServerScope.global()));
+        FreezeRecord global = bestand().get(StrafSchluessel.von(spielerUuid, ServerScope.global()));
         if (global != null && global.istAktiv(jetztMillis) && global.scope().decktAb(ziel)) {
             return Optional.of(global);
         }
-        FreezeRecord unbekannt = freezes.get(StrafSchluessel.von(spielerUuid, ServerScope.unbekannt()));
+        FreezeRecord unbekannt = bestand().get(StrafSchluessel.von(spielerUuid, ServerScope.unbekannt()));
         if (unbekannt != null && unbekannt.istAktiv(jetztMillis) && unbekannt.scope().decktAb(ziel)) {
             return Optional.of(unbekannt);
         }
         FreezeRecord abdeckend = null;
         FreezeRecord treffer = null;
-        for (Map.Entry<StrafSchluessel, FreezeRecord> eintrag : freezes.entrySet()) {
+        for (Map.Entry<StrafSchluessel, FreezeRecord> eintrag : bestand().entrySet()) {
             if (!eintrag.getKey().uuid().equals(spielerUuid)) {
                 continue;
             }
@@ -356,6 +394,9 @@ public final class FreezeRepository {
     public Optional<FreezeRecord> ersetzenWenn(UUID spielerUuid, ServerScope scope,
                                              java.util.function.Predicate<FreezeRecord> bedingung,
                                              FreezeRecord neu) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> ersetzenWenn(spielerUuid, scope, bedingung, neu));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         Objects.requireNonNull(bedingung, "Die Bedingung darf nicht null sein.");
@@ -366,9 +407,9 @@ public final class FreezeRepository {
         StoreLock.LOCK.writeLock().lock();
         try {
             StrafSchluessel key = StrafSchluessel.von(spielerUuid, scope);
-            FreezeRecord bestehend = freezes.get(key);
+            FreezeRecord bestehend = bestand().get(key);
             if (bestehend != null && bedingung.test(bestehend)
-                    && freezes.replace(key, bestehend, neu)) {
+                    && bestand().replace(key, bestehend, neu)) {
                 if (mysql != null) {
                     final FreezeRecord snapshot = neu;
                     ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -384,11 +425,11 @@ public final class FreezeRepository {
     }
 
     public java.util.Collection<FreezeRecord> alle() {
-        return List.copyOf(freezes.values());
+        return List.copyOf(bestand().values());
     }
 
     private void speichern() {
-        java.util.Collection<FreezeRecord> snapshot = List.copyOf(freezes.values());
+        java.util.Collection<FreezeRecord> snapshot = List.copyOf(bestand().values());
         if (mysql != null) {
             List<FreezeRecord> kopie = List.copyOf(snapshot);
             ioExecutor.ausfuehren(() -> speichereNachMysql(kopie));
@@ -443,7 +484,7 @@ public final class FreezeRepository {
                 throw new IllegalStateException("Freezes konnten nicht aus MySQL geladen werden – Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
             }
             freezes = tmp;
-            LOG.info("Es wurden {} Freezes aus MySQL geladen.", freezes.size());
+            LOG.info("Es wurden {} Freezes aus MySQL geladen.", bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }

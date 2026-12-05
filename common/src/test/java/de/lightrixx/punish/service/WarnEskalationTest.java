@@ -318,9 +318,11 @@ class WarnEskalationTest {
                 var erster = pool.submit(() -> service.hinzufuegen(uuid, "Steve", "Spam 4", "Admin"));
                 org.junit.jupiter.api.Assertions.assertTrue(gestartet.await(5, java.util.concurrent.TimeUnit.SECONDS));
                 var zweiter = pool.submit(() -> service.hinzufuegen(uuid, "Steve", "Spam 5", "Admin"));
-                zweiter.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.TimeoutException.class,
+                        () -> zweiter.get(100, java.util.concurrent.TimeUnit.MILLISECONDS));
                 freigabe.countDown();
                 erster.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                zweiter.get(5, java.util.concurrent.TimeUnit.SECONDS);
             } finally {
                 freigabe.countDown();
             }

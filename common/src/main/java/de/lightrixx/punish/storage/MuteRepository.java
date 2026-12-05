@@ -34,7 +34,7 @@ public final class MuteRepository {
     private static final String SCHLUESSEL_ABLAUF_AM = "ablauf-am";
     private static final String SCHLUESSEL_SCOPE = "scope";
 
-    private volatile ConcurrentHashMap<StrafSchluessel, MuteRecord> mutes = new ConcurrentHashMap<>();
+    private volatile Map<StrafSchluessel, MuteRecord> mutes = new ConcurrentHashMap<>();
 
     private volatile ConcurrentHashMap<String, Object> rohQuarantaene = new ConcurrentHashMap<>();
     private final File datei;
@@ -57,6 +57,32 @@ public final class MuteRepository {
         this.yamlSpeicher = null;
     }
 
+
+    public IoExecutor ioExecutor() {
+        return ioExecutor;
+    }
+
+    private Map<StrafSchluessel, MuteRecord> bestand() {
+        return SpeicherTransaktion.karte(this, mutes);
+    }
+
+    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+        return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
+            SpeicherTransaktion.sichereArbeitskarte(this, mutes, (vorher, geaendert) -> {
+            if (mysql == null) {
+                speichern();
+            } else {
+                for (var key : geaendert) {
+                    var alt = vorher.get(key);
+                    if (alt == null) { loescheZeileNachMysql(key.uuid(), ServerScope.ausSpeicherwert(key.scope())); }
+                    else { upsertZeileNachMysql(alt); }
+                }
+            }
+            }, neu -> mutes = neu);
+            return arbeit.get();
+        });
+    }
+
     public boolean istMysql() {
         return mysql != null;
     }
@@ -77,7 +103,7 @@ public final class MuteRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            int alteGroesse = mutes.size();
+            int alteGroesse = bestand().size();
             YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
             Map<String, Object> daten = ladeStatus.daten();
             java.util.concurrent.ConcurrentHashMap<StrafSchluessel, MuteRecord> tmp = new java.util.concurrent.ConcurrentHashMap<>();
@@ -192,24 +218,27 @@ public final class MuteRepository {
                     LOG.warn("{} korrupte Mute-Einträge in Quarantäne (bleiben auf Disk erhalten).", tmpRoh.size());
                 }
             }
-            LOG.info("Es wurden {} Mutes aus der Datei geladen.", mutes.size());
+            LOG.info("Es wurden {} Mutes aus der Datei geladen.", bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
     }
 
     public int entferneAbgelaufene(long jetztMillis) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entferneAbgelaufene(jetztMillis));
+        }
         StoreLock.LOCK.writeLock().lock();
         try {
             java.util.Map<StrafSchluessel, MuteRecord> abgelaufen = new java.util.HashMap<>();
-            mutes.forEach((key, record) -> {
+            bestand().forEach((key, record) -> {
                 if (record.istAbgelaufen(jetztMillis)) {
                     abgelaufen.put(key, record);
                 }
             });
             int entfernt = 0;
             for (java.util.Map.Entry<StrafSchluessel, MuteRecord> eintrag : abgelaufen.entrySet()) {
-                if (mutes.remove(eintrag.getKey(), eintrag.getValue())) {
+                if (bestand().remove(eintrag.getKey(), eintrag.getValue())) {
                     entfernt++;
                 }
             }
@@ -220,7 +249,7 @@ public final class MuteRepository {
                 } else {
                     speichern();
                 }
-                LOG.info("Es wurden {} abgelaufene Mutes bereinigt.", entfernt);
+                SpeicherTransaktion.protokolliereErfolg(LOG, "Es wurden {} abgelaufene Mutes bereinigt.", entfernt);
             }
             return entfernt;
         } finally {
@@ -229,18 +258,21 @@ public final class MuteRepository {
     }
 
     public boolean mutenWennFrei(MuteRecord mute) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> mutenWennFrei(mute));
+        }
         Objects.requireNonNull(mute, "Der Mute darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
             long jetzt = System.currentTimeMillis();
-            for (Map.Entry<StrafSchluessel, MuteRecord> eintrag : mutes.entrySet()) {
+            for (Map.Entry<StrafSchluessel, MuteRecord> eintrag : bestand().entrySet()) {
                 MuteRecord bestehend = eintrag.getValue();
                 if (bestehend != null && eintrag.getKey().uuid().equals(mute.spielerUuid())
                         && bestehend.istAktiv(jetzt) && bestehend.scope().decktAb(mute.scope())) {
                     return false;
                 }
             }
-            mutes.put(StrafSchluessel.von(mute.spielerUuid(), mute.scope()), mute);
+            bestand().put(StrafSchluessel.von(mute.spielerUuid(), mute.scope()), mute);
             if (mysql != null) {
                 final MuteRecord snapshot = mute;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -254,6 +286,9 @@ public final class MuteRepository {
     }
 
     public java.util.Collection<MuteRecord> mutenAlleWennFrei(java.util.Collection<MuteRecord> neueMutes) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> mutenAlleWennFrei(neueMutes));
+        }
         Objects.requireNonNull(neueMutes, "Die Mute-Liste darf nicht null sein.");
         if (neueMutes.isEmpty()) {
             return List.of();
@@ -265,7 +300,7 @@ public final class MuteRepository {
             for (MuteRecord mute : neueMutes) {
                 Objects.requireNonNull(mute, "Ein Mute in der Liste darf nicht null sein.");
                 boolean blockiert = false;
-                for (Map.Entry<StrafSchluessel, MuteRecord> eintrag : mutes.entrySet()) {
+                for (Map.Entry<StrafSchluessel, MuteRecord> eintrag : bestand().entrySet()) {
                     MuteRecord bestehend = eintrag.getValue();
                     if (bestehend != null && eintrag.getKey().uuid().equals(mute.spielerUuid())
                             && bestehend.istAktiv(jetzt) && bestehend.scope().decktAb(mute.scope())) {
@@ -274,7 +309,7 @@ public final class MuteRepository {
                     }
                 }
                 if (!blockiert) {
-                    mutes.put(StrafSchluessel.von(mute.spielerUuid(), mute.scope()), mute);
+                    bestand().put(StrafSchluessel.von(mute.spielerUuid(), mute.scope()), mute);
                     gesetzt.add(mute);
                 }
             }
@@ -293,11 +328,14 @@ public final class MuteRepository {
     }
 
     public Optional<MuteRecord> entmuten(UUID spielerUuid, ServerScope scope) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entmuten(spielerUuid, scope));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
-            MuteRecord entfernt = mutes.remove(StrafSchluessel.von(spielerUuid, scope));
+            MuteRecord entfernt = bestand().remove(StrafSchluessel.von(spielerUuid, scope));
             if (entfernt != null) {
                 if (mysql != null) {
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(spielerUuid, scope));
@@ -313,14 +351,17 @@ public final class MuteRepository {
 
     public Optional<MuteRecord> entmutenWenn(UUID spielerUuid, ServerScope scope,
                                              java.util.function.Predicate<MuteRecord> bedingung) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entmutenWenn(spielerUuid, scope, bedingung));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         Objects.requireNonNull(bedingung, "Die Bedingung darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
             StrafSchluessel key = StrafSchluessel.von(spielerUuid, scope);
-            MuteRecord bestehend = mutes.get(key);
-            if (bestehend != null && bedingung.test(bestehend) && mutes.remove(key, bestehend)) {
+            MuteRecord bestehend = bestand().get(key);
+            if (bestehend != null && bedingung.test(bestehend) && bestand().remove(key, bestehend)) {
                 if (mysql != null) {
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(spielerUuid, scope));
                 } else {
@@ -337,13 +378,13 @@ public final class MuteRepository {
     public Optional<MuteRecord> finden(UUID spielerUuid, ServerScope scope) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
-        return Optional.ofNullable(mutes.get(StrafSchluessel.von(spielerUuid, scope)));
+        return Optional.ofNullable(bestand().get(StrafSchluessel.von(spielerUuid, scope)));
     }
 
     public List<MuteRecord> alleFuer(UUID spielerUuid) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         List<MuteRecord> treffer = new ArrayList<>();
-        for (Map.Entry<StrafSchluessel, MuteRecord> eintrag : mutes.entrySet()) {
+        for (Map.Entry<StrafSchluessel, MuteRecord> eintrag : bestand().entrySet()) {
             if (eintrag.getKey().uuid().equals(spielerUuid) && eintrag.getValue() != null) {
                 treffer.add(eintrag.getValue());
             }
@@ -354,21 +395,21 @@ public final class MuteRepository {
     public Optional<MuteRecord> findeAbdeckend(UUID spielerUuid, ServerScope ziel, long jetztMillis) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(ziel, "Der Ziel-Scope darf nicht null sein.");
-        MuteRecord exakt = mutes.get(StrafSchluessel.von(spielerUuid, ziel));
+        MuteRecord exakt = bestand().get(StrafSchluessel.von(spielerUuid, ziel));
         if (exakt != null && exakt.istAktiv(jetztMillis)) {
             return Optional.of(exakt);
         }
-        MuteRecord global = mutes.get(StrafSchluessel.von(spielerUuid, ServerScope.global()));
+        MuteRecord global = bestand().get(StrafSchluessel.von(spielerUuid, ServerScope.global()));
         if (global != null && global.istAktiv(jetztMillis) && global.scope().decktAb(ziel)) {
             return Optional.of(global);
         }
-        MuteRecord unbekannt = mutes.get(StrafSchluessel.von(spielerUuid, ServerScope.unbekannt()));
+        MuteRecord unbekannt = bestand().get(StrafSchluessel.von(spielerUuid, ServerScope.unbekannt()));
         if (unbekannt != null && unbekannt.istAktiv(jetztMillis) && unbekannt.scope().decktAb(ziel)) {
             return Optional.of(unbekannt);
         }
         MuteRecord abdeckend = null;
         MuteRecord treffer = null;
-        for (Map.Entry<StrafSchluessel, MuteRecord> eintrag : mutes.entrySet()) {
+        for (Map.Entry<StrafSchluessel, MuteRecord> eintrag : bestand().entrySet()) {
             if (!eintrag.getKey().uuid().equals(spielerUuid)) {
                 continue;
             }
@@ -395,6 +436,9 @@ public final class MuteRepository {
     public Optional<MuteRecord> ersetzenWenn(UUID spielerUuid, ServerScope scope,
                                              java.util.function.Predicate<MuteRecord> bedingung,
                                              MuteRecord neu) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> ersetzenWenn(spielerUuid, scope, bedingung, neu));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         Objects.requireNonNull(bedingung, "Die Bedingung darf nicht null sein.");
@@ -405,9 +449,9 @@ public final class MuteRepository {
         StoreLock.LOCK.writeLock().lock();
         try {
             StrafSchluessel key = StrafSchluessel.von(spielerUuid, scope);
-            MuteRecord bestehend = mutes.get(key);
+            MuteRecord bestehend = bestand().get(key);
             if (bestehend != null && bedingung.test(bestehend)
-                    && mutes.replace(key, bestehend, neu)) {
+                    && bestand().replace(key, bestehend, neu)) {
                 if (mysql != null) {
                     final MuteRecord snapshot = neu;
                     ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -423,11 +467,11 @@ public final class MuteRepository {
     }
 
     public java.util.Collection<MuteRecord> alle() {
-        return List.copyOf(mutes.values());
+        return List.copyOf(bestand().values());
     }
 
     private void speichern() {
-        java.util.Collection<MuteRecord> snapshot = List.copyOf(mutes.values());
+        java.util.Collection<MuteRecord> snapshot = List.copyOf(bestand().values());
         if (mysql != null) {
             List<MuteRecord> kopie = List.copyOf(snapshot);
             ioExecutor.ausfuehren(() -> speichereNachMysql(kopie));
@@ -482,7 +526,7 @@ public final class MuteRepository {
                 throw new IllegalStateException("Mutes konnten nicht aus MySQL geladen werden – Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
             }
             mutes = tmp;
-            LOG.info("Es wurden {} Mutes aus MySQL geladen.", mutes.size());
+            LOG.info("Es wurden {} Mutes aus MySQL geladen.", bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }

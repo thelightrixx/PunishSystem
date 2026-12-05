@@ -11,7 +11,8 @@ public final class TextNormalisierer {
 
     public static String normalisiere(String roh) {
         Objects.requireNonNull(roh, "Der Text darf nicht null sein.");
-        String zerlegt = Normalizer.normalize(roh, Normalizer.Form.NFKD).replace("ß", "ss");
+        String zerlegt = Normalizer.normalize(roh, Normalizer.Form.NFKD)
+                .toLowerCase(Locale.ROOT).replace("ß", "ss");
         StringBuilder sb = new StringBuilder(zerlegt.length());
         boolean leerDavor = true;
         for (int i = 0; i < zerlegt.length(); i++) {

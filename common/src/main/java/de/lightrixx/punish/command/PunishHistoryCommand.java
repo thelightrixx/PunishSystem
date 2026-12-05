@@ -348,7 +348,10 @@ public final class PunishHistoryCommand extends PunishCommand {
 
         if (!darfFremd) {
             if (!hatZiel) {
-                return filtere(List.of("self"), aktuell);
+                List<String> ziele = new ArrayList<>();
+                if (sender.hatRecht(Permissions.PUNISH_OWN.node())) { ziele.add("self"); }
+                if (sender.hatRecht(Permissions.PUNISH_HISTORY_SERVER.node())) { ziele.add("server"); }
+                return filtere(ziele, aktuell);
             }
             if (!hatFilter) {
                 return filtere(FILTER_VORSCHLAEGE, aktuell);

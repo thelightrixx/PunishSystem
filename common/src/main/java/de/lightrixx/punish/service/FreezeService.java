@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.SpielerVerzeichnis;
@@ -49,6 +51,9 @@ public final class FreezeService {
     }
 
     private void benachrichtige(UUID spielerUuid) {
+        if (SpeicherTransaktion.verzoegere(() -> benachrichtige(spielerUuid))) {
+            return;
+        }
         if (spielerUuid == null || beobachter.isEmpty()) {
             return;
         }
@@ -127,6 +132,9 @@ public final class FreezeService {
                             String grund, String ausfuehrer,
                             ServerScope scope, String herkunft, boolean silent,
                             de.lightrixx.punish.core.BefehlsSender sender) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(freezeRepository.ioExecutor(), () -> freezen(zielUuid, zielName, dauerMillis, permanent, grund, ausfuehrer, scope, herkunft, silent, sender));
+        }
         ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
@@ -188,7 +196,7 @@ public final class FreezeService {
             historyService.hinzufuegen(HistoryType.FREEZE, ausfuehrer, zielUuid, zielName, grund,
                     permanent ? null : ablaufAm, wirksam, herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("Freeze-History für {} konnte nicht geschrieben werden (Freeze bleibt aktiv).", zielUuid, e);
+            LOG.warn("Freeze-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
 
         broadcastService.senden(MessageKeys.BROADCAST_FREEZE, platzhalter, silent);
@@ -207,6 +215,9 @@ public final class FreezeService {
 
     public boolean entfreezen(UUID zielUuid, String zielName, String ausfuehrer,
                               ServerScope scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(freezeRepository.ioExecutor(), () -> entfreezen(zielUuid, zielName, ausfuehrer, scope, herkunft, silent));
+        }
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         Optional<FreezeRecord> aktuell = freezeRepository.finden(zielUuid, scope);
         if (aktuell.isPresent() && aktuell.get().istAbgelaufen(System.currentTimeMillis())) {
@@ -246,7 +257,7 @@ public final class FreezeService {
                     "Aufgehoben (Grund war: " + entfernt.get().grund() + ")", null,
                     entfernt.get().scope(), herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("Unfreeze-History für {} konnte nicht geschrieben werden (Entfreeze bleibt wirksam).", zielUuid, e);
+            LOG.warn("Unfreeze-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
 
         broadcastService.senden(MessageKeys.BROADCAST_UNFREEZE, platzhalter, silent);
@@ -318,6 +329,9 @@ public final class FreezeService {
     }
 
     public int bereinigeAbgelaufeneMitHistory(String ausfuehrer) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(freezeRepository.ioExecutor(), () -> bereinigeAbgelaufeneMitHistory(ausfuehrer));
+        }
         long jetzt = System.currentTimeMillis();
         java.util.List<FreezeRecord> kandidaten;
         try {
@@ -368,6 +382,10 @@ public final class FreezeService {
 
     private void zielInformieren(UUID zielUuid, String schluessel, Map<String, String> platzhalter,
                                  ServerScope scope) {
+        var rueckmeldung2 = platzhalter == null ? null : new java.util.HashMap<>(platzhalter);
+        if (SpeicherTransaktion.verzoegere(() -> zielInformieren(zielUuid, schluessel, rueckmeldung2, scope))) {
+            return;
+        }
         if (!verzeichnis.darfDirektAusfuehren()) {
             try {
                 taskScheduler.aufgabe(() -> zielInformieren(zielUuid, schluessel, platzhalter, scope));

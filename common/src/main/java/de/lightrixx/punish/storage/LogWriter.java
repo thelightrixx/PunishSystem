@@ -39,6 +39,9 @@ public final class LogWriter {
     }
 
     public void schreiben(HistoryType typ, String ausfuehrer, String ziel, String details) {
+        if (SpeicherTransaktion.verzoegere(() -> schreiben(typ, ausfuehrer, ziel, details))) {
+            return;
+        }
         schreiben(typ, ausfuehrer, ziel, details,
                 de.lightrixx.punish.model.ServerScope.UNBEKANNT_WERT,
                 de.lightrixx.punish.model.ServerScope.UNBEKANNT_WERT);
@@ -46,6 +49,9 @@ public final class LogWriter {
 
     public void schreiben(HistoryType typ, String ausfuehrer, String ziel, String details,
                           String scope, String herkunft) {
+        if (SpeicherTransaktion.verzoegere(() -> schreiben(typ, ausfuehrer, ziel, details, scope, herkunft))) {
+            return;
+        }
         Objects.requireNonNull(typ, "Der History-Typ darf nicht null sein.");
         String zeile = formatiere(typ, ausfuehrer, ziel, details, scope, herkunft);
         ioExecutor.ausfuehren(() -> schreibeZeile(zeile));

@@ -55,6 +55,13 @@ class WarnAblaufTest {
         assertEquals(2, service.anzahl(ziel));
         assertEquals(2, service.aktiveWarns(ziel).size());
     }
+
+    @Test
+    void langeGueltigkeitLaeuftNichtDurchAdditionUeber() {
+        mitWarns(31, Long.MAX_VALUE);
+        assertEquals(2, service.aktiveWarns(ziel).size());
+        assertEquals(2, service.anzahl(ziel));
+    }
     @Test
     void platzhalterUndStatusGuiZeigenNurAktiveWarnsUndBehaltenBanScope() {
         mitWarns(31, 30 * TAG);

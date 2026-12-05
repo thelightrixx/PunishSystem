@@ -32,6 +32,7 @@ class ModerationsBefehlTest {
     @BeforeEach
     void vorbereiten() {
         dienst = mock(ModerationsDienst.class);
+        when(dienst.bestaetigt(any())).thenAnswer(a -> a.getArgument(0, java.util.function.Supplier.class).get());
         when(dienst.erfasse(any())).thenAnswer(a -> { a.getArgument(0, Runnable.class).run(); return List.of(); });
         sender = mock(BefehlsSender.class);
         when(sender.hatRecht(anyString())).thenReturn(true);

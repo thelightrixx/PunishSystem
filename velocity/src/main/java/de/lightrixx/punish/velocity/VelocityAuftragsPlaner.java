@@ -31,7 +31,9 @@ public final class VelocityAuftragsPlaner implements AuftragsPlaner {
     }
 
     private GeplanteAufgabe registrieren(ScheduledTask task) {
+        aktiveTasks.add(task);
         if (geschlossen.get()) {
+            aktiveTasks.remove(task);
             try {
                 task.cancel();
             } catch (Exception e) {
@@ -39,7 +41,6 @@ public final class VelocityAuftragsPlaner implements AuftragsPlaner {
             }
             return new VelocityAufgabe(task);
         }
-        aktiveTasks.add(task);
         return new VelocityAufgabe(task);
     }
 
@@ -153,7 +154,7 @@ public final class VelocityAuftragsPlaner implements AuftragsPlaner {
         return geschlossen.get();
     }
 
-    private static final class VelocityAufgabe implements GeplanteAufgabe {
+    private final class VelocityAufgabe implements GeplanteAufgabe {
         private final ScheduledTask task;
 
         private VelocityAufgabe(ScheduledTask task) {
@@ -167,6 +168,7 @@ public final class VelocityAuftragsPlaner implements AuftragsPlaner {
             }
             try {
                 task.cancel();
+                aktiveTasks.remove(task);
             } catch (Exception e) {
                 LOG.debug("Task-Abbruch fehlgeschlagen.", e);
             }

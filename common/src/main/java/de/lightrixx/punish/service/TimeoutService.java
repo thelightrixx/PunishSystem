@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.MessageKeys;
@@ -68,6 +70,9 @@ public final class TimeoutService {
     }
 
     private void benachrichtige() {
+        if (SpeicherTransaktion.verzoegere(() -> benachrichtige())) {
+            return;
+        }
         if (beobachter.isEmpty()) {
             return;
         }
@@ -115,6 +120,9 @@ public final class TimeoutService {
 
     public boolean timeoutVerhaengen(UUID zielUuid, String zielName, long dauerMillis, String grund, String ausfuehrer,
                                      ServerScope scope, String herkunft, boolean silent, de.lightrixx.punish.core.BefehlsSender sender) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(), () -> timeoutVerhaengen(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scope, herkunft, silent, sender));
+        }
         ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
@@ -164,20 +172,13 @@ public final class TimeoutService {
         platzhalter.put("herkunft", herkunftNorm);
 
         Runnable wirkung = () -> {
-            if (verzeichnis.onlineSpieler(zielUuid).isPresent()
-                    && record.scope().giltFuer(verzeichnis.serverName(zielUuid))) {
-                try {
-                    verzeichnis.trennen(zielUuid, baueTimeoutScreen(record, jetzt));
-                } catch (Exception e) {
-                    LOG.warn("Kick für {} fehlgeschlagen (Timeout bleibt aktiv).", zielUuid, e);
-                }
-            }
+            trenneWennAktuell(record, baueTimeoutScreen(record, jetzt));
             try {
                 historyService.hinzufuegen(HistoryType.TIMEOUT, ausfuehrer, zielUuid, zielName, grund, ablaufAm,
                         wirksam, herkunftNorm, silent);
             } catch (Exception e) {
                 LOG.warn(
-                        "Timeout-History für {} konnte nicht geschrieben werden (Timeout bleibt aktiv).", zielUuid, e);
+                        "Timeout-History für {} konnte nicht geschrieben werden.", zielUuid, e);
             }
             broadcastService.senden(MessageKeys.BROADCAST_TIMEOUT, platzhalter, silent);
             logWriter.schreiben(HistoryType.TIMEOUT, ausfuehrer, zielName,
@@ -187,22 +188,27 @@ public final class TimeoutService {
             benachrichtige();
         };
 
-        if (verzeichnis.darfDirektAusfuehren()) {
-            wirkung.run();
-            return true;
-        }
-        if (taskScheduler != null && !taskScheduler.istGeschlossen()) {
-            try {
-                taskScheduler.aufgabe(wirkung);
-            } catch (Exception e) {
-                LOG.warn("Timeout-Wirkung für {} konnte nicht geplant werden (Timeout bleibt aktiv).",
-                        zielUuid, e);
-            }
-            return true;
-        }
-        LOG.warn("timeoutVerhaengen für {} außerhalb des Primary-Threads ohne Scheduler – "
-                + "Timeout gespeichert, Kick/Meldung entfallen.", zielUuid);
+        wirkung.run();
         return true;
+    }
+
+    private void trenneWennAktuell(TimeoutRecord record, Component screen) {
+        if (SpeicherTransaktion.verzoegere(() -> trenneWennAktuell(record, screen))) { return; }
+        if (!verzeichnis.darfDirektAusfuehren()) {
+            if (taskScheduler != null && !taskScheduler.istGeschlossen()) {
+                try { taskScheduler.aufgabe(() -> trenneWennAktuell(record, screen)); }
+                catch (IllegalStateException e) { LOG.debug("Timeout-Kick nach Shutdown verworfen.", e); }
+            }
+            return;
+        }
+        try {
+            if (timeoutRepository.finden(record.spielerUuid(), record.scope()).filter(record::equals)
+                    .filter(strafe -> strafe.istAktiv(System.currentTimeMillis())).isPresent()
+                    && verzeichnis.onlineSpieler(record.spielerUuid()).isPresent()
+                    && record.scope().giltFuer(verzeichnis.serverName(record.spielerUuid()))) {
+                verzeichnis.trennen(record.spielerUuid(), screen);
+            }
+        } catch (Exception e) { LOG.warn("Kick für {} fehlgeschlagen (Timeout bleibt aktiv).", record.spielerUuid(), e); }
     }
 
     public Optional<TimeoutRecord> findeWirksamOhneCleanup(UUID spielerUuid, String aktuellerServer,
@@ -278,6 +284,9 @@ public final class TimeoutService {
     }
 
     public Optional<TimeoutRecord> migriereVorabTimeout(UUID vorabUuid, UUID echteUuid, String echterName) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(), () -> migriereVorabTimeout(vorabUuid, echteUuid, echterName));
+        }
         Objects.requireNonNull(vorabUuid, "Die Vorab-UUID darf nicht null sein.");
         Objects.requireNonNull(echteUuid, "Die echte UUID darf nicht null sein.");
         if (vorabUuid.equals(echteUuid) || echterName == null || echterName.isBlank()) {
@@ -345,7 +354,7 @@ public final class TimeoutService {
             } catch (Exception e) {
                 LOG.debug("Migrations-History (neu) fehlgeschlagen.", e);
             }
-            LOG.info("Vorab-Timeout für '{}' von {} auf {} migriert (Scope {}).", echterName, vorabUuid,
+            SpeicherTransaktion.protokolliereErfolg(LOG, "Vorab-Timeout für '{}' von {} auf {} migriert (Scope {}).", echterName, vorabUuid,
                     echteUuid, vorab.scope().anzeige());
             if (ersterMigriert.isEmpty()) {
                 ersterMigriert = Optional.of(neu);
@@ -358,6 +367,9 @@ public final class TimeoutService {
     }
 
     public int bereinigeAbgelaufeneFuerUuid(UUID spielerUuid, String ausfuehrer) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(), () -> bereinigeAbgelaufeneFuerUuid(spielerUuid, ausfuehrer));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         int anzahl = 0;
         for (TimeoutRecord kandidat : List.copyOf(timeoutRepository.alleFuer(spielerUuid))) {
@@ -407,6 +419,9 @@ public final class TimeoutService {
 
     public boolean timeoutAufheben(UUID zielUuid, String zielName, String ausfuehrer,
                                    ServerScope scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(), () -> timeoutAufheben(zielUuid, zielName, ausfuehrer, scope, herkunft, silent));
+        }
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
@@ -444,7 +459,7 @@ public final class TimeoutService {
                     "Timeout aufgehoben (Grund war: " + entfernt.get().grund() + ")", null,
                     entfernt.get().scope(), herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("Untimeout-History für {} konnte nicht geschrieben werden (Aufhebung bleibt wirksam).", zielUuid, e);
+            LOG.warn("Untimeout-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
         broadcastService.senden(MessageKeys.BROADCAST_UNTIMEOUT, platzhalter, silent);
         logWriter.schreiben(HistoryType.UNTIMEOUT, ausfuehrer, zielName,
@@ -460,6 +475,9 @@ public final class TimeoutService {
 
     public MassenErgebnis timeoutAlle(long dauerMillis, String grund, String ausfuehrer, UUID ausfuehrerUuid,
                            ServerScope scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(), () -> timeoutAlle(dauerMillis, grund, ausfuehrer, ausfuehrerUuid, scope, herkunft, silent));
+        }
         if (dauerMillis <= 0) {
             LOG.warn("timeoutAlle: ungültige Dauer {} – Abbruch, kein Spieler im Timeout", dauerMillis);
             return MassenErgebnis.leer();
@@ -519,7 +537,7 @@ public final class TimeoutService {
                         record.spielerUuid(), record.spielerName(), grund, ablaufAm,
                         record.scope(), herkunftNorm, silent);
             } catch (Exception e) {
-                LOG.warn("TIMEOUT_ALL-History für {} fehlgeschlagen (Timeout bleibt aktiv).", record.spielerUuid(), e);
+                LOG.warn("TIMEOUT_ALL-History für {} fehlgeschlagen.", record.spielerUuid(), e);
             }
         }
         String dauerText = ZeitFormat.formatRestzeit(dauerMillis);
@@ -536,15 +554,9 @@ public final class TimeoutService {
         logWriter.schreiben(HistoryType.TIMEOUT_ALL, ausfuehrer, "alle",
                 "Anzahl: " + gesetzt.size() + ", Grund: " + grund, wirksam, herkunftNorm);
         for (TimeoutRecord record : gesetzt) {
-            try {
-                if (record.scope().giltFuer(verzeichnis.serverName(record.spielerUuid()))) {
-                    verzeichnis.trennen(record.spielerUuid(), baueTimeoutScreen(record, jetzt));
-                }
-            } catch (Exception e) {
-                LOG.warn("Kick für {} fehlgeschlagen (Timeout bleibt aktiv).", record.spielerName(), e);
-            }
-            benachrichtige();
+            trenneWennAktuell(record, baueTimeoutScreen(record, jetzt));
         }
+        benachrichtige();
         return new MassenErgebnis(gesetzt.size(), gekuerzt);
     }
 
@@ -569,6 +581,9 @@ public final class TimeoutService {
 
     public int timeoutAufhebenAlle(String grund, String ausfuehrer, String herkunft, ServerScope scopeFilter,
                                    boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(), () -> timeoutAufhebenAlle(grund, ausfuehrer, herkunft, scopeFilter, silent));
+        }
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
         Collection<TimeoutRecord> alle;
@@ -633,6 +648,9 @@ public final class TimeoutService {
     public Optional<TimeoutRecord> bearbeiten(UUID zielUuid, String zielName, long dauerMillis,
                                               String grund, String ausfuehrer,
                                               ServerScope scopeSelektor, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(), () -> bearbeiten(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent));
+        }
         Objects.requireNonNull(scopeSelektor, "Der Scope-Selektor darf nicht null sein.");
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
@@ -674,35 +692,7 @@ public final class TimeoutService {
             return Optional.empty();
         }
 
-        if (verzeichnis.darfDirektAusfuehren()) {
-            if (verzeichnis.onlineSpieler(zielUuid).isPresent()) {
-                try {
-                    verzeichnis.trennen(zielUuid, baueTimeoutScreen(neu, jetzt));
-                } catch (Exception e) {
-                    LOG.warn("Kick für {} fehlgeschlagen (Timeout bleibt aktiv).", zielUuid, e);
-                }
-            }
-        } else if (taskScheduler != null && !taskScheduler.istGeschlossen()) {
-            final TimeoutRecord kickKopie = neu;
-            final long kickJetzt = jetzt;
-            try {
-                taskScheduler.aufgabe(() -> {
-                    if (verzeichnis.onlineSpieler(zielUuid).isPresent()) {
-                        try {
-                            verzeichnis.trennen(zielUuid, baueTimeoutScreen(kickKopie, kickJetzt));
-                        } catch (Exception e) {
-                            LOG.warn("Kick für {} fehlgeschlagen (Timeout bleibt aktiv).", zielUuid, e);
-                        }
-                    }
-                });
-            } catch (IllegalStateException e) {
-                LOG.warn("Timeout-Edit-Kick für {} konnte nach Shutdown nicht geplant werden, "
-                        + "wird beim nächsten Join wirksam.", zielUuid);
-            }
-        } else {
-            LOG.warn("Timeout-Edit für {} außerhalb des Primary-Threads ohne Scheduler: "
-                    + "Kick wird erst beim nächsten Join wirksam.", zielUuid);
-        }
+        trenneWennAktuell(neu, baueTimeoutScreen(neu, jetzt));
 
         Map<String, String> platzhalter = new HashMap<>();
         platzhalter.put("spieler", zielName);
@@ -717,7 +707,7 @@ public final class TimeoutService {
             historyService.hinzufuegen(HistoryType.TIMEOUT_EDIT, ausfuehrer, zielUuid, zielName,
                     neu.grund(), ablaufAm, neu.scope(), herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("Timeout-Edit-History für {} konnte nicht geschrieben werden (Timeout bleibt aktiv).",
+            LOG.warn("Timeout-Edit-History für {} konnte nicht geschrieben werden.",
                     zielUuid, e);
         }
 
@@ -732,6 +722,9 @@ public final class TimeoutService {
     }
 
     public int bereinigeAbgelaufeneMitHistory(String ausfuehrer) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(), () -> bereinigeAbgelaufeneMitHistory(ausfuehrer));
+        }
         long jetzt = System.currentTimeMillis();
         java.util.List<TimeoutRecord> kandidaten;
         try {

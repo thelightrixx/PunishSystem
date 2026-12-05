@@ -120,7 +120,7 @@ public final class BridgeKonfiguration implements Konfiguration {
         try {
             migriereLegacyFallsNoetig();
         } catch (Exception e) {
-            LOG.warn("Legacy-Migration übersprungen.", e);
+            throw new IllegalStateException("Konfiguration wegen fehlgeschlagener Legacy-Migration nicht geladen.", e);
         }
         try {
             sicherstellen();
@@ -194,7 +194,7 @@ public final class BridgeKonfiguration implements Konfiguration {
                 Map<String, Integer> gewichte = new LinkedHashMap<>();
                 for (String gruppe : gewichtAbschnitt.getKeys(false)) {
                     try {
-                        gewichte.put(gruppe, gewichtAbschnitt.getInt(gruppe, 0));
+                        gewichte.put(gruppe, leseInt(gewichtAbschnitt, gruppe, 0));
                     } catch (Exception e) {
                         LOG.debug("Rang-Gewicht für '{}' konnte nicht gelesen werden.", gruppe, e);
                         continue;
@@ -248,7 +248,8 @@ public final class BridgeKonfiguration implements Konfiguration {
                 }
                 for (String key : proxy.getKeys(true)) {
                     try {
-                        if (key.equals("backend-update") || key.startsWith("backend-update.")) {
+                        if (key.equals("backend-update") || key.startsWith("backend-update.")
+                                || key.equals("netzwerk.direkt") || key.startsWith("netzwerk.direkt.")) {
                             continue;
                         }
                         if (proxy.isConfigurationSection(key)) {
@@ -319,10 +320,13 @@ public final class BridgeKonfiguration implements Konfiguration {
         }
         FileConfiguration alt;
         try {
-            alt = yamlUtil.laden(legacyDatei);
+            var status = yamlUtil.ladenMitStatus(legacyDatei);
+            if (status.fehler()) {
+                throw new IllegalStateException("Die alte config.yml ist nicht vollständig lesbar.");
+            }
+            alt = status.konfiguration();
         } catch (Exception e) {
-            LOG.warn("Alte config.yml konnte nicht gelesen werden, Migration übersprungen.", e);
-            return;
+            throw new IllegalStateException("Legacy-Migration abgebrochen; config.yml bleibt erhalten.", e);
         }
         if (alt.getKeys(false).isEmpty()) {
             sichereLegacyAlsBackup();
@@ -359,7 +363,11 @@ public final class BridgeKonfiguration implements Konfiguration {
     private void schreibeTeilDatei(File ziel, FileConfiguration quelle, List<String> topKeys) {
         if (ziel.isFile() && ziel.length() > 0) {
             try {
-                FileConfiguration bestehend = yamlUtil.laden(ziel);
+                var status = yamlUtil.ladenMitStatus(ziel);
+                if (status.fehler()) {
+                    throw new IllegalStateException("Die vorhandene Teil-Datei ist nicht vollständig lesbar: " + ziel);
+                }
+                FileConfiguration bestehend = status.konfiguration();
                 boolean geaendert = false;
                 for (String key : topKeys) {
                     if (!bestehend.contains(key) && quelle.contains(key)) {
@@ -372,8 +380,7 @@ public final class BridgeKonfiguration implements Konfiguration {
                 }
                 return;
             } catch (Exception e) {
-                LOG.warn("Teil-Datei {} konnte nicht ergänzt werden.", ziel.getName(), e);
-                return;
+                throw new IllegalStateException("Legacy-Teil-Datei konnte nicht ergänzt werden: " + ziel, e);
             }
         }
         try {
@@ -391,7 +398,7 @@ public final class BridgeKonfiguration implements Konfiguration {
                 yamlUtil.speichern(neu, ziel);
             }
         } catch (Exception e) {
-            LOG.warn("Teil-Datei {} konnte nicht aus Legacy erzeugt werden.", ziel.getName(), e);
+            throw new IllegalStateException("Legacy-Teil-Datei konnte nicht erzeugt werden: " + ziel, e);
         }
     }
 
@@ -447,7 +454,7 @@ public final class BridgeKonfiguration implements Konfiguration {
             case "silent-ohne-recht" ->
                     "<yellow>Silent erfordert <white>punish.allow-silent-syntax<yellow> – die Strafe wurde laut ausgeführt.";
             case "alts-syntax" ->
-                    "<red>Verwendung: /alts <Spieler|IP> [--global|--server|--unbekannt]";
+                    "<red>Verwendung: /alts <Spieler|IP> [--global|--server=NAME|--unbekannt]";
             case "alts-kopf" ->
                     "<yellow>Alt-Accounts für <white>%spieler% <yellow>(IP <white>%ip%<yellow>, <white>%anzahl%<yellow>)%ipstatus% <gray>(IP-Heuristik, kein Beweis)";
             case "alts-eintrag" ->
@@ -464,7 +471,7 @@ public final class BridgeKonfiguration implements Konfiguration {
             case "punish-help-eintrag" -> "<gray>• <green>/%befehl% <gray>%nutzung%";
             case "punish-help-leer" -> "<gray>Keine Befehle für deine Rechte verfügbar.";
             case "punish-help-fuss" ->
-                    "<gray>PunishSystem by <white>lightrixx <gray>• Tipp: <white>--global <gray>oder <white>--server <gray>anhängen, Details per TAB. <gray>Weitere Befehle: <white>/chatfilter <gray>(KI), <white>/alts <gray>(Heuristik), <white>/punish-gui<gray>.";
+                    "<gray>PunishSystem by <white>lightrixx <gray>• Tipp: <white>--global <gray>oder <white>--server=lobby <gray>anhängen, Details per TAB. <gray>Weitere Befehle: <white>/chatfilter <gray>(KI), <white>/alts <gray>(Heuristik), <white>/punish-gui<gray>.";
             case "chatfilter-blockiert" ->
                     "<red>Deine Nachricht wurde blockiert (Chatfilter: %quelle%, Kanal: %kanal%).";
             case "mute-sync-laeuft" ->
@@ -477,7 +484,7 @@ public final class BridgeKonfiguration implements Konfiguration {
 
     @Override
     public int verstoesseMaxPunkte() {
-        return Math.max(1, konfiguration.getInt("verstoesse.max-punkte", 6));
+        return Math.max(1, leseInt("verstoesse.max-punkte", 6));
     }
 
     @Override
@@ -518,7 +525,7 @@ public final class BridgeKonfiguration implements Konfiguration {
     @Override
     public int verstossStufenPunkte(VerstossStufe stufe) {
         VerstossStufe effektiv = stufe == null ? VerstossStufe.standard() : stufe;
-        int wert = konfiguration.getInt(
+        int wert = leseInt(
                 "verstoesse.stufen." + effektiv.schluessel() + ".punkte", effektiv.standardPunkte());
         if (wert < 1) {
             LOG.warn("verstoesse.stufen.{}.punkte '{}' ist ungültig (min. 1), nutze {}.",
@@ -532,7 +539,7 @@ public final class BridgeKonfiguration implements Konfiguration {
     public LimitSnapshot limitSnapshot() {
         FileConfiguration cfg = konfiguration;
         return new LimitSnapshot(
-                Math.max(1, cfg.getInt("verstoesse.max-punkte", 6)),
+                Math.max(1, leseInt(cfg, "verstoesse.max-punkte", 6)),
                 cfg.getString("verstoesse.auto-bann-dauer", "7d"));
     }
 
@@ -714,14 +721,17 @@ public final class BridgeKonfiguration implements Konfiguration {
 
     public MysqlKonfiguration mysqlKonfiguration() {
         String host = leseText("speicher.mysql.host", "127.0.0.1");
-        int port = leseInt("speicher.mysql.port", 3306);
+        long port = konfiguration.getLong("speicher.mysql.port", 3306);
         String datenbank = leseText("speicher.mysql.datenbank", "punishsystem");
         String benutzer = leseText("speicher.mysql.benutzer", "punish");
         String passwort = leseText("speicher.mysql.passwort", "");
         boolean useSsl = leseBool("speicher.mysql.use-ssl", false);
-        int poolMax = leseInt("speicher.mysql.pool-max", 5);
+        long poolMax = konfiguration.getLong("speicher.mysql.pool-max", 5);
         try {
-            return new MysqlKonfiguration(host, port, datenbank, benutzer, passwort, useSsl, poolMax);
+            return new MysqlKonfiguration(host, Math.toIntExact(port), datenbank, benutzer, passwort, useSsl,
+                    Math.toIntExact(poolMax));
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException("speicher.mysql.port oder pool-max ist außerhalb des Integer-Bereichs.", e);
         } catch (IllegalArgumentException e) {
             LOG.error("speicher.mysql ist ungültig: {}", e.getMessage());
             throw e;
@@ -739,8 +749,17 @@ public final class BridgeKonfiguration implements Konfiguration {
     }
 
     private int leseInt(String pfad, int standard) {
+        return leseInt(konfiguration, pfad, standard);
+    }
+
+    private static int leseInt(org.bukkit.configuration.ConfigurationSection cfg, String pfad, int standard) {
         try {
-            return konfiguration.getInt(pfad, standard);
+            long wert = cfg.getLong(pfad, standard);
+            if (wert > Integer.MAX_VALUE || wert < Integer.MIN_VALUE) {
+                LOG.warn("{} ist außerhalb des Integer-Bereichs, nutze {}.", pfad, standard);
+                return standard;
+            }
+            return (int) wert;
         } catch (Exception e) {
             LOG.trace("Config-Pfad {} konnte nicht gelesen werden.", pfad, e);
             return standard;
@@ -781,7 +800,7 @@ public final class BridgeKonfiguration implements Konfiguration {
 
     @Override
     public int historyEintraegeProSeite() {
-        return Math.min(100, Math.max(1, konfiguration.getInt("history.eintraege-pro-seite", 10)));
+        return Math.min(100, Math.max(1, leseInt("history.eintraege-pro-seite", 10)));
     }
 
     @Override
@@ -792,7 +811,7 @@ public final class BridgeKonfiguration implements Konfiguration {
 
     @Override
     public int reportMaxOffenProReporter() {
-        return Math.min(50, Math.max(1, konfiguration.getInt("reports.max-offen-pro-reporter", 3)));
+        return Math.min(50, Math.max(1, leseInt("reports.max-offen-pro-reporter", 3)));
     }
 
     @Override
@@ -1064,6 +1083,13 @@ public final class BridgeKonfiguration implements Konfiguration {
 
     public boolean backendUpdateAktiv() {
         return konfiguration.getBoolean("backend-update.auto-download", true);
+    }
+
+    public boolean direktAktiv() { return konfiguration.getBoolean("netzwerk.direkt.aktiv", false); }
+    public String direktHost() { return konfiguration.getString("netzwerk.direkt.host", "127.0.0.1").trim(); }
+    public int direktPort() {
+        long port = konfiguration.getLong("netzwerk.direkt.port", 25954);
+        return port >= 1 && port <= 65535 ? (int) port : -1;
     }
 
     public String backendUpdateRepository() {

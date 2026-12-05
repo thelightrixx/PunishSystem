@@ -14,7 +14,6 @@ import de.lightrixx.punish.service.ReportService;
 import de.lightrixx.punish.service.WarnService;
 import de.lightrixx.punish.storage.Karten;
 import de.lightrixx.punish.storage.PlayerCache;
-import de.lightrixx.punish.storage.StoreLock;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -286,29 +285,25 @@ public final class ModerationsBefehl extends PunishCommand {
                 || !korrekturen.remove(sender.abstandsSchluessel(), k)) {
             throw new IllegalArgumentException("Bestätigung fehlt oder ist abgelaufen.");
         }
-        synchronized (dienst) {
-            StoreLock.LOCK.writeLock().lock();
-            try {
-                var p = dienst.pruefung(k.pruefung());
-                var aktion = aktion(p, k.history());
-                pruefeKorrektur(sender, p, aktion);
-                boolean[] ok = {false};
-                var ereignisse = dienst.erfasse(() -> {
-                    if (Karten.text(aktion, "typ", "").equals("WARN_ADD")) {
-                        ok[0] = warns.entfernen(p.uuid(), p.name(), (int) Karten.zahl(aktion, "warn-nummer", 0), ausfuehrerName(sender)).isPresent();
-                    } else {
-                        ok[0] = mutes.entmuten(p.uuid(), p.name(), ausfuehrerName(sender),
-                                ServerScope.ausSpeicherwert(Karten.text(aktion, "scope", "")), herkunftVon(sender));
-                    }
-                });
-                if (ok[0]) {
-                    dienst.korrekturVerknuepfen(p.uuid(), k.history(), ereignisse);
+        dienst.bestaetigt(() -> {
+            var p = dienst.pruefung(k.pruefung());
+            var aktion = aktion(p, k.history());
+            pruefeKorrektur(sender, p, aktion);
+            boolean[] ok = {false};
+            var ereignisse = dienst.erfasse(() -> {
+                if (Karten.text(aktion, "typ", "").equals("WARN_ADD")) {
+                    ok[0] = warns.entfernen(p.uuid(), p.name(), (int) Karten.zahl(aktion, "warn-nummer", 0), ausfuehrerName(sender)).isPresent();
+                } else {
+                    ok[0] = mutes.entmuten(p.uuid(), p.name(), ausfuehrerName(sender),
+                            ServerScope.ausSpeicherwert(Karten.text(aktion, "scope", "")), herkunftVon(sender));
                 }
-                hinweis(sender, ok[0] ? "Korrektur ausgeführt und im Strafverlauf dokumentiert." : "Die Aktion konnte nicht aufgehoben werden.");
-            } finally {
-                StoreLock.LOCK.writeLock().unlock();
+            });
+            if (ok[0]) {
+                dienst.korrekturVerknuepfen(p.uuid(), k.history(), ereignisse);
             }
-        }
+            hinweis(sender, ok[0] ? "Korrektur ausgeführt und im Strafverlauf dokumentiert." : "Die Aktion konnte nicht aufgehoben werden.");
+            return null;
+        });
     }
 
     private void bearbeiten(BefehlsSender sender) {

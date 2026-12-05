@@ -51,6 +51,7 @@ import de.lightrixx.punish.storage.mysql.MysqlVerbindung;
 import de.lightrixx.punish.storage.mysql.SpeicherTyp;
 import de.lightrixx.punish.storage.mysql.YamlNachMysqlMigrator;
 import de.lightrixx.punish.update.HangarUpdateService;
+import de.lightrixx.punish.update.GithubUpdateService;
 import de.lightrixx.punish.update.UpdateVergleich;
 import de.lightrixx.punish.util.MiniMessageUtil;
 import de.lightrixx.punish.util.StartBanner;
@@ -67,7 +68,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
-@Plugin(id = "punishsystem", name = "PunishSystemVelocity", version = "v4.5.3",
+@Plugin(id = "punishsystem", name = "PunishSystemVelocity", version = "v4.6.0",
         description = "Zentrales Bestrafungssystem mit Server-Scopes (by lightrixx).",
         authors = {"lightrixx"})
 public final class PunishVelocity {
@@ -119,6 +120,20 @@ public final class PunishVelocity {
 
     @Subscribe
     public void onProxyInitialization(ProxyInitializeEvent event) {
+        try {
+            initialisiere();
+        } catch (RuntimeException | Error fehler) {
+            try {
+                onProxyShutdown(null);
+            } catch (RuntimeException | Error cleanupFehler) {
+                if (cleanupFehler != fehler) { fehler.addSuppressed(cleanupFehler); }
+                logger.error("Aufräumen nach fehlgeschlagenem Plugin-Start unvollständig.", cleanupFehler);
+            }
+            throw fehler;
+        }
+    }
+
+    private void initialisiere() {
         for (String zeile : StartBanner.zeilen(liesPluginVersion(), "Velocity")) {
             logger.info(zeile);
         }
@@ -236,7 +251,7 @@ public final class PunishVelocity {
         }
         ModerationsDienst moderation = this.moderationsDienst;
         if (moderation != null) {
-            historyService.beobachterHinzufuegen(moderation::historyNeu);
+            historyService.aktionsSammlerHinzufuegen(moderation::historyNeu);
             reportService.beobachterHinzufuegen(moderation::report);
             chatfilterStaffelService.mitPruefung(moderation);
             planer.intervallAsync(moderation::wartung, 1200L, 1200L);
@@ -387,6 +402,12 @@ public final class PunishVelocity {
             logger.debug("Zero-Config-Status konnte nicht geloggt werden.", e);
         }
         proxy.getEventManager().register(this, strafListener);
+        kanal.mitTunnelEmpfang(strafListener::verarbeiteTunnelNachricht);
+        try {
+            kanal.konfiguriereDirekt(config.direktAktiv(), config.direktHost(), config.direktPort());
+        } catch (java.io.IOException | RuntimeException e) {
+            logger.error("Direkttunnel konnte nicht gestartet werden; Plugin-Kanal bleibt verfügbar.", e);
+        }
 
         autoBann.planeAlleAktivenAutoBanns();
         try {
@@ -520,6 +541,17 @@ public final class PunishVelocity {
 
     @Subscribe
     public void onProxyShutdown(ProxyShutdownEvent event) {
+        try {
+            proxy.getEventManager().unregisterListeners(this);
+            var manager = proxy.getCommandManager();
+            for (String alias : java.util.List.copyOf(manager.getAliases())) {
+                var meta = manager.getCommandMeta(alias);
+                if (meta != null && meta.getPlugin() == this) { manager.unregister(meta); }
+            }
+        } catch (RuntimeException e) {
+            logger.warn("Eigene Listener/Befehle konnten nicht vollständig abgemeldet werden.", e);
+        }
+        if (kanal != null) { kanal.schliesseDirekt(); }
         if (discordBenachrichtigung != null) {
             discordBenachrichtigung.close();
         }
@@ -619,7 +651,7 @@ public final class PunishVelocity {
             }
             lokal.aufgabeAsync(() -> {
                 try {
-                    var info = VelocityUpdateBefehl.pruefeGithub(config, HangarUpdateService.standardAbruf());
+                    var info = VelocityUpdateBefehl.pruefeGithub(config, GithubUpdateService.standardAbruf());
                     String aktuell = liesPluginVersion();
                     if (UpdateVergleich.neuerVerfuegbar(aktuell, info.version())) {
                         logger.warn("PunishSystem-Update verfügbar: {} (installiert: {}, Channel: {}). /punish-update check",
@@ -636,7 +668,7 @@ public final class PunishVelocity {
                         lokal, config::updateIntervallMinuten,
                         () -> {
                             try {
-                                var info = VelocityUpdateBefehl.pruefeGithub(config, HangarUpdateService.standardAbruf());
+                                var info = VelocityUpdateBefehl.pruefeGithub(config, GithubUpdateService.standardAbruf());
                                 String aktuell = liesPluginVersion();
                                 if (UpdateVergleich.neuerVerfuegbar(aktuell, info.version())) {
                                     logger.warn("PunishSystem-Update verfügbar (Intervall-Check): {} (installiert: {}). Nur Hinweis, kein Download.",
@@ -776,6 +808,9 @@ public final class PunishVelocity {
                     + "der Proxy läuft ohne Strafverwaltung.", e);
             throw new IllegalStateException("MySQL-Backend nicht verfügbar.", e);
         }
+        // Auch Fehler beim anschließenden Lesen von Schema-/Migrationsmetadaten
+        // müssen den bereits geöffneten Pool über den Startfehlerpfad schließen.
+        this.mysqlVerbindung = mysql;
         try {
             MysqlSchema.initialisieren(mysql);
         } catch (Exception e) {

@@ -35,7 +35,7 @@ public final class VerstossRepository {
     private static final String SCHLUESSEL_ERSTELLT_AM = "erstellt-am";
     private static final String SCHLUESSEL_STUFE = "stufe";
 
-    private volatile ConcurrentHashMap<UUID, List<VerstossRecord>> verstoesse = new ConcurrentHashMap<>();
+    private volatile Map<UUID, List<VerstossRecord>> verstoesse = new ConcurrentHashMap<>();
 
     private volatile ConcurrentHashMap<UUID, List<Object>> rohQuarantaene = new ConcurrentHashMap<>();
     private final File verstoesseOrdner;
@@ -58,6 +58,26 @@ public final class VerstossRepository {
         this.yamlSpeicher = null;
     }
 
+
+    public IoExecutor ioExecutor() {
+        return ioExecutor;
+    }
+
+    private Map<UUID, List<VerstossRecord>> bestand() {
+        return SpeicherTransaktion.karte(this, verstoesse);
+    }
+
+    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+        return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
+            SpeicherTransaktion.sichereArbeitskarte(this, verstoesse, (vorher, geaendert) -> {
+            for (var key : geaendert) {
+                persistiere(key);
+            }
+            }, neu -> verstoesse = neu);
+            return arbeit.get();
+        });
+    }
+
     public boolean istMysql() {
         return mysql != null;
     }
@@ -78,7 +98,7 @@ public final class VerstossRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            int alteGroesse = verstoesse.values().stream().filter(Objects::nonNull).mapToInt(liste -> Objects.requireNonNull(liste).size()).sum();
+            int alteGroesse = bestand().values().stream().filter(Objects::nonNull).mapToInt(liste -> Objects.requireNonNull(liste).size()).sum();
             File[] dateien = verstoesseOrdner.listFiles((verzeichnis, name) -> name != null && name.endsWith(DATEI_ENDUNG));
             if (dateien == null) {
                 LOG.info("Es wurden keine Verstoß-Dateien gefunden.");
@@ -124,7 +144,7 @@ public final class VerstossRepository {
                 }
             }
             LOG.info("Es wurden {} Verstöße für {} Spieler aus den Dateien geladen.",
-                    gesamtAnzahl, verstoesse.size());
+                    gesamtAnzahl, bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -136,6 +156,9 @@ public final class VerstossRepository {
 
     public VerstossRecord hinzufuegen(UUID spielerUuid, String spielerName, String grund, String ausfuehrer,
                                       VerstossStufe stufe) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> hinzufuegen(spielerUuid, spielerName, grund, ausfuehrer, stufe));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(spielerName, "Der Spielername darf nicht null sein.");
         Objects.requireNonNull(grund, "Der Grund darf nicht null sein.");
@@ -143,7 +166,7 @@ public final class VerstossRepository {
         VerstossStufe effektiveStufe = stufe == null ? VerstossStufe.standard() : stufe;
         StoreLock.LOCK.writeLock().lock();
         try {
-            List<VerstossRecord> neueListe = verstoesse.compute(spielerUuid, (uuid, alte) -> {
+            List<VerstossRecord> neueListe = bestand().compute(spielerUuid, (uuid, alte) -> {
                 List<VerstossRecord> basis = (alte == null) ? List.of() : alte;
                 int neueNummer = basis.stream()
                         .filter(eintrag -> eintrag != null)
@@ -168,11 +191,14 @@ public final class VerstossRepository {
     }
 
     public Optional<VerstossRecord> entfernen(UUID spielerUuid, int nummer) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entfernen(spielerUuid, nummer));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
             AtomicReference<VerstossRecord> entfernt = new AtomicReference<>();
-            verstoesse.computeIfPresent(spielerUuid, (uuid, alte) -> {
+            bestand().computeIfPresent(spielerUuid, (uuid, alte) -> {
                 List<VerstossRecord> verbleibend = new ArrayList<>();
                 for (VerstossRecord verstoss : alte) {
                     if (verstoss == null) {
@@ -206,12 +232,15 @@ public final class VerstossRepository {
 
     public Optional<VerstossRecord> bearbeiten(UUID spielerUuid, int nummer, String neuerGrund,
                                               VerstossStufe neueStufe) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> bearbeiten(spielerUuid, nummer, neuerGrund, neueStufe));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(neuerGrund, "Der neue Grund darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
             AtomicReference<VerstossRecord> bearbeitet = new AtomicReference<>();
-            verstoesse.computeIfPresent(spielerUuid, (uuid, alte) -> {
+            bestand().computeIfPresent(spielerUuid, (uuid, alte) -> {
                 List<VerstossRecord> neuListe = new ArrayList<>();
                 for (VerstossRecord verstoss : alte) {
                     if (verstoss == null) {
@@ -246,10 +275,13 @@ public final class VerstossRepository {
     }
 
     public List<VerstossRecord> zuruecksetzen(UUID spielerUuid) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> zuruecksetzen(spielerUuid));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
-            List<VerstossRecord> entfernt = verstoesse.remove(spielerUuid);
+            List<VerstossRecord> entfernt = bestand().remove(spielerUuid);
             if (entfernt != null && !entfernt.isEmpty()) {
                 persistiere(spielerUuid);
             }
@@ -260,13 +292,16 @@ public final class VerstossRepository {
     }
 
     public List<VerstossRecord> zuruecksetzenNur(UUID spielerUuid, java.util.Set<Integer> nummern) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> zuruecksetzenNur(spielerUuid, nummern));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         if (nummern == null || nummern.isEmpty()) {
             return List.of();
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            List<VerstossRecord> alte = verstoesse.get(spielerUuid);
+            List<VerstossRecord> alte = bestand().get(spielerUuid);
             if (alte == null || alte.isEmpty()) {
                 return List.of();
             }
@@ -283,9 +318,9 @@ public final class VerstossRepository {
                 return List.of();
             }
             if (verbleibend.isEmpty()) {
-                verstoesse.remove(spielerUuid);
+                bestand().remove(spielerUuid);
             } else {
-                verstoesse.put(spielerUuid, List.copyOf(verbleibend));
+                bestand().put(spielerUuid, List.copyOf(verbleibend));
             }
             persistiere(spielerUuid);
             return List.copyOf(entfernt);
@@ -297,11 +332,14 @@ public final class VerstossRepository {
     public List<VerstossRecord> entferneVerfallene(UUID spielerUuid,
                                                   java.util.function.Function<VerstossRecord, Long> dauerMillisProVerstoss,
                                                   long jetztMillis) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entferneVerfallene(spielerUuid, dauerMillisProVerstoss, jetztMillis));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(dauerMillisProVerstoss, "Die Dauern-Funktion darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
-            List<VerstossRecord> alte = verstoesse.get(spielerUuid);
+            List<VerstossRecord> alte = bestand().get(spielerUuid);
             if (alte == null || alte.isEmpty()) {
                 return List.of();
             }
@@ -321,9 +359,9 @@ public final class VerstossRepository {
                 return List.of();
             }
             if (verbleibend.isEmpty()) {
-                verstoesse.remove(spielerUuid);
+                bestand().remove(spielerUuid);
             } else {
-                verstoesse.put(spielerUuid, List.copyOf(verbleibend));
+                bestand().put(spielerUuid, List.copyOf(verbleibend));
             }
             persistiere(spielerUuid);
             return List.copyOf(verfallen);
@@ -363,19 +401,19 @@ public final class VerstossRepository {
 
     public List<VerstossRecord> finden(UUID spielerUuid) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
-        List<VerstossRecord> liste = verstoesse.get(spielerUuid);
+        List<VerstossRecord> liste = bestand().get(spielerUuid);
         return liste == null ? List.of() : List.copyOf(liste);
     }
 
     public int anzahl(UUID spielerUuid) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
-        List<VerstossRecord> liste = verstoesse.get(spielerUuid);
+        List<VerstossRecord> liste = bestand().get(spielerUuid);
         return liste == null ? 0 : liste.size();
     }
 
     public java.util.Map<UUID, List<VerstossRecord>> alle() {
         java.util.Map<UUID, List<VerstossRecord>> kopie = new java.util.HashMap<>();
-        verstoesse.forEach((uuid, liste) -> {
+        bestand().forEach((uuid, liste) -> {
             if (uuid != null && liste != null && !liste.isEmpty()) {
                 kopie.put(uuid, List.copyOf(liste));
             }
@@ -449,7 +487,7 @@ public final class VerstossRepository {
                 }
             }
             verstoesse = fertig;
-            LOG.info("Es wurden {} Verstöße für {} Spieler aus MySQL geladen.", gesamt, verstoesse.size());
+            LOG.info("Es wurden {} Verstöße für {} Spieler aus MySQL geladen.", gesamt, bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -582,7 +620,7 @@ public final class VerstossRepository {
     }
 
     private void persistiere(UUID spielerUuid) {
-        List<VerstossRecord> momentan = verstoesse.get(spielerUuid);
+        List<VerstossRecord> momentan = bestand().get(spielerUuid);
         final List<VerstossRecord> snapshot = (momentan == null) ? null : List.copyOf(momentan);
         if (mysql != null) {
             final List<VerstossRecord> effektiv = (snapshot == null) ? List.of() : snapshot;
@@ -603,26 +641,17 @@ public final class VerstossRepository {
     }
 
     private void sichereLoeschung(File datei) {
+        if (!datei.exists()) {
+            return;
+        }
+        java.nio.file.Path quelle = datei.toPath();
+        java.nio.file.Path backup = quelle.resolveSibling(
+                datei.getName() + ".deleted-" + UUID.randomUUID() + ".bak");
         try {
-            if (!datei.exists()) {
-                return;
-            }
-
-            java.nio.file.Path quelle = datei.toPath();
-            java.nio.file.Path backup = quelle.resolveSibling(
-                    datei.getName() + ".deleted-" + System.currentTimeMillis() + ".bak");
-            try {
-                java.nio.file.Files.move(quelle, backup,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                LOG.debug("Verstoß-Datei {} als {} gesichert.", datei.getName(), backup.getFileName());
-                rotiereDeletedBackups(datei.getParentFile(), datei.getName());
-            } catch (java.io.IOException e) {
-                if (!datei.delete()) {
-                    LOG.warn("Die Verstoß-Datei {} konnte nicht gelöscht werden.", datei.getAbsolutePath());
-                }
-            }
-        } catch (Exception e) {
-            LOG.warn("Sichere Löschung von {} fehlgeschlagen.", datei, e);
+            DateiSicherung.entferneMitSicherung(quelle, backup);
+            rotiereDeletedBackups(datei.getParentFile(), datei.getName());
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Verstoß-Datei konnte nicht mit Sicherung entfernt werden: " + datei, e);
         }
     }
 

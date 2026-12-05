@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.core.OnlineSpieler;
 import de.lightrixx.punish.core.SpielerVerzeichnis;
@@ -56,7 +58,16 @@ public final class BanService {
         }
     }
 
+    private void kickWennAktuell(BanRecord record, String screen, Map<String, String> platzhalter) {
+        kickHelper.spielerKicken(record.spielerUuid(), screen, platzhalter,
+                () -> banRepository.finden(record.spielerUuid(), record.scope()).filter(record::equals)
+                        .filter(bann -> bann.istAktiv(System.currentTimeMillis())).isPresent());
+    }
+
     private void benachrichtige() {
+        if (SpeicherTransaktion.verzoegere(() -> benachrichtige())) {
+            return;
+        }
         if (beobachter.isEmpty()) {
             return;
         }
@@ -108,6 +119,9 @@ public final class BanService {
 
     public BanErgebnis bannenMitErgebnis(UUID zielUuid, String zielName, long dauerMillis, String grund, String ausfuehrer,
                                          ServerScope scope, String herkunft, boolean silent, de.lightrixx.punish.core.BefehlsSender sender) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> bannenMitErgebnis(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scope, herkunft, silent, sender));
+        }
         ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
@@ -176,7 +190,7 @@ public final class BanService {
             }
             return rollback ? BanErgebnis.PERSISTENZ_FEHLER : BanErgebnis.ROLLBACK_FEHLER;
         }
-        kickHelper.spielerKicken(zielUuid, MessageKeys.SCREEN_BANN, platzhalter);
+        kickWennAktuell(record, MessageKeys.SCREEN_BANN, platzhalter);
         broadcastService.senden(MessageKeys.BROADCAST_BAN, platzhalter, silent);
         logWriter.schreiben(HistoryType.BAN, ausfuehrer, zielName,
                 "Grund: " + grund + ", Dauer: " + ZeitFormat.formatRestzeit(dauerMillis)
@@ -209,6 +223,9 @@ public final class BanService {
 
     public BanErgebnis permabannMitErgebnis(UUID zielUuid, String zielName, String grund, String ausfuehrer,
                                             ServerScope scope, String herkunft, boolean silent, de.lightrixx.punish.core.BefehlsSender sender) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> permabannMitErgebnis(zielUuid, zielName, grund, ausfuehrer, scope, herkunft, silent, sender));
+        }
         ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
@@ -261,7 +278,7 @@ public final class BanService {
             }
             return rollback ? BanErgebnis.PERSISTENZ_FEHLER : BanErgebnis.ROLLBACK_FEHLER;
         }
-        kickHelper.spielerKicken(zielUuid, MessageKeys.SCREEN_BANN_PERMANENT, platzhalter);
+        kickWennAktuell(record, MessageKeys.SCREEN_BANN_PERMANENT, platzhalter);
         broadcastService.senden(MessageKeys.BROADCAST_PERMABANN, platzhalter, silent);
         logWriter.schreiben(HistoryType.PERMABANN, ausfuehrer, zielName,
                 "Grund: " + grund + ", Dauer: Permanent", wirksam, herkunftNorm);
@@ -276,6 +293,9 @@ public final class BanService {
 
     public boolean entbannen(UUID zielUuid, String zielName, String ausfuehrer,
                              ServerScope scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> entbannen(zielUuid, zielName, ausfuehrer, scope, herkunft, silent));
+        }
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         Optional<BanRecord> aktuell = banRepository.finden(zielUuid, scope);
         if (aktuell.isPresent() && aktuell.get().istAbgelaufen(System.currentTimeMillis())) {
@@ -319,7 +339,7 @@ public final class BanService {
                             : "Aufgehoben (Grund war: " + entfernt.get().grund() + ")",
                     null, entfernterScope, herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("Pardon-History für {} konnte nicht geschrieben werden (Ban bleibt entbannt).", zielUuid, e);
+            LOG.warn("Pardon-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
 
         broadcastService.senden(MessageKeys.BROADCAST_PARDON, platzhalter, silent);
@@ -345,6 +365,9 @@ public final class BanService {
     public Optional<BanRecord> bearbeiten(UUID zielUuid, String zielName, long dauerMillis,
                                           String grund, String ausfuehrer,
                                           ServerScope scopeSelektor, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> bearbeiten(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent));
+        }
         Objects.requireNonNull(scopeSelektor, "Der Scope-Selektor darf nicht null sein.");
 
         try {
@@ -400,9 +423,9 @@ public final class BanService {
             historyService.hinzufuegen(HistoryType.BAN_EDIT, ausfuehrer, zielUuid, zielName,
                     neu.grund(), ablaufAm, neu.scope(), herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("Ban-Edit-History für {} konnte nicht geschrieben werden (Ban bleibt aktiv).", zielUuid, e);
+            LOG.warn("Ban-Edit-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
-        kickHelper.spielerKicken(zielUuid, MessageKeys.SCREEN_BANN, platzhalter);
+        kickWennAktuell(neu, MessageKeys.SCREEN_BANN, platzhalter);
         broadcastService.senden(MessageKeys.BROADCAST_BAN_EDIT, platzhalter, silent);
         logWriter.schreiben(HistoryType.BAN_EDIT, ausfuehrer, zielName,
                 "Grund: " + neu.grund() + ", Dauer: " + ZeitFormat.formatRestzeit(dauerMillis)
@@ -416,6 +439,9 @@ public final class BanService {
     public Optional<BanRecord> bearbeitenPermanent(UUID zielUuid, String zielName,
                                                   String grund, String ausfuehrer,
                                                   ServerScope scopeSelektor, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> bearbeitenPermanent(zielUuid, zielName, grund, ausfuehrer, scopeSelektor, herkunft, silent));
+        }
         Objects.requireNonNull(scopeSelektor, "Der Scope-Selektor darf nicht null sein.");
         try {
             if (protectionService.istGeschuetzt(zielUuid, ProtectionService.IgnoreTyp.BAN)) {
@@ -452,9 +478,9 @@ public final class BanService {
             historyService.hinzufuegen(HistoryType.BAN_EDIT, ausfuehrer, zielUuid, zielName,
                     neu.grund(), null, neu.scope(), herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("Ban-Edit-History für {} konnte nicht geschrieben werden (Ban bleibt aktiv).", zielUuid, e);
+            LOG.warn("Ban-Edit-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
-        kickHelper.spielerKicken(zielUuid, MessageKeys.SCREEN_BANN_PERMANENT, platzhalter);
+        kickWennAktuell(neu, MessageKeys.SCREEN_BANN_PERMANENT, platzhalter);
         broadcastService.senden(MessageKeys.BROADCAST_BAN_EDIT, platzhalter, silent);
         logWriter.schreiben(HistoryType.BAN_EDIT, ausfuehrer, zielName,
                 "Grund: " + neu.grund() + ", Dauer: Permanent"
@@ -478,6 +504,9 @@ public final class BanService {
 
     public int entbannenAlle(String grund, String ausfuehrer, String herkunft, ServerScope scopeFilter,
                              boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> entbannenAlle(grund, ausfuehrer, herkunft, scopeFilter, silent));
+        }
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
         Collection<BanRecord> entfernt = scopeFilter == null
@@ -524,6 +553,9 @@ public final class BanService {
 
     public MassenErgebnis banAlle(long dauerMillis, boolean permanent, String grund, String ausfuehrer, UUID ausfuehrerUuid,
                        ServerScope scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> banAlle(dauerMillis, permanent, grund, ausfuehrer, ausfuehrerUuid, scope, herkunft, silent));
+        }
         if (!permanent && dauerMillis <= 0) {
             LOG.warn("banAlle: ungültige Dauer {} – Abbruch, kein Spieler gebannt", dauerMillis);
             return MassenErgebnis.leer();
@@ -578,7 +610,7 @@ public final class BanService {
                         record.spielerUuid(), record.spielerName(), grund, ablaufAm,
                         record.scope(), herkunftNorm, silent);
             } catch (Exception e) {
-                LOG.warn("BAN_ALL-History für {} fehlgeschlagen (Ban bleibt aktiv).", record.spielerUuid(), e);
+                LOG.warn("BAN_ALL-History für {} fehlgeschlagen.", record.spielerUuid(), e);
             }
         }
 
@@ -610,7 +642,7 @@ public final class BanService {
                 einzel.put("ablauf", ablaufText);
             }
             try {
-                kickHelper.spielerKicken(record.spielerUuid(), permanent ? MessageKeys.SCREEN_BANN_PERMANENT : MessageKeys.SCREEN_BANN, einzel);
+                kickWennAktuell(record, permanent ? MessageKeys.SCREEN_BANN_PERMANENT : MessageKeys.SCREEN_BANN, einzel);
             } catch (Exception e) {
                 LOG.warn("Massen-Kick für {} fehlgeschlagen (Ban bleibt aktiv).", record.spielerUuid(), e);
             }
@@ -707,6 +739,9 @@ public final class BanService {
     }
 
     public Optional<BanRecord> migriereVorabBann(UUID vorabUuid, UUID echteUuid, String echterName) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> migriereVorabBann(vorabUuid, echteUuid, echterName));
+        }
         Objects.requireNonNull(vorabUuid, "Die Vorab-UUID darf nicht null sein.");
         Objects.requireNonNull(echteUuid, "Die echte UUID darf nicht null sein.");
         if (vorabUuid.equals(echteUuid) || echterName == null || echterName.isBlank()) {
@@ -779,7 +814,7 @@ public final class BanService {
             logWriter.schreiben(HistoryType.BAN, "System", echterName,
                     "Vorab-Bann von " + vorabUuid + " migriert. Grund: " + vorab.grund(),
                     neu.scope(), ServerScope.UNBEKANNT_WERT);
-            LOG.info("Vorab-Bann für '{}' von {} auf {} migriert (Scope {}).", echterName, vorabUuid,
+            SpeicherTransaktion.protokolliereErfolg(LOG, "Vorab-Bann für '{}' von {} auf {} migriert (Scope {}).", echterName, vorabUuid,
                     echteUuid, vorab.scope().anzeige());
             if (ersterMigriert.isEmpty()) {
                 ersterMigriert = Optional.of(neu);
@@ -792,6 +827,9 @@ public final class BanService {
     }
 
     public int bereinigeAbgelaufeneMitHistory(String ausfuehrer) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> bereinigeAbgelaufeneMitHistory(ausfuehrer));
+        }
         long jetzt = System.currentTimeMillis();
         List<BanRecord> kandidaten;
         try {
@@ -812,6 +850,9 @@ public final class BanService {
     }
 
     public boolean bereinigeAblauf(UUID zielUuid, String zielName, String ausfuehrer) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> bereinigeAblauf(zielUuid, zielName, ausfuehrer));
+        }
 
         boolean einerEntfernt = false;
         for (BanRecord kandidat : List.copyOf(banRepository.alleFuer(zielUuid))) {

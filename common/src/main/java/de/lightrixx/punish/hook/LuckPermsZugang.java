@@ -258,6 +258,9 @@ public final class LuckPermsZugang {
                 return null;
             }
             Object gewicht = invoke(group, "getWeight");
+            if (gewicht instanceof java.util.OptionalInt opt) {
+                return opt.isPresent() ? opt.getAsInt() : null;
+            }
             if (gewicht instanceof Optional<?> opt) {
                 Object wert = opt.orElse(null);
                 return wert instanceof Number n ? n.intValue() : null;
@@ -307,7 +310,7 @@ public final class LuckPermsZugang {
     private static Optional<Object> getApi() {
         try {
             Class<?> providerClass = Class.forName("net.luckperms.api.LuckPermsProvider");
-            Method getApiMethod = providerClass.getMethod("getApi");
+            Method getApiMethod = providerClass.getMethod("get");
             return Optional.ofNullable(getApiMethod.invoke(null));
         } catch (IllegalStateException e) {
             LOG.debug("LuckPerms API noch nicht geladen.", e);

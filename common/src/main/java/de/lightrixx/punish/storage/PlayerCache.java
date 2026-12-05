@@ -31,10 +31,10 @@ public final class PlayerCache {
     private static final String SCHLUESSEL_LETZTE_IP = "letzte-ip";
     private static final String SCHLUESSEL_ZULETZT_GESEHEN = "zuletzt-gesehen";
 
-    private final ConcurrentHashMap<UUID, CachedPlayer> cache = new ConcurrentHashMap<>();
+    private volatile Map<UUID, CachedPlayer> cache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, UUID> namenCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, java.util.Set<UUID>> ipIndex = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, ConcurrentHashMap<UUID, IpHistorienEintrag>> ipHistorie =
+    private volatile Map<String, ConcurrentHashMap<UUID, IpHistorienEintrag>> ipHistorie =
             new ConcurrentHashMap<>();
 
     public record IpHistorienEintrag(String ip, UUID uuid, String name, long zuletztGesehen) {
@@ -107,13 +107,19 @@ public final class PlayerCache {
     }
 
     public int sweepAbgelaufeneIps(long jetztMillis, long fristMillis) {
+        StoreLock.LOCK.writeLock().lock();
+        try { return sweepAbgelaufeneIpsIntern(jetztMillis, fristMillis); }
+        finally { StoreLock.LOCK.writeLock().unlock(); }
+    }
+
+    private int sweepAbgelaufeneIpsIntern(long jetztMillis, long fristMillis) {
         if (fristMillis <= 0) {
             return 0;
         }
         java.util.List<CachedPlayer> persistieren = new java.util.ArrayList<>();
         int anonymisiert = 0;
         synchronized (cacheLock) {
-            for (CachedPlayer alt : java.util.List.copyOf(cache.values())) {
+            for (CachedPlayer alt : java.util.List.copyOf(cacheBestand().values())) {
                 if (alt == null || alt.letzteIp() == null
                         || alt.letzteIp().isBlank()
                         || "unbekannt".equalsIgnoreCase(alt.letzteIp().trim())) {
@@ -125,7 +131,7 @@ public final class PlayerCache {
                     }
                     CachedPlayer neu = new CachedPlayer(alt.uuid(), alt.name(), "unbekannt",
                             alt.zuletztGesehen());
-                    if (!cache.replace(alt.uuid(), alt, neu)) {
+                    if (!cacheBestand().replace(alt.uuid(), alt, neu)) {
                         continue;
                     }
                     ipIndexEntfernen(alt);
@@ -155,19 +161,19 @@ public final class PlayerCache {
     }
 
     private void sweepIpHistorie(long jetztMillis, long fristMillis) {
-        if (ipHistorie.isEmpty()) {
+        if (historienBestand().isEmpty()) {
             return;
         }
         long grenze = jetztMillis - fristMillis;
         int entfernt = 0;
-        for (Map.Entry<String, ConcurrentHashMap<UUID, IpHistorienEintrag>> eintrag : ipHistorie.entrySet()) {
+        for (Map.Entry<String, ConcurrentHashMap<UUID, IpHistorienEintrag>> eintrag : historienBestand().entrySet()) {
             ConcurrentHashMap<UUID, IpHistorienEintrag> uuids = eintrag.getValue();
             int vorher = uuids.size();
             uuids.entrySet().removeIf(kandidat -> kandidat.getValue() == null
                     || kandidat.getValue().zuletztGesehen() < grenze);
             entfernt += vorher - uuids.size();
             if (uuids.isEmpty()) {
-                ipHistorie.remove(eintrag.getKey(), uuids);
+                historienBestand().remove(eintrag.getKey(), uuids);
             }
         }
         if (entfernt <= 0) {
@@ -280,12 +286,12 @@ public final class PlayerCache {
                 if (ladeStatus.fehler()) {
                     LOG.error("PlayerCache-Reload konnte die Datei nicht lesen ({} Einträge im Memory) – "
                                     + "halte Memory (korrupte Datei?), kein Wipe. Datei: {}",
-                            cache.size(), datei.getAbsolutePath());
+                            cacheBestand().size(), datei.getAbsolutePath());
                     return;
                 }
 
-                cache.putAll(tmpCache);
-                cache.keySet().removeIf(uuid -> !tmpCache.containsKey(uuid));
+                cacheBestand().putAll(tmpCache);
+                cacheBestand().keySet().removeIf(uuid -> !tmpCache.containsKey(uuid));
                 namenCache.putAll(tmpNamen);
                 namenCache.keySet().removeIf(name -> !tmpNamen.containsKey(name));
                 rohQuarantaene = tmpRoh;
@@ -295,7 +301,7 @@ public final class PlayerCache {
                             tmpRoh.size());
                 }
             }
-            LOG.info("Es wurden {} Spieler aus dem Player-Cache geladen.", cache.size());
+            LOG.info("Es wurden {} Spieler aus dem Player-Cache geladen.", cacheBestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -303,6 +309,12 @@ public final class PlayerCache {
     }
 
     public void aktualisieren(CachedPlayer spieler) {
+        StoreLock.LOCK.writeLock().lock();
+        try { aktualisierenIntern(spieler); }
+        finally { StoreLock.LOCK.writeLock().unlock(); }
+    }
+
+    private void aktualisierenIntern(CachedPlayer spieler) {
         Objects.requireNonNull(spieler, "Der Spieler darf nicht null sein.");
         boolean dirty;
         boolean evictNoetig;
@@ -315,7 +327,7 @@ public final class PlayerCache {
                 LOG.warn("Name '{}' wechselt von {} zu {} (Namenswiederverwendung). Alter Eintrag wird überschrieben.",
                         spieler.name(), fremderBesitzer, uuid);
             }
-            CachedPlayer alt = cache.get(uuid);
+            CachedPlayer alt = cacheBestand().get(uuid);
             if (alt != null) {
                 String alterNameLower = alt.name().toLowerCase(Locale.ROOT);
                 if (!alterNameLower.equals(neuerNameLower)) {
@@ -326,7 +338,7 @@ public final class PlayerCache {
             dirty = alt == null
                     || !alt.name().equals(spieler.name())
                     || !Objects.equals(alt.letzteIp(), spieler.letzteIp());
-            cache.put(uuid, spieler);
+            cacheBestand().put(uuid, spieler);
             namenCache.put(neuerNameLower, uuid);
             if (alt != null) {
                 ipIndexEntfernen(alt);
@@ -339,7 +351,7 @@ public final class PlayerCache {
             if (negativCache.size() > 5000) {
                 negativCache.clear();
             }
-            evictNoetig = cache.size() > MAX_CACHE_GROESSE;
+            evictNoetig = cacheBestand().size() > MAX_CACHE_GROESSE;
         }
         List<UUID> opfer = evictNoetig ? opferWaehlen() : List.of();
         List<UUID> entfernt = opfer.isEmpty() ? List.of() : evictOpfer(opfer);
@@ -369,11 +381,11 @@ public final class PlayerCache {
 
     private List<UUID> opferWaehlen() {
         try {
-            int ueberhang = cache.size() - MAX_CACHE_GROESSE;
+            int ueberhang = cacheBestand().size() - MAX_CACHE_GROESSE;
             if (ueberhang <= 0) {
                 return List.of();
             }
-            List<Map.Entry<UUID, CachedPlayer>> snapshot = new ArrayList<>(cache.entrySet());
+            List<Map.Entry<UUID, CachedPlayer>> snapshot = new ArrayList<>(cacheBestand().entrySet());
             snapshot.sort(java.util.Comparator.comparingLong(e -> {
                 try {
                     CachedPlayer c = e.getValue();
@@ -408,11 +420,11 @@ public final class PlayerCache {
                     if (uuid == null) {
                         continue;
                     }
-                    CachedPlayer alt = cache.get(uuid);
+                    CachedPlayer alt = cacheBestand().get(uuid);
                     if (alt == null || alt.zuletztGesehen() >= schonfrist) {
                         continue;
                     }
-                    if (cache.remove(uuid) != null) {
+                    if (cacheBestand().remove(uuid) != null) {
                         try {
                             namenCache.remove(alt.name().toLowerCase(Locale.ROOT), uuid);
                         } catch (Exception ex) {
@@ -436,7 +448,7 @@ public final class PlayerCache {
 
     public Optional<CachedPlayer> finden(UUID uuid) {
         Objects.requireNonNull(uuid, "Die Spieler-UUID darf nicht null sein.");
-        return Optional.ofNullable(cache.get(uuid));
+        return Optional.ofNullable(cacheBestand().get(uuid));
     }
 
     public Optional<CachedPlayer> findenNachName(String name) {
@@ -449,7 +461,7 @@ public final class PlayerCache {
         if (uuid == null) {
             return Optional.empty();
         }
-        return Optional.ofNullable(cache.get(uuid));
+        return Optional.ofNullable(cacheBestand().get(uuid));
     }
 
     public boolean istFrischeNamensZuordnung(String name) {
@@ -470,7 +482,7 @@ public final class PlayerCache {
             return mitKanonischerIp(kanonisch);
         }
         List<CachedPlayer> treffer = new ArrayList<>();
-        for (CachedPlayer spieler : cache.values()) {
+        for (CachedPlayer spieler : cacheBestand().values()) {
             if (spieler == null || spieler.letzteIp() == null) {
                 continue;
             }
@@ -495,7 +507,7 @@ public final class PlayerCache {
         }
         List<CachedPlayer> treffer = new ArrayList<>(uuids.size());
         for (UUID uuid : uuids) {
-            CachedPlayer spieler = cache.get(uuid);
+            CachedPlayer spieler = cacheBestand().get(uuid);
             if (spieler != null) {
                 treffer.add(spieler);
             }
@@ -515,10 +527,10 @@ public final class PlayerCache {
         for (CachedPlayer spieler : mitKanonischerIp(kanonisch)) {
             treffer.put(spieler.uuid(), spieler);
         }
-        ConcurrentHashMap<UUID, IpHistorienEintrag> eintraege = ipHistorie.get(kanonisch);
+        ConcurrentHashMap<UUID, IpHistorienEintrag> eintraege = historienBestand().get(kanonisch);
         if (eintraege != null) {
             for (IpHistorienEintrag eintrag : eintraege.values()) {
-                CachedPlayer aktuell = cache.get(eintrag.uuid());
+                CachedPlayer aktuell = cacheBestand().get(eintrag.uuid());
                 treffer.putIfAbsent(eintrag.uuid(), aktuell != null ? aktuell : eintrag.alsSpieler());
             }
         }
@@ -530,14 +542,14 @@ public final class PlayerCache {
     public List<String> historischeIpsFuer(UUID uuid) {
         Objects.requireNonNull(uuid, "Die Spieler-UUID darf nicht null sein.");
         java.util.Set<String> ips = new java.util.LinkedHashSet<>();
-        CachedPlayer aktuell = cache.get(uuid);
+        CachedPlayer aktuell = cacheBestand().get(uuid);
         if (aktuell != null) {
             String kanonisch = kanonischeIpAus(aktuell.letzteIp());
             if (kanonisch != null) {
                 ips.add(kanonisch);
             }
         }
-        for (Map.Entry<String, ConcurrentHashMap<UUID, IpHistorienEintrag>> eintrag : ipHistorie.entrySet()) {
+        for (Map.Entry<String, ConcurrentHashMap<UUID, IpHistorienEintrag>> eintrag : historienBestand().entrySet()) {
             if (eintrag.getValue().containsKey(uuid)) {
                 ips.add(eintrag.getKey());
             }
@@ -545,12 +557,91 @@ public final class PlayerCache {
         return List.copyOf(ips);
     }
 
+    private final Object historieTeilnehmer = new Object();
+
+    private Map<UUID, CachedPlayer> cacheBestand() {
+        return SpeicherTransaktion.karte(this, cache);
+    }
+
+    private Map<String, ConcurrentHashMap<UUID, IpHistorienEintrag>> historienBestand() {
+        return SpeicherTransaktion.karte(historieTeilnehmer, ipHistorie);
+    }
+
+    private <T> T dauerhaftIp(java.util.function.Supplier<T> arbeit) {
+        return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
+            SpeicherTransaktion.sichereArbeitskarte(this, cache, (vorher, geaendert) -> {
+                if (mysql == null) { speichern(); }
+                else {
+                    for (UUID uuid : geaendert) {
+                        CachedPlayer alt = vorher.get(uuid);
+                        if (alt != null) { speichereSpielerNachMysql(alt, List.of()); }
+                    }
+                }
+            }, neu -> {
+                cache = neu;
+                synchronized (cacheLock) { ipIndexNeuBauen(); }
+            });
+            SpeicherTransaktion.sichereArbeitskarte(historieTeilnehmer, ipHistorie, (vorher, geaendert) -> {
+                if (mysql != null) {
+                    for (String ip : geaendert) { stelleIpHistorieWiederHer(ip, vorher.get(ip)); }
+                }
+            }, neu -> ipHistorie = neu);
+            return arbeit.get();
+        });
+    }
+
+    /** Bestätigt die Anonymisierung und die Entfernung der IP-Historie gemeinsam. */
+    public int anonymisiereIpUndHistorie(String ip) {
+        return dauerhaftIp(() -> {
+            String kanonisch = kanonischeIpAus(ip);
+            if (kanonisch == null) { return 0; }
+            int anzahl = 0;
+            for (CachedPlayer alt : List.copyOf(cacheBestand().values())) {
+                if (!kanonisch.equals(kanonischeIpAus(alt.letzteIp()))) { continue; }
+                // Eine Datenbereinigung ist kein neuer Spielerbesuch.
+                CachedPlayer neu = new CachedPlayer(alt.uuid(), alt.name(), "unbekannt", alt.zuletztGesehen());
+                cacheBestand().put(alt.uuid(), neu);
+                if (mysql != null) { ioExecutor.ausfuehren(() -> speichereSpielerNachMysql(neu, List.of())); }
+                anzahl++;
+            }
+            if (mysql == null && anzahl > 0) { speichern(); }
+            loescheIpHistorie(kanonisch);
+            return anzahl;
+        });
+    }
+
+    private void stelleIpHistorieWiederHer(String ip, Map<UUID, IpHistorienEintrag> vorher) {
+        try (Connection verbindung = mysql.verbindung()) {
+            boolean autoCommit = verbindung.getAutoCommit();
+            try {
+                verbindung.setAutoCommit(false);
+                try (PreparedStatement loeschen = verbindung.prepareStatement(
+                        "DELETE FROM " + MysqlSchema.T_IP_HISTORIE + " WHERE ip = ?")) {
+                    loeschen.setString(1, ip);
+                    loeschen.executeUpdate();
+                }
+                if (vorher != null) {
+                    for (IpHistorienEintrag eintrag : vorher.values()) { schreibeIpHistorie(verbindung, eintrag.alsSpieler()); }
+                }
+                verbindung.commit();
+            } catch (Exception e) {
+                try { verbindung.rollback(); }
+                catch (Exception rollbackFehler) { e.addSuppressed(rollbackFehler); }
+                throw e;
+            } finally { verbindung.setAutoCommit(autoCommit); }
+        } catch (Exception e) { throw new IllegalStateException("IP-Historien-Rollback fehlgeschlagen: " + ip, e); }
+    }
+
     public void loescheIpHistorie(String ip) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            dauerhaftIp(() -> { loescheIpHistorie(ip); return null; });
+            return;
+        }
         String kanonisch = kanonischeIpAus(ip);
         if (kanonisch == null) {
             return;
         }
-        ipHistorie.remove(kanonisch);
+        historienBestand().remove(kanonisch);
         if (mysql != null) {
             ioExecutor.ausfuehren(() -> {
                 try (Connection verbindung = mysql.verbindung();
@@ -559,7 +650,7 @@ public final class PlayerCache {
                     loeschen.setString(1, kanonisch);
                     loeschen.executeUpdate();
                 } catch (Exception e) {
-                    LOG.warn("IP-Historie für '{}' konnte nicht gelöscht werden.", kanonisch, e);
+                    throw new IllegalStateException("IP-Historie konnte nicht gelöscht werden: " + kanonisch, e);
                 }
             });
         }
@@ -573,14 +664,14 @@ public final class PlayerCache {
         if (kanonisch == null) {
             return;
         }
-        ipHistorie.computeIfAbsent(kanonisch, k -> new ConcurrentHashMap<>())
+        historienBestand().computeIfAbsent(kanonisch, k -> new ConcurrentHashMap<>())
                 .merge(eintrag.uuid(), eintrag, (alt, neu) ->
                         alt.zuletztGesehen() >= neu.zuletztGesehen() ? alt : neu);
     }
 
     private void ipIndexNeuBauen() {
         ipIndex.clear();
-        for (CachedPlayer spieler : cache.values()) {
+        for (CachedPlayer spieler : cacheBestand().values()) {
             ipIndexEintragen(spieler);
         }
     }
@@ -604,10 +695,10 @@ public final class PlayerCache {
         if (kanonisch == null) {
             return;
         }
-        java.util.Set<UUID> uuids = ipIndex.get(kanonisch);
-        if (uuids != null) {
+        ipIndex.computeIfPresent(kanonisch, (ip, uuids) -> {
             uuids.remove(spieler.uuid());
-        }
+            return uuids.isEmpty() ? null : uuids;
+        });
     }
 
     private static String kanonischeIpAus(String roh) {
@@ -1072,13 +1163,13 @@ public final class PlayerCache {
     }
 
     public Collection<CachedPlayer> alle() {
-        return List.copyOf(cache.values());
+        return List.copyOf(cacheBestand().values());
     }
 
     public List<String> alleNamen() {
 
-        List<String> namen = new ArrayList<>(cache.size());
-        for (CachedPlayer spieler : cache.values()) {
+        List<String> namen = new ArrayList<>(cacheBestand().size());
+        for (CachedPlayer spieler : cacheBestand().values()) {
             namen.add(spieler.name());
         }
         return namen.stream().distinct().toList();
@@ -1096,7 +1187,7 @@ public final class PlayerCache {
                 if (spieler == null) {
                     continue;
                 }
-                cache.put(spieler.uuid(), spieler);
+                cacheBestand().put(spieler.uuid(), spieler);
                 namenCache.put(spieler.name().toLowerCase(Locale.ROOT), spieler.uuid());
                 ipIndexEintragen(spieler);
                 ipHistorieEintragen(new IpHistorienEintrag(spieler.letzteIp(), spieler.uuid(),
@@ -1172,15 +1263,15 @@ public final class PlayerCache {
                         + "Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
             }
             synchronized (cacheLock) {
-                cache.putAll(tmpCache);
-                cache.keySet().removeIf(uuid -> !tmpCache.containsKey(uuid));
+                cacheBestand().putAll(tmpCache);
+                cacheBestand().keySet().removeIf(uuid -> !tmpCache.containsKey(uuid));
                 namenCache.putAll(tmpNamen);
                 namenCache.keySet().removeIf(name -> !tmpNamen.containsKey(name));
                 ipIndexNeuBauen();
-                ipHistorie.clear();
-                ipHistorie.putAll(tmpHistorie);
+                historienBestand().clear();
+                historienBestand().putAll(tmpHistorie);
             }
-            LOG.info("Es wurden {} Spieler aus MySQL geladen.", cache.size());
+            LOG.info("Es wurden {} Spieler aus MySQL geladen.", cacheBestand().size());
             LOG.info("Es wurden {} IP-Historien-Einträge aus MySQL geladen.", tmpHistorie.size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
@@ -1299,7 +1390,7 @@ public final class PlayerCache {
 
     private void speichern() {
         ioExecutor.ausfuehrenMitSchluessel(datei.getName(), () -> {
-            List<CachedPlayer> snapshot = List.copyOf(cache.values());
+            List<CachedPlayer> snapshot = List.copyOf(cacheBestand().values());
             java.util.Map<String, Object> rohSnapshot = new java.util.HashMap<>(rohQuarantaene);
             Map<String, Object> daten = konfigurationErstellen(snapshot, rohSnapshot);
             yamlSpeicher.speichern(daten, datei);

@@ -15,6 +15,32 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class VelocityKonfigurationSetupTest {
 
+    @Test
+    void secretsMitSteuerzeichenBleibenBeimErsetzenErhalten() {
+        String secret = "Zeile1\nZeile2\tmit\rQuote\"und\\Pfad";
+        String neu = VelocityKonfiguration.ersetzeBridgeSecrets(
+                "netzwerk:\n  bridge-secrets: {}\n", Map.of("lobby", secret));
+        var wurzel = (Map<?, ?>) KonfigurationsDateien.safeYaml().load(neu);
+        var netzwerk = (Map<?, ?>) wurzel.get("netzwerk");
+        assertEquals(secret, ((Map<?, ?>) netzwerk.get("bridge-secrets")).get("lobby"));
+    }
+
+    @Test
+    void fehlgeschlageneSecretSicherungErhaeltGeneralDatei(
+            @org.junit.jupiter.api.io.TempDir Path ordner) throws Exception {
+        Files.createDirectories(ordner.resolve("config"));
+        String alt = "prefix: Eigen\nnetzwerk:\n  bridge-secrets: {lobby: alt}\n";
+        var datei = Files.writeString(ordner.resolve("config/general.yml"), alt);
+        var blocker = Files.createDirectories(ordner.resolve("config/general.yml.vor-config-update.bak"));
+        Files.writeString(blocker.resolve("blockiert"), "Test");
+        var config = new VelocityKonfiguration(org.mockito.Mockito.mock(
+                com.velocitypowered.api.proxy.ProxyServer.class), ordner.toFile());
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> config.speichereBrueckenSecrets(Map.of("lobby", "neu")));
+        assertEquals(alt, Files.readString(datei));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"general.yml", "messages.yml", "screens.yml", "broadcasts.yml", "gui.yml"})
     void configDateienErhaltenVorlagenKommentareUndBehaltenEigeneSchluessel(String name,

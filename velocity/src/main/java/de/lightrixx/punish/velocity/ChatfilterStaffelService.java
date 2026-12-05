@@ -125,7 +125,7 @@ public final class ChatfilterStaffelService {
         }
         int[] anzahl = {0};
         java.util.List<Integer> neu = new java.util.ArrayList<>();
-        fenster.compute(uuid, (id, vorhanden) -> {
+        Fenster angewendetesFenster = fenster.compute(uuid, (id, vorhanden) -> {
             Fenster aktuell = vorhanden != null
                     ? vorhanden
                     : new Fenster(new ArrayDeque<>(), new HashSet<>());
@@ -148,11 +148,14 @@ public final class ChatfilterStaffelService {
         });
         for (int index : neu) {
             java.util.List<Long> belege;
-            var aktuell = fenster.get(uuid);
-            synchronized (aktuell) {
-                belege = aktuell.zeiten.stream().map(ZaehlTreffer::id).toList();
+            synchronized (angewendetesFenster) {
+                belege = angewendetesFenster.zeiten.stream().map(ZaehlTreffer::id).toList();
             }
-            wendeAn(uuid, spielerName, anzahl[0], stufen.get(index), trefferId, belege);
+            if (!wendeAn(uuid, spielerName, anzahl[0], stufen.get(index), trefferId, belege)) {
+                synchronized (angewendetesFenster) {
+                    angewendetesFenster.angewendet.remove(index);
+                }
+            }
         }
     }
 
@@ -236,7 +239,7 @@ public final class ChatfilterStaffelService {
         return getrimmt.length() <= 12 ? getrimmt : getrimmt.substring(0, 12);
     }
 
-    private void wendeAn(UUID uuid, String name, int anzahl, Stufe stufe, long trefferId, java.util.List<Long> belege) {
+    private boolean wendeAn(UUID uuid, String name, int anzahl, Stufe stufe, long trefferId, java.util.List<Long> belege) {
         String grund = stufe.grund().replace("%anzahl%", String.valueOf(anzahl));
         try {
             Map<String, Object> zielDaten = new java.util.LinkedHashMap<>();
@@ -264,25 +267,30 @@ public final class ChatfilterStaffelService {
             if (pruefung == null) {
                 auftrag.run();
             } else {
-                var ereignisse = pruefung.erfasse(auftrag);
-                pruefung.aktion(trefferId, stufe.anzahl(), konfiguration.chatfilterFensterMillis(), belege, zielDaten, ereignisse);
-                if (!ereignisse.isEmpty()) {
-                    var fall = pruefung.erstellen(uuid, name, "Chatfilter-Aktion", AUSFUEHRER);
-                    pruefung.eintrag(fall.id(), AUSFUEHRER, "PRUEFUNG", trefferId, "Chatfilter-Treffer #" + trefferId);
-                    for (var ereignis : ereignisse) {
-                        if (uuid.equals(ereignis.uuid())) {
-                            pruefung.historyVerknuepfen(fall.id(), ereignis);
+                pruefung.bestaetigt(() -> {
+                    var ereignisse = pruefung.erfasse(auftrag);
+                    pruefung.aktion(trefferId, stufe.anzahl(), konfiguration.chatfilterFensterMillis(), belege, zielDaten, ereignisse);
+                    if (!ereignisse.isEmpty()) {
+                        var fall = pruefung.erstellen(uuid, name, "Chatfilter-Aktion", AUSFUEHRER);
+                        pruefung.eintrag(fall.id(), AUSFUEHRER, "PRUEFUNG", trefferId, "Chatfilter-Treffer #" + trefferId);
+                        for (var ereignis : ereignisse) {
+                            if (uuid.equals(ereignis.uuid())) {
+                                pruefung.historyVerknuepfen(fall.id(), ereignis);
+                            }
                         }
                     }
-                }
+                    return null;
+                });
             }
             LOG.info("Chatfilter-Staffel: {} Treffer für {} -> {} ({}).", anzahl, name,
                     stufe.aktion(), grund);
+            return true;
         } catch (IllegalStateException e) {
             LOG.debug("Chatfilter-Staffel für {} abgewiesen (Schutz?).", name, e);
         } catch (Exception e) {
             LOG.warn("Chatfilter-Staffel für {} fehlgeschlagen.", name, e);
         }
+        return false;
     }
 
     public static long parseDauerMillis(String roh, long fallback) {

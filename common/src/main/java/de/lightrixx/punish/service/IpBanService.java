@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.core.SpielerVerzeichnis;
 import de.lightrixx.punish.model.HistoryType;
@@ -63,6 +65,11 @@ public final class IpBanService {
         return false;
     }
 
+    private boolean istAktuell(IpBanRecord record) {
+        return ipBanRepository.finden(record.ip(), record.scope()).filter(record::equals)
+                .filter(strafe -> strafe.istAktiv(System.currentTimeMillis())).isPresent();
+    }
+
     public boolean ipBannen(String ip, String grund, String ausfuehrer) {
         return ipBannen(ip, grund, ausfuehrer, ServerScope.unbekannt(), ServerScope.UNBEKANNT_WERT);
     }
@@ -73,6 +80,9 @@ public final class IpBanService {
 
     public boolean ipBannen(String ip, String grund, String ausfuehrer, ServerScope scope, String herkunft,
                             boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(ipBanRepository.ioExecutor(), () -> ipBannen(ip, grund, ausfuehrer, scope, herkunft, silent));
+        }
         ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
@@ -106,7 +116,7 @@ public final class IpBanService {
                     LOG.warn("IP-Bann-Eskalations-History für {} konnte nicht geschrieben werden.", ip, e);
                 }
                 kickHelper.onlineSpielerMitIpKickenMitScreen(neu.ip(), grund, ausfuehrer,
-                        null, null, MessageKeys.SCREEN_IP_BANN, ProtectionService.IgnoreTyp.BAN, neu.scope());
+                        null, null, MessageKeys.SCREEN_IP_BANN, ProtectionService.IgnoreTyp.BAN, neu.scope(), () -> istAktuell(neu));
                 broadcastService.senden(MessageKeys.BROADCAST_BAN_IP, editPlatzhalter, silent);
                 logWriter.schreiben(HistoryType.IP_BAN_EDIT, ausfuehrer, neu.ip(),
                         "Auf permanent eskaliert. Vorheriger Grund: " + vorher.get().grund(),
@@ -131,10 +141,10 @@ public final class IpBanService {
             historyService.hinzufuegen(HistoryType.BAN_IP, ausfuehrer, record.ip(), grund, null,
                     wirksam, herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("Perm-IP-Bann-History für {} konnte nicht geschrieben werden (Bann bleibt aktiv).", ip, e);
+            LOG.warn("Perm-IP-Bann-History für {} konnte nicht geschrieben werden.", ip, e);
         }
         kickHelper.onlineSpielerMitIpKickenMitScreen(record.ip(), grund, ausfuehrer,
-                null, null, MessageKeys.SCREEN_IP_BANN, ProtectionService.IgnoreTyp.BAN, record.scope());
+                null, null, MessageKeys.SCREEN_IP_BANN, ProtectionService.IgnoreTyp.BAN, record.scope(), () -> istAktuell(record));
         broadcastService.senden(MessageKeys.BROADCAST_BAN_IP, platzhalter, silent);
         logWriter.schreiben(HistoryType.BAN_IP, ausfuehrer, record.ip(), "Grund: " + grund,
                 wirksam, herkunftNorm);
@@ -153,6 +163,9 @@ public final class IpBanService {
 
     public boolean ipBannenTemporaer(String ip, long dauerMillis, String grund, String ausfuehrer,
                                      ServerScope scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(ipBanRepository.ioExecutor(), () -> ipBannenTemporaer(ip, dauerMillis, grund, ausfuehrer, scope, herkunft, silent));
+        }
         ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
@@ -196,10 +209,10 @@ public final class IpBanService {
             historyService.hinzufuegen(HistoryType.BAN_IP, ausfuehrer, record.ip(), grund, ablaufAm,
                     wirksam, herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("Temp-IP-Bann-History für {} konnte nicht geschrieben werden (Bann bleibt aktiv).", ip, e);
+            LOG.warn("Temp-IP-Bann-History für {} konnte nicht geschrieben werden.", ip, e);
         }
         kickHelper.onlineSpielerMitIpKickenMitScreen(record.ip(), grund, ausfuehrer, dauerMillis, ablaufAm,
-                MessageKeys.SCREEN_IP_BANN, ProtectionService.IgnoreTyp.BAN, record.scope());
+                MessageKeys.SCREEN_IP_BANN, ProtectionService.IgnoreTyp.BAN, record.scope(), () -> istAktuell(record));
         broadcastService.senden(MessageKeys.BROADCAST_BAN_IP, platzhalter, silent);
         logWriter.schreiben(HistoryType.BAN_IP, ausfuehrer, record.ip(),
                 "Grund: " + grund + ", Dauer: " + ZeitFormat.formatRestzeit(dauerMillis)
@@ -217,6 +230,9 @@ public final class IpBanService {
     public Optional<IpBanRecord> ipBannBearbeiten(String ip, Long dauerMillis,
                                                   String grund, String ausfuehrer,
                                                   ServerScope scopeSelektor, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(ipBanRepository.ioExecutor(), () -> ipBannBearbeiten(ip, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent));
+        }
         Objects.requireNonNull(scopeSelektor, "Der Scope-Selektor darf nicht null sein.");
         if (istIpDurchOnlineSchutzBlockiert(ip)) {
             LOG.warn("ipBannBearbeiten für {} abgewiesen: Online-Spieler mit dieser IP ist geschützt.", ip);
@@ -268,10 +284,10 @@ public final class IpBanService {
             historyService.hinzufuegen(HistoryType.IP_BAN_EDIT, ausfuehrer, neu.ip(),
                     neu.grund(), ablaufAm, neu.scope(), herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("IP-Bann-Edit-History für {} konnte nicht geschrieben werden (Bann bleibt aktiv).", ip, e);
+            LOG.warn("IP-Bann-Edit-History für {} konnte nicht geschrieben werden.", ip, e);
         }
         kickHelper.onlineSpielerMitIpKickenMitScreen(neu.ip(), neu.grund(), ausfuehrer, dauerMillis, ablaufAm,
-                MessageKeys.SCREEN_IP_BANN, ProtectionService.IgnoreTyp.BAN, neu.scope());
+                MessageKeys.SCREEN_IP_BANN, ProtectionService.IgnoreTyp.BAN, neu.scope(), () -> istAktuell(neu));
         broadcastService.senden(MessageKeys.BROADCAST_BAN_IP, platzhalter, silent);
         logWriter.schreiben(HistoryType.IP_BAN_EDIT, ausfuehrer, neu.ip(),
                 "Grund: " + neu.grund() + ", Dauer: " + dauerText + ", Ablauf: " + ablaufText
@@ -304,6 +320,9 @@ public final class IpBanService {
 
     public Optional<IpBanRecord> ipEntbannen(String ip, String ausfuehrer,
                                              ServerScope scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(ipBanRepository.ioExecutor(), () -> ipEntbannen(ip, ausfuehrer, scope, herkunft, silent));
+        }
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         long jetzt = System.currentTimeMillis();
         Optional<IpBanRecord> aktiv = ipBanRepository.finden(ip, scope)
@@ -347,7 +366,7 @@ public final class IpBanService {
                     "IP-Bann aufgehoben (Grund war: " + record.grund() + ")", null,
                     record.scope(), herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("Unban-IP-History für {} konnte nicht geschrieben werden (Unban bleibt wirksam).", record.ip(), e);
+            LOG.warn("Unban-IP-History für {} konnte nicht geschrieben werden.", record.ip(), e);
         }
         broadcastService.senden(MessageKeys.BROADCAST_UNBAN_IP, platzhalter, silent);
         logWriter.schreiben(HistoryType.UNBAN_IP, ausfuehrer, record.ip(),
@@ -356,6 +375,9 @@ public final class IpBanService {
     }
 
     public int bereinigeAbgelaufeneMitHistory(String ausfuehrer) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(ipBanRepository.ioExecutor(), () -> bereinigeAbgelaufeneMitHistory(ausfuehrer));
+        }
         long jetzt = System.currentTimeMillis();
         java.util.List<IpBanRecord> kandidaten;
         try {
@@ -376,6 +398,9 @@ public final class IpBanService {
     }
 
     public boolean bereinigeAblauf(String ip, String ausfuehrer) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(ipBanRepository.ioExecutor(), () -> bereinigeAblauf(ip, ausfuehrer));
+        }
 
         boolean einerEntfernt = false;
         for (IpBanRecord kandidat : List.copyOf(ipBanRepository.alleFuer(ip))) {

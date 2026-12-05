@@ -4,6 +4,7 @@ import de.lightrixx.punish.model.HistoryEntry;
 import de.lightrixx.punish.model.ReportRecord;
 import de.lightrixx.punish.net.Protokoll;
 import de.lightrixx.punish.storage.Karten;
+import de.lightrixx.punish.storage.SpeicherTransaktion;
 
 import java.net.URI;
 import java.util.ArrayList;
@@ -97,8 +98,10 @@ public final class ModerationsDienst {
     private final ModerationsSpeicher pruefSpeicher;
     private final VelocityKonfiguration config;
     private final LongSupplier zeit;
-    private final Map<Long, Fall> faelle = new LinkedHashMap<>();
-    private final Map<Long, Pruefung> pruefungen = new LinkedHashMap<>();
+    private volatile Map<Long, Fall> faelle = new LinkedHashMap<>();
+    private final Object fallTeilnehmer = new Object();
+    private volatile Map<Long, Pruefung> pruefungen = new LinkedHashMap<>();
+    private final Object pruefTeilnehmer = new Object();
     private final ThreadLocal<List<Ereignis>> erfassung = new ThreadLocal<>();
     private long letzteWartung;
     private Boolean letzterKlartext;
@@ -116,16 +119,34 @@ public final class ModerationsDienst {
         this.zeit = Objects.requireNonNull(zeit);
     }
 
+    private Map<Long, Fall> fallBestand() {
+        return SpeicherTransaktion.karte(fallTeilnehmer, faelle);
+    }
+
+    private Map<Long, Pruefung> pruefBestand() {
+        return SpeicherTransaktion.karte(pruefTeilnehmer, pruefungen);
+    }
+
+    synchronized <T> T bestaetigt(java.util.function.Supplier<T> arbeit) {
+        return SpeicherTransaktion.ausfuehren(fallSpeicher.ioExecutor(), () -> {
+            SpeicherTransaktion.sichereArbeitskarte(fallTeilnehmer, faelle,
+                    (vorher, geaendert) -> { }, neu -> faelle = neu);
+            SpeicherTransaktion.sichereArbeitskarte(pruefTeilnehmer, pruefungen,
+                    (vorher, geaendert) -> { }, neu -> pruefungen = neu);
+            return arbeit.get();
+        });
+    }
+
     public synchronized void laden() {
         fallSpeicher.laden();
         pruefSpeicher.laden();
         for (var map : fallSpeicher.alle()) {
             Fall fall = Fall.lesen(map);
-            faelle.put(fall.id(), fall);
+            fallBestand().put(fall.id(), fall);
         }
         for (var map : pruefSpeicher.alle()) {
             Pruefung pruefung = Pruefung.lesen(map);
-            pruefungen.put(pruefung.id(), pruefung);
+            pruefBestand().put(pruefung.id(), pruefung);
         }
         wartung();
     }
@@ -155,7 +176,7 @@ public final class ModerationsDienst {
     }
 
     public synchronized Fall erstellen(UUID uuid, String name, String titel, String autor) {
-        if (faelle.size() >= 20_000) {
+        if (fallBestand().size() >= 20_000) {
             throw new IllegalStateException("Fall-Limit erreicht. Daten sichern und Aufbewahrung prüfen.");
         }
         Fall fall = new Fall(fallSpeicher.naechsteId(), uuid, name, text(titel, 256), zeit.getAsLong(),
@@ -165,7 +186,7 @@ public final class ModerationsDienst {
     }
 
     public synchronized Fall fall(long id) {
-        Fall fall = faelle.get(id);
+        Fall fall = fallBestand().get(id);
         if (fall == null) {
             throw new IllegalArgumentException("Fall #" + id + " wurde nicht gefunden.");
         }
@@ -173,7 +194,7 @@ public final class ModerationsDienst {
     }
 
     public synchronized List<Fall> faelle(UUID uuid) {
-        return faelle.values().stream().filter(f -> uuid == null || f.uuid().equals(uuid))
+        return fallBestand().values().stream().filter(f -> uuid == null || f.uuid().equals(uuid))
                 .sorted(Comparator.comparingLong(Fall::id).reversed()).toList();
     }
 
@@ -208,7 +229,11 @@ public final class ModerationsDienst {
     }
 
     public synchronized void report(ReportRecord report) {
-        Fall fall = faelle.values().stream().filter(f -> f.eintraege().stream()
+        if (!SpeicherTransaktion.istGesichert(fallTeilnehmer)) {
+            bestaetigt(() -> { report(report); return null; });
+            return;
+        }
+        Fall fall = fallBestand().values().stream().filter(f -> f.eintraege().stream()
                 .anyMatch(e -> e.typ().equals("REPORT") && e.referenz() == report.id())).findFirst().orElse(null);
         if (fall == null) {
             fall = erstellen(report.zielUuid(), report.zielName(), report.grund(), report.reporterName());
@@ -259,12 +284,15 @@ public final class ModerationsDienst {
 
     public synchronized long anzahlRegel(UUID uuid, String regel, long fensterMillis) {
         long seit = zeit.getAsLong() - fensterMillis;
-        return faelle.values().stream().filter(f -> f.uuid().equals(uuid) && f.regel().equals(regel)
+        return fallBestand().values().stream().filter(f -> f.uuid().equals(uuid) && f.regel().equals(regel)
                 && f.angewendet() >= seit && f.angewendet() > 0).count();
     }
 
     public synchronized Fall katalogAngewendet(UUID uuid, String name, Strafkatalog.Regel regel,
                                                int stufe, long fallId, String autor, List<Ereignis> ereignisse) {
+        if (!SpeicherTransaktion.istGesichert(fallTeilnehmer)) {
+            return bestaetigt(() -> katalogAngewendet(uuid, name, regel, stufe, fallId, autor, ereignisse));
+        }
         Fall fall = fallId > 0 ? fall(fallId) : erstellen(uuid, name, regel.grund(), autor);
         if (!fall.uuid().equals(uuid) || fall.geschlossen() || !fall.regel().isBlank()) {
             throw new IllegalStateException("Der Fall kann keine weitere Katalog-Strafe aufnehmen.");
@@ -281,11 +309,14 @@ public final class ModerationsDienst {
     }
 
     public synchronized Pruefung treffer(UUID uuid, String name, Protokoll.ChatfilterTreffer treffer) {
+        if (!SpeicherTransaktion.istGesichert(pruefTeilnehmer)) {
+            return bestaetigt(() -> treffer(uuid, name, treffer));
+        }
         wartung();
-        if (pruefungen.size() >= 20_000) {
-            long aeltesteId = pruefungen.keySet().iterator().next();
-            pruefungen.remove(aeltesteId);
+        if (pruefBestand().size() >= 20_000) {
+            long aeltesteId = pruefBestand().keySet().iterator().next();
             pruefSpeicher.entfernenWenn(m -> Karten.zahl(m, "id", 0) == aeltesteId);
+            pruefBestand().remove(aeltesteId);
         }
         Pruefung p = new Pruefung(pruefSpeicher.naechsteId(), uuid, name, zeit.getAsLong(), treffer.kanal(),
                 treffer.quelle(), treffer.bewertung(), treffer.textHash(),
@@ -297,7 +328,7 @@ public final class ModerationsDienst {
 
     public synchronized Pruefung pruefung(long id) {
         wartung();
-        Pruefung p = pruefungen.get(id);
+        Pruefung p = pruefBestand().get(id);
         if (p == null) {
             throw new IllegalArgumentException("Prüfeintrag #" + id + " wurde nicht gefunden oder ist abgelaufen.");
         }
@@ -306,7 +337,7 @@ public final class ModerationsDienst {
 
     public synchronized List<Pruefung> pruefungen(UUID uuid) {
         wartung();
-        return pruefungen.values().stream().filter(p -> uuid == null || uuid.equals(p.uuid()))
+        return pruefBestand().values().stream().filter(p -> uuid == null || uuid.equals(p.uuid()))
                 .sorted(Comparator.comparingLong(Pruefung::id).reversed()).toList();
     }
 
@@ -345,7 +376,7 @@ public final class ModerationsDienst {
         if (!belege.isEmpty()) {
             long verbleibend = 0;
             for (Object roh : belege) {
-                Pruefung p = pruefungen.get(Long.parseLong(String.valueOf(roh)));
+                Pruefung p = pruefBestand().get(Long.parseLong(String.valueOf(roh)));
                 if (p == null || !p.uuid().equals(ausloeser.uuid())) {
                     return false;
                 }
@@ -364,13 +395,19 @@ public final class ModerationsDienst {
         if (letzterKlartext != null && letzterKlartext == klartext && jetzt - letzteWartung < 60_000L) {
             return;
         }
-        letzteWartung = jetzt;
-        letzterKlartext = klartext;
+        if (!SpeicherTransaktion.istGesichert(pruefTeilnehmer)) {
+            bestaetigt(() -> { wartung(); return null; });
+            return;
+        }
+        SpeicherTransaktion.verzoegere(() -> {
+            letzteWartung = jetzt;
+            letzterKlartext = klartext;
+        });
         long seit = jetzt - config.chatfilterPruefungAufbewahrungTage() * 86_400_000L;
-        pruefungen.values().removeIf(p -> p.zeit() < seit);
         pruefSpeicher.entfernenWenn(m -> Karten.zahl(m, "zeit", 0) < seit);
+        pruefBestand().values().removeIf(p -> p.zeit() < seit);
         if (!config.chatfilterKlartextUbertragen()) {
-            for (var p : List.copyOf(pruefungen.values())) {
+            for (var p : List.copyOf(pruefBestand().values())) {
                 if (!p.text().isEmpty()) {
                     speichern(new Pruefung(p.id(), p.uuid(), p.name(), p.zeit(), p.kanal(), p.quelle(), p.score(), p.hash(),
                             "", p.beobachtung(), p.status(), p.bearbeiter(), p.aktionen()));
@@ -380,13 +417,21 @@ public final class ModerationsDienst {
     }
 
     private void speichern(Fall fall) {
-        faelle.put(fall.id(), fall);
+        if (!SpeicherTransaktion.istGesichert(fallTeilnehmer)) {
+            bestaetigt(() -> { speichern(fall); return null; });
+            return;
+        }
         fallSpeicher.speichern(fall.id(), fall.alsMap());
+        fallBestand().put(fall.id(), fall);
     }
 
     private void speichern(Pruefung pruefung) {
-        pruefungen.put(pruefung.id(), pruefung);
+        if (!SpeicherTransaktion.istGesichert(pruefTeilnehmer)) {
+            bestaetigt(() -> { speichern(pruefung); return null; });
+            return;
+        }
         pruefSpeicher.speichern(pruefung.id(), pruefung.alsMap());
+        pruefBestand().put(pruefung.id(), pruefung);
     }
 
     public static String beweisLink(String roh) {

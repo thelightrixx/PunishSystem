@@ -71,10 +71,19 @@ class VerstossHistoryKoaleszierungTest {
         assertTrue(angekommen.await(5, TimeUnit.SECONDS),
                 "IO-Thread muss den blockierten Auftrag angenommen haben.");
 
-        verstossRepository.hinzufuegen(uuid, "Steve", "Spam", "Mod", VerstossStufe.MEDIUM);
-        historyRepository.hinzufuegenNeu(HistoryType.VERSTOSS_ADD, "Mod", uuid, "Steve", "Spam", null);
-
-        blockiert.countDown();
+        var schreiben = java.util.concurrent.CompletableFuture.runAsync(() ->
+                SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
+                    verstossRepository.hinzufuegen(uuid, "Steve", "Spam", "Mod", VerstossStufe.MEDIUM);
+                    historyRepository.hinzufuegenNeu(HistoryType.VERSTOSS_ADD, "Mod", uuid, "Steve", "Spam", null);
+                    return null;
+                }));
+        try {
+            org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.TimeoutException.class,
+                    () -> schreiben.get(100, TimeUnit.MILLISECONDS));
+        } finally {
+            blockiert.countDown();
+        }
+        schreiben.get(5, TimeUnit.SECONDS);
         assertTrue(ioExecutor.warteAufIdle(5, TimeUnit.SECONDS));
 
         File verstoessDatei = new File(new File(temp, "verstoesse"), uuid + ".yml");

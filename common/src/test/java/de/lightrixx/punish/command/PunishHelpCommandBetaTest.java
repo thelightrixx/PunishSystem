@@ -79,6 +79,41 @@ class PunishHelpCommandBetaTest {
     }
 
     @Test
+    void hilfeZeigtBefehleAuchMitZulaessigenEinzelrechten() {
+        Konfiguration config = config();
+        var befehl = new PunishHelpCommand(new MessageService(config), config,
+                mock(ProtectionService.class), mock(PlayerCache.class), mock(SpielerVerzeichnis.class));
+        List<Component> empfangen = new ArrayList<>();
+        var sender = senderMitRechten(empfangen, Set.of("punish.help", "punish.status.server",
+                "punish.history.server", "punish.verstoss.edit", "punish.chatfilter.sync", "punish.setup"));
+
+        befehl.ausfuehren(sender, new String[0]);
+
+        String text = textAller(empfangen);
+        assertTrue(text.contains("punish-status (psstatus)"));
+        assertTrue(text.contains("punish-history (pshistory)"));
+        assertTrue(text.contains("punish-edit (psedit)"));
+        assertTrue(text.contains("chatfilter "));
+        assertTrue(text.contains("punish-setup (pssetup)"));
+        assertFalse(text.contains("pscheck "));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "punish.verstoss.add", "punish.verstoss.remove", "punish.verstoss.clear"})
+    void verstossEinzelrechteZeigenDenVorhandenenBefehl(String recht) {
+        Konfiguration config = config();
+        var befehl = new PunishHelpCommand(new MessageService(config), config,
+                mock(ProtectionService.class), mock(PlayerCache.class), mock(SpielerVerzeichnis.class));
+        List<Component> empfangen = new ArrayList<>();
+
+        befehl.ausfuehren(senderMitRechten(empfangen, Set.of("punish.help", recht)), new String[0]);
+
+        assertTrue(textAller(empfangen).contains("verstoss (verstoß)"));
+        assertFalse(textAller(empfangen).contains("punish-edit (psedit)"));
+    }
+
+    @Test
     void alleInternenBefehle_ohneBetaMarker() {
         Konfiguration config = config();
         var befehl = new PunishHelpCommand(new MessageService(config), config,

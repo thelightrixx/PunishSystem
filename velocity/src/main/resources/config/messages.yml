@@ -92,7 +92,7 @@ messages:
   # Version
   punish-version: "<gray>PunishSystem <white>%version% <gray>by <white>lightrixx"
   punish-version-server: "<gray>Server <white>%server%<gray>: <white>%version%"
-  punish-version-server-leer: "<gray>Keine Bridge-Version gemeldet. Prüfe, ob die Bridge installiert und mindestens ein Spieler auf dem Backend online ist."
+  punish-version-server-leer: "<gray>Keine Bridge-Version gemeldet. Bridge-Verbindung und Secret prüfen; ohne Direkttunnel muss ein Spieler auf dem Backend online sein."
   punish-version-verwendung: "<yellow>Verwendung: <white>/punish-version [server|proxy] <gray>– ohne Angabe werden Proxy und Server angezeigt."
 
   # Update (/punish-update)
@@ -114,7 +114,7 @@ messages:
   punish-help-kopf: "<yellow>PunishSystem <gray>by <white>lightrixx <yellow>– Befehle:"
   punish-help-eintrag: "<gray>• <green>/%befehl% <gray>%nutzung%"
   punish-help-leer: "<gray>Keine Befehle für deine Rechte verfügbar."
-  punish-help-fuss: "<gray>PunishSystem by <white>lightrixx <gray>• Tipp: <white>--global <gray>oder <white>--server <gray>anhängen, Details per TAB. <gray>Weitere Befehle: <white>/chatfilter <gray>(KI), <white>/alts <gray>(Heuristik), <white>/punish-gui<gray>."
+  punish-help-fuss: "<gray>PunishSystem by <white>lightrixx <gray>• Tipp: <white>--global <gray>oder <white>--server=lobby <gray>anhängen, Details per TAB. <gray>Weitere Befehle: <white>/chatfilter <gray>(KI), <white>/alts <gray>(Heuristik), <white>/punish-gui<gray>."
 
   # Straf-Vorlagen (/punish)
   punish-vorlage-kopf: "<yellow>Straf-Vorlagen <gray>(/punish <Spieler> <Vorlage>):"
@@ -146,7 +146,7 @@ messages:
 
   # Verstoß-System
   syntax-verstoss: "<red>Verwendung: /verstoss add <Spieler> <Grund> [level=low|medium|high] | remove <Spieler> <Nr> | clear <Spieler> (Bearbeiten via /punish-edit)"
-  syntax-punish-edit: "<red>Verwendung: /punish-edit show <typ> <Spieler|IP> [Nr] | /punish-edit <typ> <Spieler|IP> [Nr] grund=<Text> [level=low|medium|high] [dauer=7d] [--global|--server] (Typen: verstoss, warn, note, ban, mute, timeout, ban-ip, mute-ip, timeout-ip)"
+  syntax-punish-edit: "<red>Verwendung: /punish-edit show <typ> <Spieler|IP> [Nr] | /punish-edit <typ> <Spieler|IP> [Nr] grund=<Text> [level=low|medium|high] [dauer=7d] [--global|--server=NAME] (Typen: verstoss, warn, note, ban, mute, timeout, ban-ip, mute-ip, timeout-ip)"
   punish-edit-kein-feld: "<red>Es wurde kein änderbares Feld angegeben. Nutze z. B. <white>grund=...<red>, <white>level=...<red> oder <white>dauer=...<red>. Datum und Ausführer sind gesperrt."
   syntax-warn: "<red>Verwendung: /warn <Spieler> <Grund> | add <Spieler> <Grund> | delete <Spieler> <Nr> | list <Spieler> (Bearbeiten via /punish-edit)"
   warn-nicht-gefunden: "<red>Warnung <white>#%id% <red>von <white>%spieler% <red>existiert nicht."
@@ -231,7 +231,7 @@ messages:
 
   # Pardon
   pardon-auto-hinweis: "<yellow>Hinweis: Die Verstöße von <white>%spieler% <yellow>bleiben bestehen – der nächste Verstoß löst sofort einen neuen Auto-Bann aus."
-  pardon-scope-fehlt: "<red>Bitte den Scope ausdrücklich angeben: <white>/pardon <Spieler> --global<red> oder <white>--server <Server><red>."
+  pardon-scope-fehlt: "<red>Bitte den Scope ausdrücklich angeben: <white>/pardon <Spieler> --global<red> oder <white>--server=NAME<red>."
   ban-speicher-fehler: "<red>Die Strafe konnte nicht dauerhaft gespeichert werden und wurde zurückgenommen. Bitte den Fehler im Log prüfen."
   ban-rollback-fehler: "<red>Die Strafe konnte nicht dauerhaft gespeichert werden und der automatische Rollback ist fehlgeschlagen. Bitte den Bann-Status prüfen und ggf. manuell aufheben."
   delete-ip-syntax: "<red>Verwendung: /punish-delete-ip <Spieler|IP>"
@@ -249,19 +249,19 @@ messages:
   punish-status-aktiv-leer: "<green>Keine aktiven Strafen für %ziel%."
   punish-status-verstoss-zeile: "<gray>• <white>%spieler% <gray>(<white>%anzahl% Einträge<gray>) – zuletzt: <white>[%stufe%] %grund% <gray>(%datum%)"
   punish-status-mehr: "<gray>… und <white>%anzahl% <gray>weitere (Filter verfeinern, z. B. filter:bans)."
-  punish-status-syntax: "<red>Verwendung: /punish-status [self|Spieler|server] [filter:all|bans|mutes|timeouts|freezes|verstoesse|warns|ipbans|ipmutes|iptimeouts] [Seite] [--global|--server|--unbekannt]"
+  punish-status-syntax: "<red>Verwendung: /punish-status [self|Spieler|server] [filter:all|bans|mutes|timeouts|freezes|verstoesse|warns|ipbans|ipmutes|iptimeouts] [Seite] [--global|--server=NAME|--unbekannt]"
   punish-status-filter-ungueltig: "<red>Unbekannter Filter: <white>%filter%<red>. Gültig: <white>all, bans, mutes, timeouts, freezes, verstoesse, warns, ipbans, ipmutes, iptimeouts<red>."
 
   # Punish History Ansicht (nur Verlauf)
   punish-history-kopf: "<yellow>History für <white>%ziel% <yellow>(Filter: <white>%filter%<yellow>, Seite <white>%seite%/%seiten%<yellow>)"
   punish-history-verlauf-kopf: "<yellow>Verlauf (<white>%anzahl%<yellow>, Seite <white>%seite%/%seiten%<yellow>):"
   punish-history-verlauf-leer: "<green>Kein Verlauf für %ziel% gefunden."
-  punish-history-syntax: "<red>Verwendung: /punish-history [self|Spieler|server] [filter:all|bans|mutes|timeouts|freezes|verstoesse|warns|kicks|ipbans|ipmutes|iptimeouts] [Seite] [--global|--server|--unbekannt]"
+  punish-history-syntax: "<red>Verwendung: /punish-history [self|Spieler|server] [filter:all|bans|mutes|timeouts|freezes|verstoesse|warns|kicks|ipbans|ipmutes|iptimeouts] [Seite] [--global|--server=NAME|--unbekannt]"
   punish-history-filter-ungueltig: "<red>Unbekannter Filter: <white>%filter%<red>. Gültig: <white>all, bans, mutes, timeouts, freezes, verstoesse, warns, kicks, ipbans, ipmutes, iptimeouts<red>."
   ip-ungueltig: "<red>Ungültige IP-Adresse: <white>%ip%<red>."
 
   # Alt-Accounts (/alts)
-  alts-syntax: "<red>Verwendung: /alts <Spieler|IP> [--global|--server|--unbekannt]"
+  alts-syntax: "<red>Verwendung: /alts <Spieler|IP> [--global|--server=NAME|--unbekannt]"
   alts-kopf: "<yellow>Alt-Accounts für <white>%spieler% <yellow>(IP <white>%ip%<yellow>, <white>%anzahl%<yellow>)%ipstatus% <gray>(IP-Heuristik, kein Beweis)"
   alts-eintrag: "<gray>• <white>%spieler% <gray>| zuletzt: <white>%zuletzt% <gray>| Ban: %banstatus%"
   alts-ban-frei: "<green>kein Ban"
@@ -280,7 +280,7 @@ messages:
 
   # Report-System
   syntax-report: "<red>Verwendung: /report <Spieler> <Grund>"
-  syntax-reports: "<red>Verwendung: /reports [offen|alle] | info <Id> | accept <Id> | deny <Id> [Grund] | close <Id> [Grund] | delete <Id>"
+  syntax-reports: "<red>Verwendung: /reports list [offen|alle] | info <Id> | accept <Id> | deny <Id> [Grund] | close <Id> [Grund] | delete <Id>"
   report-erfolg: "<green>Dein Report <white>#%id% <green>gegen <white>%spieler% <green>wurde aufgenommen. Danke für deine Meldung!"
   report-selbst: "<red>Du kannst dich nicht selbst melden."
   report-cooldown: "<red>Bitte warte noch <white>%verbleibend% <red>bevor du erneut meldest."
@@ -301,10 +301,10 @@ messages:
 
   # Chatfilter (/chatfilter)
   chatfilter-syntax: "<red>Verwendung: /chatfilter <on|off|ai_on|ai_off|add <Wort>|remove <Wort>|list|test <Text>|sync> <gray>(KI-Stufe)"
-  chatfilter-an: "<green>Chatfilter auf allen Servern eingeschaltet (Laufzeit, bis Neustart/Reload)."
-  chatfilter-aus: "<yellow>Chatfilter auf allen Servern ausgeschaltet (Laufzeit, bis Neustart/Reload)."
-  chatfilter-ai-an: "<green>Chatfilter-KI auf allen Servern eingeschaltet (Laufzeit, bis Neustart/Reload)."
-  chatfilter-ai-aus: "<yellow>Chatfilter-KI auf allen Servern ausgeschaltet, Wortliste läuft weiter (Laufzeit, bis Neustart/Reload)."
+  chatfilter-an: "<green>Einschalten des Chatfilters an die Bridges gesendet. Backend-Status prüfen; gespeicherte Schalter bleiben bei Reload und Neustart erhalten."
+  chatfilter-aus: "<yellow>Ausschalten des Chatfilters an die Bridges gesendet. Backend-Status prüfen; gespeicherte Schalter bleiben bei Reload und Neustart erhalten."
+  chatfilter-ai-an: "<green>Einschalten der Chatfilter-KI an die Bridges gesendet. Backend-Status prüfen; gespeicherte Schalter bleiben bei Reload und Neustart erhalten."
+  chatfilter-ai-aus: "<yellow>Ausschalten der Chatfilter-KI an die Bridges gesendet. Backend-Status prüfen; gespeicherte Schalter bleiben bei Reload und Neustart erhalten."
   chatfilter-add-erfolg: "<green>Wort <white>%wort% <green>an <white>%server% <green>übernommen (sofort aktiv, dauerhaft gespeichert)."
   chatfilter-wort-ungueltig: "<red>Ungültiges Wort (2-50 Zeichen, keine Umbrüche)."
   chatfilter-sync-start: "<green>Modell-Sync an alle Server angestoßen (nur Server mit abweichendem Stand laden)."

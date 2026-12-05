@@ -67,7 +67,7 @@ commands:
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   mute:
     description: Mutet einen Spieler (wird an den Proxy weitergeleitet).
-    usage: /mute <Spieler> <Dauer> [Grund] [--global|--server]
+    usage: /mute <Spieler> <Dauer> [Grund] [--global|--server=NAME]
     permission: punish.mute
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   unmute:
@@ -77,7 +77,7 @@ commands:
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   mute-ip:
     description: Mutet eine IP (wird an den Proxy weitergeleitet).
-    usage: /mute-ip <IP|Spieler> <Dauer> [Grund] [--global|--server]
+    usage: /mute-ip <IP|Spieler> <Dauer> [Grund] [--global|--server=NAME]
     aliases: [muteip]
     permission: punish.muteip
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
@@ -99,7 +99,7 @@ commands:
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   punish-status:
     description: Zeigt aktive Strafen (wird an den Proxy weitergeleitet).
-    usage: /punish-status [Spieler] [filter:...] [--global|--server]
+    usage: /punish-status [Spieler] [filter:...] [--global|--server=NAME]
     aliases: [psstatus]
     permission: punish.status
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
@@ -110,22 +110,22 @@ commands:
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   ban:
     description: Bannt einen Spieler (wird an den Proxy weitergeleitet).
-    usage: /ban <Spieler> <Dauer> [Grund] [--global|--server]
+    usage: /ban <Spieler> <Dauer> [Grund] [--global|--server=NAME]
     permission: punish.ban
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   permabann:
     description: Bannt einen Spieler permanent (wird an den Proxy weitergeleitet).
-    usage: /permabann <Spieler> [Grund] [--global|--server]
+    usage: /permabann <Spieler> [Grund] [--global|--server=NAME]
     permission: punish.permabann
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   ban-ip:
     description: Bannt eine IP (wird an den Proxy weitergeleitet).
-    usage: /ban-ip <IP|Spieler> [Dauer] [Grund] [--global|--server]
+    usage: /ban-ip <IP|Spieler> [Dauer] [Grund] [--global|--server=NAME]
     permission: punish.banip
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   unban-ip:
     description: Entbannt eine IP (wird an den Proxy weitergeleitet).
-    usage: /unban-ip <IP|Spieler> [--global|--server|--unbekannt]
+    usage: /unban-ip <IP|Spieler> [--global|--server=NAME|--unbekannt]
     permission: punish.unbanip
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   ban-all:
@@ -151,35 +151,35 @@ commands:
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   pardon:
     description: Entbannt einen Spieler (wird an den Proxy weitergeleitet).
-    usage: /pardon <Spieler> [--global|--server|--unbekannt]
+    usage: /pardon <Spieler> [--global|--server=NAME|--unbekannt]
     aliases: [unban]
     permission: punish.pardon
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   pardon-all:
     description: Entbannt alle Spieler (wird an den Proxy weitergeleitet).
-    usage: /pardon-all confirm [Grund] [--global|--server]
+    usage: /pardon-all confirm [Grund] [--global|--server=NAME]
     aliases: [unban-all]
     permission: punish.pardonall
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   timeout:
     description: Verhängt einen Timeout (wird an den Proxy weitergeleitet).
-    usage: /timeout <Spieler> <Dauer> [Grund] [--global|--server]
+    usage: /timeout <Spieler> <Dauer> [Grund] [--global|--server=NAME]
     permission: punish.timeout
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   untimeout:
     description: Hebt einen Timeout auf (wird an den Proxy weitergeleitet).
-    usage: /untimeout <Spieler> [--global|--server|--unbekannt]
+    usage: /untimeout <Spieler> [--global|--server=NAME|--unbekannt]
     permission: punish.untimeout
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   timeout-ip:
     description: Verhängt einen IP-Timeout (wird an den Proxy weitergeleitet).
-    usage: /timeout-ip <IP|Spieler> <Dauer> [Grund] [--global|--server]
+    usage: /timeout-ip <IP|Spieler> <Dauer> [Grund] [--global|--server=NAME]
     aliases: [timeoutip]
     permission: punish.timeoutip
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   untimeout-ip:
     description: Hebt einen IP-Timeout auf (wird an den Proxy weitergeleitet).
-    usage: /untimeout-ip <IP|Spieler> [--global|--server|--unbekannt]
+    usage: /untimeout-ip <IP|Spieler> [--global|--server=NAME|--unbekannt]
     aliases: [untimeoutip]
     permission: punish.untimeoutip
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
@@ -195,12 +195,12 @@ commands:
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   freeze:
     description: Friert einen Spieler ein (wird an den Proxy weitergeleitet).
-    usage: /freeze <Spieler> [Dauer] [Grund] [--global|--server]
+    usage: /freeze <Spieler> [Dauer] [Grund] [--global|--server=NAME]
     permission: punish.freeze
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   unfreeze:
     description: Hebt einen Freeze auf (wird an den Proxy weitergeleitet).
-    usage: /unfreeze <Spieler> [--global|--server|--unbekannt]
+    usage: /unfreeze <Spieler> [--global|--server=NAME|--unbekannt]
     permission: punish.unfreeze
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   verstoss:
@@ -217,7 +217,7 @@ commands:
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   punish-edit:
     description: Bearbeitet Strafen (wird an den Proxy weitergeleitet).
-    usage: /punish-edit <Typ> <Ziel> [Nr] [Felder] [--global|--server]
+    usage: /punish-edit <Typ> <Ziel> [Nr] [Felder] [--global|--server=NAME]
     aliases: [psedit]
     permission: punish.edit
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
@@ -247,13 +247,13 @@ commands:
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   punish-history:
     description: Zeigt den Strafverlauf (wird an den Proxy weitergeleitet).
-    usage: /punish-history [Spieler] [filter:...] [Seite] [--global|--server]
+    usage: /punish-history [Spieler] [filter:...] [Seite] [--global|--server=NAME]
     aliases: [pshistory]
     permission: punish.history
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   alts:
     description: Zeigt Alt-Accounts anhand der IP mit Ban-Status (wird an den Proxy weitergeleitet).
-    usage: /alts <Spieler|IP> [--global|--server|--unbekannt]
+    usage: /alts <Spieler|IP> [--global|--server=NAME|--unbekannt]
     permission: punish.alts
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   report:
@@ -264,7 +264,7 @@ commands:
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
   reports:
     description: Zeigt offene Reports (wird an den Proxy weitergeleitet).
-    usage: /reports [offen|alle] | info <Id> | accept <Id> | deny <Id> [Grund] | close <Id> [Grund] | delete <Id>
+    usage: /reports list [offen|alle] | info <Id> | accept <Id> | deny <Id> [Grund] | close <Id> [Grund] | delete <Id>
     aliases: [reportlist]
     permission: punish.reports
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."

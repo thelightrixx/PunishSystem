@@ -105,6 +105,58 @@ class MysqlEchtIntegrationTest {
     }
 
     @Test
+    void ipAnonymisierungUndHistorieUeberstehenNeustart() {
+        var offline = org.mockito.Mockito.mock(de.lightrixx.punish.core.OfflineVerzeichnis.class);
+        var cache = new de.lightrixx.punish.storage.PlayerCache(mysql, io, offline);
+        UUID uuid = UUID.randomUUID();
+        UUID anderer = UUID.randomUUID();
+        long jetzt = System.currentTimeMillis();
+        cache.aktualisieren(new de.lightrixx.punish.model.CachedPlayer(uuid, "Steve", "192.0.2.1", jetzt));
+        cache.aktualisieren(new de.lightrixx.punish.model.CachedPlayer(uuid, "Steve", "192.0.2.2", jetzt + 1));
+        cache.aktualisieren(new de.lightrixx.punish.model.CachedPlayer(anderer, "Alex", "192.0.2.1", jetzt + 2));
+        assertTrue(io.warteAufIdle(10, TimeUnit.SECONDS));
+        assertEquals(2, cache.findeNachIpMitHistorie("192.0.2.1").size());
+
+        assertEquals(1, cache.anonymisiereIpUndHistorie("192.0.2.1"));
+
+        var neu = new de.lightrixx.punish.storage.PlayerCache(mysql, io, offline);
+        neu.laden();
+        assertTrue(neu.findeNachIpMitHistorie("192.0.2.1").isEmpty());
+        assertEquals("192.0.2.2", neu.finden(uuid).orElseThrow().letzteIp());
+        assertEquals("unbekannt", neu.finden(anderer).orElseThrow().letzteIp());
+        assertEquals(jetzt + 2, neu.finden(anderer).orElseThrow().zuletztGesehen());
+    }
+
+    @Test
+    void fehlgeschlageneGesamtaktionHinterlaesstKeineSqlArchive() throws Exception {
+        UUID uuid = UUID.randomUUID();
+        var history = new HistoryRepository(mysql, io);
+        var alt = java.util.stream.LongStream.rangeClosed(1L, 1000L)
+                .mapToObj(id -> new HistoryEntry(id, HistoryType.WARN_ADD, "Team", "Ziel", "Alt",
+                        1_000_000L + id, null, true)).toList();
+        history.migrationImport(java.util.Map.of(uuid, alt));
+        assertTrue(io.warteAufIdle(10, TimeUnit.SECONDS));
+
+        assertThrows(IllegalStateException.class, () -> de.lightrixx.punish.storage.SpeicherTransaktion.ausfuehren(io, () -> {
+            history.hinzufuegenNeu(HistoryType.WARN_ADD, "Team", uuid, "Ziel", "Neu", null);
+            io.ausfuehren(() -> { throw new IllegalStateException("Nachfolgender Schreibauftrag fehlgeschlagen"); });
+            return null;
+        }));
+
+        try (var verbindung = mysql.verbindung(); var statement = verbindung.prepareStatement(
+                "SELECT COUNT(*) FROM " + MysqlSchema.T_HISTORY_ARCHIV + " WHERE schluessel = ?")) {
+            statement.setString(1, uuid.toString());
+            try (var ergebnis = statement.executeQuery()) {
+                assertTrue(ergebnis.next());
+                assertEquals(0L, ergebnis.getLong(1), "Eine fehlgeschlagene Aktion darf keine Archive erzeugen");
+            }
+        }
+        var neu = new HistoryRepository(mysql, io);
+        neu.laden();
+        assertEquals(alt, neu.alleSchluessel().get(uuid));
+    }
+
+    @Test
     @DisplayName("Alle Strafarten überstehen den echten MySQL-Rundlauf feldgenau")
     void alleStrafartenRundlauf() throws Exception {
         UUID global = UUID.fromString("11111111-1111-4111-8111-111111111111");

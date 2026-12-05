@@ -26,6 +26,43 @@ import static org.mockito.Mockito.*;
 
 class FehlerpfadTest {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"accept", "deny", "close", "delete"})
+    void reportSchreibfehlerErreichtDenAusfuehrenden(String aktion) {
+        var messages = mock(MessageService.class);
+        var reports = mock(de.lightrixx.punish.service.ReportService.class);
+        when(reports.schliessen(anyLong(), any(), anyString(), anyString(), anyBoolean()))
+                .thenThrow(new IllegalStateException("Speichern fehlgeschlagen"));
+        when(reports.entfernen(anyLong(), anyString()))
+                .thenThrow(new IllegalStateException("Löschen fehlgeschlagen"));
+        var befehl = new ReportsCommand(messages, config(), neutralerSchutz(), mock(PlayerCache.class),
+                reports, leeresVerzeichnis());
+
+        befehl.ausfuehren(sender(), new String[]{aktion, "1"});
+
+        verify(messages).senden(any(), eq(MessageKeys.AKTION_FEHLGESCHLAGEN));
+        verify(messages, never()).senden(any(), eq(MessageKeys.REPORT_ACCEPT_ERFOLG), anyMap());
+        verify(messages, never()).senden(any(), eq(MessageKeys.REPORT_CLOSE_ERFOLG), anyMap());
+        verify(messages, never()).senden(any(), eq(MessageKeys.REPORT_DELETE_ERFOLG), anyMap());
+    }
+
+    @Test
+    void verstossSpeicherfehlerWirdNichtAlsAktiverAutoBannAusgegeben() {
+        var uuid = UUID.randomUUID();
+        var messages = mock(MessageService.class);
+        var verstoesse = mock(de.lightrixx.punish.service.VerstossService.class);
+        var fehler = new IllegalStateException("Speichern fehlgeschlagen");
+        when(verstoesse.hinzufuegen(eq(uuid), anyString(), anyString(), anyString(), any(), anyBoolean(), any()))
+                .thenThrow(fehler);
+        var befehl = new VerstossCommand(messages, config(), neutralerSchutz(), cacheMit(uuid),
+                verstoesse, mock(de.lightrixx.punish.core.AuftragsPlaner.class), leeresVerzeichnis());
+
+        org.junit.jupiter.api.Assertions.assertSame(fehler,
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                        () -> befehl.ausfuehren(sender(), new String[]{"add", "Ziel", "Spam"})));
+        verify(messages, never()).senden(any(), eq(MessageKeys.AUTO_BANN_AKTIV), anyMap());
+    }
+
     private BefehlsSender sender() {
         BefehlsSender sender = mock(BefehlsSender.class);
         when(sender.hatRecht(anyString())).thenReturn(true);
@@ -176,5 +213,27 @@ class FehlerpfadTest {
         verify(planer).aufgabeAsync(any(Runnable.class));
         org.junit.jupiter.api.Assertions.assertFalse(ausgefuehrt.get(),
                 "Ohne abgeschlossene Schutzprüfung darf die Aktion nicht laufen");
+    }
+
+    @Test
+    void asynchronerSpeicherfehlerErreichtDenAusfuehrenden() {
+        var messages = mock(MessageService.class);
+        var schutz = neutralerSchutz();
+        when(schutz.pruefeSchutzSofort(any(UUID.class), any())).thenReturn(Optional.empty());
+        var planer = mock(de.lightrixx.punish.core.AuftragsPlaner.class);
+        var ziel = new CachedPlayer(UUID.randomUUID(), "Ziel", "1.2.3.4", System.currentTimeMillis());
+        PunishCommand befehl = new BanCommand(messages, config(), schutz, mock(PlayerCache.class),
+                mock(BanService.class), new TimeParser(), planer, leeresVerzeichnis());
+        var sender = sender();
+        befehl.mitSchutz(sender, new String[0], ziel, ProtectionService.IgnoreTyp.BAN,
+                () -> { throw new IllegalStateException("Speicherfehler"); });
+        var async = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        verify(planer).aufgabeAsync(async.capture());
+        async.getValue().run();
+        var fortsetzung = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        verify(planer).aufgabe(fortsetzung.capture());
+
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> fortsetzung.getValue().run());
+        verify(messages).senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
     }
 }

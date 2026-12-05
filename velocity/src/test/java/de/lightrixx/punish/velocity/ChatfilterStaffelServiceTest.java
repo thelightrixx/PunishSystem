@@ -62,6 +62,22 @@ class ChatfilterStaffelServiceTest {
     }
 
     @Test
+    void fehlgeschlageneStaffelAktionWirdBeimNaechstenTrefferErneutVersucht() {
+        when(konfiguration.chatfilterStaffel()).thenReturn(List.of(
+                new ChatfilterStaffelService.Stufe(1, ChatfilterStaffelService.Aktion.WARN, 0L, null)));
+        when(warnService.hinzufuegen(any(), anyString(), anyString(), anyString()))
+                .thenThrow(new IllegalStateException("Speicherung fehlgeschlagen"))
+                .thenReturn(new de.lightrixx.punish.model.WarnRecord(1, "Notch", "Grund", "Chatfilter",
+                        System.currentTimeMillis()));
+
+        melde();
+        melde();
+        melde();
+
+        verify(warnService, times(2)).hinzufuegen(eq(uuid), eq("Notch"), anyString(), eq("Chatfilter"));
+    }
+
+    @Test
     void fuenfTreffer_loesenWarnAus() {
         for (int i = 0; i < 4; i++) {
             melde();

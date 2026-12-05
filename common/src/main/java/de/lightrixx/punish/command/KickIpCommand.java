@@ -163,6 +163,9 @@ public final class KickIpCommand extends PunishCommand {
             java.util.Set<String> vorschlaege = new java.util.LinkedHashSet<>();
             try {
                 for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
+                    if (sender == null || !sender.hatRecht(Permissions.PUNISH_ALTS.node())) {
+                        break;
+                    }
                     if (online == null || online.ip() == null || online.ip().isBlank()
                             || online.ip().equalsIgnoreCase("unbekannt")) {
                         continue;

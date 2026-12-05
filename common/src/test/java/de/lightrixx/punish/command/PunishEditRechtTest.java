@@ -80,6 +80,16 @@ class PunishEditRechtTest {
     }
 
     @Test
+    void einzelnesVerstossEditRechtMachtDenBefehlSichtbar() {
+        var befehl = befehl();
+        var sender = senderMit(Set.of(Permissions.PUNISH_VERSTOSS_EDIT.node()));
+        assertTrue(befehl.hatRecht(sender, new String[]{"verstoss", "Steve", "1", "grund=Spam"}));
+        assertTrue(befehl.sichtbarFuer(sender));
+        assertTrue(befehl.vervollstaendigen(sender, new String[]{""}).contains("verstoss"));
+        assertFalse(befehl.hatRecht(sender, new String[]{"ban", "Steve"}));
+    }
+
+    @Test
     void nullSenderAbgelehnt() {
         assertFalse(befehl().hatRecht(null, new String[]{"ban", "X"}));
     }

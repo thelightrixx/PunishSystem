@@ -33,6 +33,63 @@ class AutoBannSnapshotFehlerTest {
     private Konfiguration config;
     private AuftragsPlaner planer;
 
+    @Test
+    void alterAblaufTaskDarfNeuenTaskNichtEntfernen() {
+        UUID uuid = UUID.randomUUID();
+        long jetzt = System.currentTimeMillis();
+        var alt = new BanRecord(uuid, "Steve", "Alt", "System", jetzt, jetzt + 60000L, true);
+        var neu = new BanRecord(uuid, "Steve", "Neu", "System", jetzt, jetzt + 120000L, true);
+        var aktuell = new java.util.concurrent.atomic.AtomicReference<>(alt);
+        when(banRepository.alle()).thenAnswer(a -> List.of(aktuell.get()));
+        when(banRepository.finden(org.mockito.ArgumentMatchers.eq(uuid), any()))
+                .thenAnswer(a -> Optional.of(aktuell.get()));
+        var auftraege = new java.util.ArrayList<Runnable>();
+        var taskAlt = mock(de.lightrixx.punish.core.GeplanteAufgabe.class);
+        var taskNeu = mock(de.lightrixx.punish.core.GeplanteAufgabe.class);
+        when(planer.spaeter(any(), org.mockito.ArgumentMatchers.anyLong())).thenAnswer(a -> {
+            auftraege.add(a.getArgument(0));
+            return auftraege.size() == 1 ? taskAlt : taskNeu;
+        });
+        service.planeAlleAktivenAutoBanns();
+        aktuell.set(neu);
+        service.planeAlleAktivenAutoBanns();
+
+        auftraege.get(0).run();
+        service.shutdown();
+
+        verify(taskNeu).abbrechen();
+        verify(banRepository, never()).entbannenWenn(any(), any(), any());
+    }
+
+    @Test
+    void verzoegertesAbbrechenDarfNurDenErfasstenTaskStoppen() {
+        UUID uuid = UUID.randomUUID();
+        long jetzt = System.currentTimeMillis();
+        var alt = new BanRecord(uuid, "Steve", "Alt", "System", jetzt, jetzt + 60000L, true);
+        var neu = new BanRecord(uuid, "Steve", "Neu", "System", jetzt, jetzt + 120000L, true);
+        var aktuell = new java.util.concurrent.atomic.AtomicReference<>(alt);
+        when(banRepository.alle()).thenAnswer(a -> List.of(aktuell.get()));
+        when(banRepository.finden(org.mockito.ArgumentMatchers.eq(uuid), any()))
+                .thenAnswer(a -> Optional.of(aktuell.get()));
+        var taskAlt = mock(de.lightrixx.punish.core.GeplanteAufgabe.class);
+        var taskNeu = mock(de.lightrixx.punish.core.GeplanteAufgabe.class);
+        when(planer.spaeter(any(), org.mockito.ArgumentMatchers.anyLong())).thenReturn(taskAlt, taskNeu);
+        service.planeAlleAktivenAutoBanns();
+
+        de.lightrixx.punish.storage.SpeicherTransaktion.ausfuehren(null, () -> {
+            de.lightrixx.punish.storage.SpeicherTransaktion.verzoegere(() -> {
+                aktuell.set(neu);
+                service.planeAlleAktivenAutoBanns();
+            });
+            service.abbrechen(uuid);
+            return null;
+        });
+
+        verify(taskNeu, never()).abbrechen();
+        service.shutdown();
+        verify(taskNeu).abbrechen();
+    }
+
     @BeforeEach
     void setup() {
         banRepository = mock(BanRepository.class);

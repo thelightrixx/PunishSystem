@@ -196,13 +196,18 @@ public final class BridgeDiagnosticsBefehl implements CommandExecutor, TabComple
         try {
             if (!muteCache.istJeSynchronisiert()) {
                 return new Zeile("Proxy-Sync", false,
-                        "noch kein Sync (Proxy erreichbar? mind. 1 Spieler online?)");
+                        "noch kein Sync (Direkttunnel oder Plugin-Kanal zum Proxy prüfen)");
             }
-            long alter = System.currentTimeMillis() - muteCache.letzteSyncMillis();
-            boolean ok = alter <= SYNC_WARN_MILLIS;
+            long jetzt = System.currentTimeMillis();
+            long alter = jetzt - muteCache.letzteSyncMillis();
+            long kontaktAlter = jetzt - Math.max(muteCache.letzteSyncMillis(), kanal.letzteProxyBestaetigungMillis());
+            // Ein unveränderter Cache benötigt zwischen den Vollabgleichen keine
+            // erneute Übertragung. Die HELLO-Quittung bestätigt den laufenden Kontakt.
+            boolean ok = kontaktAlter <= SYNC_WARN_MILLIS;
             return new Zeile("Proxy-Sync", ok,
-                    ok ? "synchronisiert vor " + Math.max(1L, alter / 1000L) + "s"
-                            : "letzter Sync vor " + (alter / 60000L) + " Min (Proxy-Neustart?)");
+                    "Abgleich vor " + Math.max(1L, alter / 1000L) + "s; Proxy-Kontakt vor "
+                            + Math.max(1L, kontaktAlter / 1000L) + "s"
+                            + (ok ? "" : " (Verbindung prüfen)"));
         } catch (Exception e) {
             return new Zeile("Proxy-Sync", false, "Sync-Status nicht lesbar");
         }

@@ -11,7 +11,7 @@ public final class TunnelSignatur {
     public static final int LAENGE = 32;
     public static final int MINDESTLAENGE = 16;
 
-    private static final String KDF_KONTEXT = "punish-tunnel-v7:";
+    private static final String KDF_KONTEXT = "punish-tunnel-v8:";
 
     /**
      * Richtungsgebundene Schlüsselableitung. Proxy und Bridge leiten aus dem

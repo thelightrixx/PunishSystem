@@ -351,7 +351,8 @@ public final class PunishStatusCommand extends PunishCommand {
             aktivAnzahl += verstoesse.size();
         }
         List<WarnRecord> warns = filter.zeigtWarns() && warnService != null
-                ? warnService.findeWarns(zielUuid)
+                ? warnService.findeWarns(zielUuid).stream()
+                        .filter(w -> w != null && w.istAktiv(jetzt, configManager.warnAblaufMillis())).toList()
                 : List.of();
         if (!warns.isEmpty()) {
             aktivZeilen.add(messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATUS_WARNS_KOPF, Map.of(
@@ -523,6 +524,10 @@ public final class PunishStatusCommand extends PunishCommand {
         if (filter.zeigtVerstoesse()) {
             var proSpieler = verstossRepository.alle().entrySet().stream()
                     .filter(e -> e.getKey() != null)
+                    .filter(e -> e.getValue() != null)
+                    .map(e -> Map.entry(e.getKey(), e.getValue().stream()
+                            .filter(v -> v != null && v.istAktiv(jetzt, configManager.verstossStufenDauerMillis(v.stufe())))
+                            .toList()))
                     .filter(e -> e.getValue() != null && !e.getValue().isEmpty())
                     .sorted(Comparator.<Map.Entry<UUID, List<VerstossRecord>>>comparingInt(
                             e -> e.getValue().size()).reversed()
@@ -544,6 +549,9 @@ public final class PunishStatusCommand extends PunishCommand {
         if (filter.zeigtWarns() && warnRepository != null) {
             var proSpielerWarn = warnRepository.alle().entrySet().stream()
                     .filter(e -> e.getKey() != null)
+                    .filter(e -> e.getValue() != null)
+                    .map(e -> Map.entry(e.getKey(), e.getValue().stream()
+                            .filter(w -> w != null && w.istAktiv(jetzt, configManager.warnAblaufMillis())).toList()))
                     .filter(e -> e.getValue() != null && !e.getValue().isEmpty())
                     .sorted(Comparator.<Map.Entry<UUID, List<WarnRecord>>>comparingInt(
                             e -> e.getValue().size()).reversed()
@@ -871,7 +879,10 @@ public final class PunishStatusCommand extends PunishCommand {
 
         if (!darfFremd) {
             if (!hatZiel) {
-                return filtere(List.of("self"), aktuell);
+                List<String> ziele = new ArrayList<>();
+                if (sender.hatRecht(Permissions.PUNISH_OWN.node())) { ziele.add("self"); }
+                if (sender.hatRecht(Permissions.PUNISH_STATUS_SERVER.node())) { ziele.add("server"); }
+                return filtere(ziele, aktuell);
             }
             if (!hatFilter) {
                 return filtere(FILTER_VORSCHLAEGE, aktuell);

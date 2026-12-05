@@ -39,6 +39,28 @@ class ChatfilterKonfigurationTest {
     }
 
     @Test
+    void laufzeitSchalterErhaltenEineBeschaedigteDateiUndDenBisherigenSpiegel() throws Exception {
+        schreibeConfig("chatfilter:\n  laufzeit-filter: false\n  laufzeit-ki: true\n");
+        konfiguration.laden();
+        String beschaedigt = "chatfilter: [nicht geschlossen\n# eigene Einstellungen\n";
+        schreibeConfig(beschaedigt);
+
+        assertFalse(konfiguration.speichereLaufzeitSchalter(true, false));
+
+        assertEquals(beschaedigt, Files.readString(datenOrdner.toPath().resolve("config/chatfilter.yml")));
+        assertEquals(false, konfiguration.leseLaufzeitFilter());
+        assertEquals(true, konfiguration.leseLaufzeitKi());
+    }
+
+    @Test
+    void uebergrosserMaxZeichenWertWirdVorDerVerengungBegrenzt() throws Exception {
+        schreibeConfig("chatfilter:\n  max-zeichen: 4294967796\n");
+        konfiguration.laden();
+
+        assertEquals(2000, konfiguration.maxZeichen());
+    }
+
+    @Test
     void abgleichErgaenztKommentareUndBehaeltLokaleLaufzeitSchalter() throws Exception {
         when(plugin.getResource("config/chatfilter.yml")).thenAnswer(aufruf ->
                 getClass().getResourceAsStream("/config/chatfilter.yml"));

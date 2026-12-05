@@ -276,11 +276,15 @@ public final class VelocitySetupBefehl extends PunishCommand {
         Files.createDirectories(ordner);
         String dateiname = server.replaceAll("[^A-Za-z0-9_-]", "_");
         Path ziel = ordner.resolve("bridge-" + dateiname + ".yml");
+        var optionen = new org.yaml.snakeyaml.DumperOptions();
+        optionen.setDefaultScalarStyle(org.yaml.snakeyaml.DumperOptions.ScalarStyle.DOUBLE_QUOTED);
+        optionen.setSplitLines(false);
+        var yaml = new org.yaml.snakeyaml.Yaml(optionen);
         String inhalt = "# PunishSystemBridge - Setup für '" + server + "'\n"
                 + "# In plugins/PunishSystemBridge/config/general.yml übernehmen.\n"
                 + "netzwerk:\n"
-                + "  server-name: \"" + server + "\"\n"
-                + "  tunnel-secret: \"" + secret + "\"\n";
+                + "  server-name: " + yaml.dump(server).stripTrailing() + "\n"
+                + "  tunnel-secret: " + yaml.dump(secret).stripTrailing() + "\n";
         Files.writeString(ziel, inhalt, StandardCharsets.UTF_8);
         return ziel;
     }

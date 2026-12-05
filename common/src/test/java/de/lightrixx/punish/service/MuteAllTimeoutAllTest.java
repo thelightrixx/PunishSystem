@@ -148,6 +148,25 @@ class MuteAllTimeoutAllTest {
         TimeoutService service = timeoutService(setup, repository);
         assertEquals(1, service.timeoutAufhebenAlle("Fehler", "Konsole", ServerScope.UNBEKANNT_WERT));
     }
+
+    @Test
+    void timeoutAlleAktualisiertDieGesamtenKontexteNurEinmal() {
+        var verzeichnis = mock(SpielerVerzeichnis.class);
+        when(verzeichnis.onlineSpieler()).thenReturn(List.of(
+                new OnlineSpieler(UUID.randomUUID(), "Eins", "203.0.113.1", false),
+                new OnlineSpieler(UUID.randomUUID(), "Zwei", "203.0.113.2", false),
+                new OnlineSpieler(UUID.randomUUID(), "Drei", "203.0.113.3", false)));
+        when(verzeichnis.darfDirektAusfuehren()).thenReturn(true);
+        var repository = mock(TimeoutRepository.class);
+        when(repository.timeoutAlleWennFrei(any())).thenAnswer(inv -> List.copyOf(inv.getArgument(0)));
+        var service = timeoutService(new Setup(verzeichnis, mock(ProtectionService.class), null, null, null), repository);
+        var aktualisierungen = new java.util.concurrent.atomic.AtomicInteger();
+        service.beobachterHinzufuegen(aktualisierungen::incrementAndGet);
+
+        assertEquals(3, service.timeoutAlle(60_000L, "Test", "Konsole", null,
+                ServerScope.global(), "lobby").anzahl());
+        assertEquals(1, aktualisierungen.get());
+    }
     @Test
     void hoeherrangigeSpielerWerdenBeiMassenaktionenUndVorschauUebersprungen() {
         UUID mod = UUID.randomUUID();

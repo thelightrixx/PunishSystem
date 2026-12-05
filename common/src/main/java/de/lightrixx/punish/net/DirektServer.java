@@ -1,0 +1,112 @@
+package de.lightrixx.punish.net;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+
+/** Optionaler Proxy-Listener. Unbekannte Backends erhalten keine authentifizierte Sitzung. */
+public final class DirektServer implements AutoCloseable {
+    private static final Logger LOG = LoggerFactory.getLogger(DirektServer.class);
+    private final ServerSocket listener;
+    private final ConcurrentHashMap<String, DirektVerbindung> verbunden = new ConcurrentHashMap<>();
+    private final Set<Socket> sockets = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<Socket, Long> anmeldeFristen = new ConcurrentHashMap<>();
+    private final AtomicBoolean geschlossen = new AtomicBoolean();
+    private final Semaphore plaetze;
+
+    public DirektServer(String host, int port, int maximum, Function<String, TunnelSitzung> sitzungen,
+                        BiConsumer<String, byte[]> empfang, java.util.function.Consumer<String> anmeldung) throws IOException {
+        plaetze = new Semaphore(Math.clamp(maximum, 1, 256));
+        listener = new ServerSocket();
+        try {
+            listener.setReuseAddress(true);
+            listener.bind(new InetSocketAddress(host, port), 32);
+            listener.setSoTimeout(1000);
+        } catch (IOException | RuntimeException e) {
+            listener.close();
+            throw e;
+        }
+        Thread.ofVirtual().name("punish-tunnel-annehmen").start(() -> {
+            while (!geschlossen.get()) {
+                long jetzt = System.nanoTime();
+                anmeldeFristen.forEach((socket, frist) -> {
+                    if (jetzt - frist >= 0) {
+                        try { socket.close(); }
+                        catch (IOException e) { LOG.debug("Abgelaufene Tunnel-Anmeldung schließen fehlgeschlagen.", e); }
+                    }
+                });
+                try {
+                    Socket socket = listener.accept();
+                    if (!plaetze.tryAcquire()) { socket.close(); continue; }
+                    sockets.add(socket);
+                    anmeldeFristen.put(socket, System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10));
+                    Thread.ofVirtual().name("punish-tunnel-lesen").start(() -> {
+                        String name = null;
+                        DirektVerbindung verbindung = null;
+                        try (socket) {
+                            if (geschlossen.get()) { return; }
+                            socket.setSoTimeout(5000);
+                            byte[] erstes = DirektVerbindung.lesen(new DataInputStream(socket.getInputStream()), 256);
+                            name = TunnelSitzung.anmeldeName(erstes);
+                            TunnelSitzung sitzung = sitzungen.apply(name);
+                            if (sitzung == null) { throw new IOException("Unbekannte Bridge."); }
+                            verbindung = new DirektVerbindung(socket, sitzung);
+                            var kanal = verbindung;
+                            String backend = name;
+                            verbindung.laufen(erstes, false, () -> {
+                                anmeldeFristen.remove(socket);
+                                var alt = verbunden.put(backend, kanal);
+                                if (alt != null) { alt.close(); }
+                                anmeldung.accept(backend);
+                                LOG.info("Direkttunnel zu '{}' verbunden.", backend);
+                            }, paket -> empfang.accept(backend, paket));
+                        } catch (IOException | RuntimeException e) {
+                            if (!geschlossen.get()) { LOG.debug("Direkttunnel-Verbindung beendet.", e); }
+                        } finally {
+                            if (verbindung != null) {
+                                verbindung.close();
+                                if (name != null && verbunden.remove(name, verbindung) && !geschlossen.get()) {
+                                    LOG.info("Direkttunnel zu '{}' getrennt; Plugin-Kanal bleibt verfügbar.", name);
+                                }
+                            }
+                            sockets.remove(socket);
+                            anmeldeFristen.remove(socket);
+                            plaetze.release();
+                        }
+                    });
+                } catch (java.net.SocketTimeoutException e) {
+                    // Die Annahmeschleife prüft auch ohne neue Verbindungen absolute Anmeldefristen.
+                } catch (IOException e) {
+                    if (!geschlossen.get()) { LOG.warn("Direkttunnel kann keine Verbindung annehmen.", e); }
+                }
+            }
+        });
+    }
+
+    public int port() { return listener.getLocalPort(); }
+    public boolean istVerbunden(String name) { var kanal = verbunden.get(name); return kanal != null && kanal.bereit(); }
+    public boolean senden(String name, byte[] paket) { var kanal = verbunden.get(name); return kanal != null && kanal.senden(paket); }
+    public void trennen(String name) { var kanal = verbunden.remove(name); if (kanal != null) { kanal.close(); } }
+
+    @Override public void close() {
+        if (!geschlossen.compareAndSet(false, true)) { return; }
+        try { listener.close(); }
+        catch (IOException e) { LOG.debug("Direkttunnel-Listener schließen fehlgeschlagen.", e); }
+        verbunden.values().forEach(DirektVerbindung::close);
+        verbunden.clear();
+        for (Socket socket : sockets) {
+            try { socket.close(); }
+            catch (IOException e) { LOG.debug("Direkttunnel-Socket schließen fehlgeschlagen.", e); }
+        }
+    }
+}

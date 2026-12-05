@@ -27,8 +27,9 @@ public final class BukkitAuftragsPlaner implements AuftragsPlaner {
 
     private GeplanteAufgabe registrieren(java.util.concurrent.atomic.AtomicReference<BukkitTask> ref, BukkitTask task) {
         ref.set(task);
+        aktiveTasks.add(task);
         if (geschlossen.get()) {
-
+            aktiveTasks.remove(task);
             try {
                 task.cancel();
             } catch (IllegalStateException e) {
@@ -36,8 +37,6 @@ public final class BukkitAuftragsPlaner implements AuftragsPlaner {
             }
             return new BukkitAufgabe(task);
         }
-        aktiveTasks.add(task);
-
         if (!scheduler.isCurrentlyRunning(task.getTaskId()) && !scheduler.isQueued(task.getTaskId())) {
             aktiveTasks.remove(task);
         }
@@ -185,7 +184,7 @@ public final class BukkitAuftragsPlaner implements AuftragsPlaner {
         return geschlossen.get();
     }
 
-    private static final class BukkitAufgabe implements GeplanteAufgabe {
+    private final class BukkitAufgabe implements GeplanteAufgabe {
         private final BukkitTask task;
 
         private BukkitAufgabe(BukkitTask task) {
@@ -199,7 +198,9 @@ public final class BukkitAuftragsPlaner implements AuftragsPlaner {
             }
             try {
                 task.cancel();
+                aktiveTasks.remove(task);
             } catch (IllegalStateException e) {
+                aktiveTasks.remove(task);
                 LOG.debug("Task war bereits beendet.", e);
             }
         }

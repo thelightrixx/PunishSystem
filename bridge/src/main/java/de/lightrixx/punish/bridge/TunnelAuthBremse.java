@@ -62,6 +62,8 @@ final class TunnelAuthBremse {
 
     private void globalenFehlschlag(long jetzt) {
         if (globalesFensterStart == 0L || jetzt - globalesFensterStart > FENSTER_MILLIS) {
+            spielerZustaende.entrySet().removeIf(e -> e.getValue().sperreBis <= jetzt
+                    && jetzt - e.getValue().fensterStart > FENSTER_MILLIS);
             globalesFensterStart = jetzt;
             globaleFehler.set(0);
         }

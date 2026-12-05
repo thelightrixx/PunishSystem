@@ -1,11 +1,84 @@
 package de.lightrixx.punish.update;
 
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 public final class GithubUpdateService {
 
+    private static final Set<String> ERLAUBTE_HOSTS = Set.of("api.github.com", "github.com",
+            "release-assets.githubusercontent.com", "objects.githubusercontent.com");
+    private static final HangarUpdateService.HttpAbruf STANDARD_ABRUF = new HangarUpdateService.HttpAbruf() {
+        private final java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
+                .connectTimeout(Duration.ofSeconds(20))
+                .build();
+
+        @Override
+        public String leseText(String url) throws Exception {
+            return new String(ladeBytes(url, 512L * 1024L), java.nio.charset.StandardCharsets.UTF_8);
+        }
+
+        @Override
+        public byte[] ladeBytes(String url, long maxBytes) throws Exception {
+            java.net.URI ziel = java.net.URI.create(url);
+            pruefeDownloadZiel(ziel);
+            long frist = System.nanoTime() + TimeUnit.MINUTES.toNanos(10);
+            for (int sprung = 0; sprung <= 3; sprung++) {
+                long rest = frist - System.nanoTime();
+                if (rest <= 0L) {
+                    throw new java.util.concurrent.TimeoutException("GitHub-Download-Zeitlimit überschritten.");
+                }
+                var request = java.net.http.HttpRequest.newBuilder(ziel)
+                        .timeout(Duration.ofNanos(rest))
+                        .header("User-Agent", "PunishSystem-Update (https://github.com/thelightrixx/PunishSystem)")
+                        .GET()
+                        .build();
+                var response = client.send(request,
+                        java.net.http.HttpResponse.BodyHandlers.ofInputStream());
+                int status = response.statusCode();
+                if (status >= 300 && status < 400) {
+                    String zielKopf = response.headers().firstValue("Location").orElse("");
+                    response.body().close();
+                    if (zielKopf.isBlank()) {
+                        throw new IllegalStateException("GitHub-Umleitung ohne Ziel.");
+                    }
+                    java.net.URI neu = ziel.resolve(zielKopf);
+                    pruefeDownloadZiel(neu);
+                    ziel = neu;
+                    continue;
+                }
+                if (status < 200 || status >= 300) {
+                    response.body().close();
+                    throw new IllegalStateException("HTTP " + status);
+                }
+                byte[] body = BegrenzterDownload.lesen(response.body(), maxBytes,
+                        Duration.ofNanos(frist - System.nanoTime()));
+                if (body.length < 1) {
+                    throw new IllegalStateException("Unerwartete GitHub-Download-Größe.");
+                }
+                return body;
+            }
+            throw new IllegalStateException("Zu viele GitHub-Umleitungen.");
+        }
+    };
+
     private GithubUpdateService() {
+    }
+
+    public static HangarUpdateService.HttpAbruf standardAbruf() {
+        return STANDARD_ABRUF;
+    }
+
+    private static void pruefeDownloadZiel(java.net.URI ziel) {
+        if (ziel == null || !"https".equalsIgnoreCase(ziel.getScheme())
+                || ziel.getUserInfo() != null || (ziel.getPort() != -1 && ziel.getPort() != 443)
+                || ziel.getHost() == null
+                || ERLAUBTE_HOSTS.stream().noneMatch(host -> host.equalsIgnoreCase(ziel.getHost()))) {
+            throw new IllegalArgumentException("GitHub-Download-Ziel ist nicht erlaubt.");
+        }
     }
 
     public static HangarUpdateService.ReleaseInfo pruefe(String repository, boolean vorab,

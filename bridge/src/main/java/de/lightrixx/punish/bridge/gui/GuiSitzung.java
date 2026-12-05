@@ -173,9 +173,9 @@ public final class GuiSitzung {
 
     /**
      * Entfernt trailing Scope-/Silent-Flag-Tokens aus dem Grund-Text. Das GUI-Scope-Flag wird
-     * in {@link #baueZeile()} angehängt und von hinten ausgewertet, sodass das am weitesten
-     * links stehende Flag gewinnt – Flag-Tokens im Grund würden die GUI-Auswahl still
-     * überschreiben. Bewusst lokal umgesetzt: Der Bridge-Shade schließt `command/**` aus.
+     * in {@link #baueZeile()} angehängt. Zusätzliche Scope-Flags im Grund würden der
+     * GUI-Auswahl widersprechen und den Befehl ungültig machen. Bewusst lokal
+     * umgesetzt: Der Bridge-Shade schließt `command/**` aus.
      */
     private static String bereinigeGrund(String grund) {
         if (grund == null || grund.isEmpty()) {

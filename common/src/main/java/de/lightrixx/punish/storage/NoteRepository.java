@@ -34,7 +34,7 @@ public final class NoteRepository {
     private static final String SCHLUESSEL_AUSFUEHRER = "ausfuehrer";
     private static final String SCHLUESSEL_ERSTELLT_AM = "erstellt-am";
 
-    private volatile ConcurrentHashMap<UUID, List<NoteRecord>> notizen = new ConcurrentHashMap<>();
+    private volatile Map<UUID, List<NoteRecord>> notizen = new ConcurrentHashMap<>();
 
     private volatile ConcurrentHashMap<UUID, List<Object>> rohQuarantaene = new ConcurrentHashMap<>();
     private final File notizenOrdner;
@@ -57,6 +57,26 @@ public final class NoteRepository {
         this.yamlSpeicher = null;
     }
 
+
+    public IoExecutor ioExecutor() {
+        return ioExecutor;
+    }
+
+    private Map<UUID, List<NoteRecord>> bestand() {
+        return SpeicherTransaktion.karte(this, notizen);
+    }
+
+    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+        return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
+            SpeicherTransaktion.sichereArbeitskarte(this, notizen, (vorher, geaendert) -> {
+            for (var key : geaendert) {
+                persistiere(key);
+            }
+            }, neu -> notizen = neu);
+            return arbeit.get();
+        });
+    }
+
     public boolean istMysql() {
         return mysql != null;
     }
@@ -77,7 +97,7 @@ public final class NoteRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            int alteGroesse = notizen.values().stream().filter(Objects::nonNull).mapToInt(liste -> Objects.requireNonNull(liste).size()).sum();
+            int alteGroesse = bestand().values().stream().filter(Objects::nonNull).mapToInt(liste -> Objects.requireNonNull(liste).size()).sum();
             File[] dateien = notizenOrdner.listFiles((verzeichnis, name) -> name != null && name.endsWith(DATEI_ENDUNG));
             if (dateien == null) {
                 LOG.info("Es wurden keine Notiz-Dateien gefunden.");
@@ -124,20 +144,23 @@ public final class NoteRepository {
                 }
             }
             LOG.info("Es wurden {} Notizen für {} Spieler aus den Dateien geladen.",
-                    gesamtAnzahl, notizen.size());
+                    gesamtAnzahl, bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
     }
 
     public NoteRecord hinzufuegen(UUID spielerUuid, String spielerName, String text, String ausfuehrer) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> hinzufuegen(spielerUuid, spielerName, text, ausfuehrer));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(spielerName, "Der Spielername darf nicht null sein.");
         Objects.requireNonNull(text, "Der Text darf nicht null sein.");
         Objects.requireNonNull(ausfuehrer, "Der Ausführende darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
-            List<NoteRecord> neueListe = notizen.compute(spielerUuid, (uuid, alte) -> {
+            List<NoteRecord> neueListe = bestand().compute(spielerUuid, (uuid, alte) -> {
                 List<NoteRecord> basis = (alte == null) ? List.of() : alte;
                 int groessteGueltige = basis.stream()
                         .filter(eintrag -> eintrag != null)
@@ -146,7 +169,10 @@ public final class NoteRepository {
                 for (Object roh : rohQuarantaene.getOrDefault(spielerUuid, List.of())) {
                     if (roh instanceof java.util.Map<?, ?> karte
                             && karte.get(SCHLUESSEL_NUMMER) instanceof Number zahl) {
-                        groessteQuarantaene = Math.max(groessteQuarantaene, zahl.intValue());
+                        long nummer = zahl.longValue();
+                        if (nummer > 0 && nummer <= Integer.MAX_VALUE) {
+                            groessteQuarantaene = Math.max(groessteQuarantaene, (int) nummer);
+                        }
                     }
                 }
                 int neueNummer = Math.max(groessteGueltige, groessteQuarantaene) + 1;
@@ -170,11 +196,14 @@ public final class NoteRepository {
     }
 
     public Optional<NoteRecord> entfernen(UUID spielerUuid, int nummer) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entfernen(spielerUuid, nummer));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
             AtomicReference<NoteRecord> entfernt = new AtomicReference<>();
-            notizen.computeIfPresent(spielerUuid, (uuid, alte) -> {
+            bestand().computeIfPresent(spielerUuid, (uuid, alte) -> {
                 List<NoteRecord> verbleibend = new ArrayList<>();
                 for (NoteRecord notiz : alte) {
                     if (notiz == null) {
@@ -199,12 +228,15 @@ public final class NoteRepository {
     }
 
     public Optional<NoteRecord> bearbeiten(UUID spielerUuid, int nummer, String neuerText) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> bearbeiten(spielerUuid, nummer, neuerText));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(neuerText, "Der neue Text darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
             AtomicReference<NoteRecord> bearbeitet = new AtomicReference<>();
-            notizen.computeIfPresent(spielerUuid, (uuid, alte) -> {
+            bestand().computeIfPresent(spielerUuid, (uuid, alte) -> {
                 List<NoteRecord> neuListe = new ArrayList<>();
                 for (NoteRecord notiz : alte) {
                     if (notiz == null) {
@@ -232,19 +264,19 @@ public final class NoteRepository {
 
     public List<NoteRecord> finden(UUID spielerUuid) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
-        List<NoteRecord> liste = notizen.get(spielerUuid);
+        List<NoteRecord> liste = bestand().get(spielerUuid);
         return liste == null ? List.of() : List.copyOf(liste);
     }
 
     public int anzahl(UUID spielerUuid) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
-        List<NoteRecord> liste = notizen.get(spielerUuid);
+        List<NoteRecord> liste = bestand().get(spielerUuid);
         return liste == null ? 0 : liste.size();
     }
 
     public java.util.Map<UUID, List<NoteRecord>> alle() {
         java.util.Map<UUID, List<NoteRecord>> kopie = new java.util.HashMap<>();
-        notizen.forEach((uuid, liste) -> {
+        bestand().forEach((uuid, liste) -> {
             if (uuid != null && liste != null && !liste.isEmpty()) {
                 kopie.put(uuid, List.copyOf(liste));
             }
@@ -317,7 +349,7 @@ public final class NoteRepository {
                 }
             }
             notizen = fertig;
-            LOG.info("Es wurden {} Notizen für {} Spieler aus MySQL geladen.", gesamt, notizen.size());
+            LOG.info("Es wurden {} Notizen für {} Spieler aus MySQL geladen.", gesamt, bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -383,7 +415,7 @@ public final class NoteRepository {
     }
 
     private void persistiere(UUID spielerUuid) {
-        List<NoteRecord> momentan = notizen.get(spielerUuid);
+        List<NoteRecord> momentan = bestand().get(spielerUuid);
         final List<NoteRecord> snapshot = (momentan == null) ? null : List.copyOf(momentan);
         if (mysql != null) {
             final List<NoteRecord> effektiv = (snapshot == null) ? List.of() : snapshot;
@@ -404,25 +436,17 @@ public final class NoteRepository {
     }
 
     private void sichereLoeschung(File datei) {
+        if (!datei.exists()) {
+            return;
+        }
+        java.nio.file.Path quelle = datei.toPath();
+        java.nio.file.Path backup = quelle.resolveSibling(
+                datei.getName() + ".deleted-" + UUID.randomUUID() + ".bak");
         try {
-            if (!datei.exists()) {
-                return;
-            }
-            java.nio.file.Path quelle = datei.toPath();
-            java.nio.file.Path backup = quelle.resolveSibling(
-                    datei.getName() + ".deleted-" + System.currentTimeMillis() + ".bak");
-            try {
-                java.nio.file.Files.move(quelle, backup,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                LOG.debug("Notiz-Datei {} als {} gesichert.", datei.getName(), backup.getFileName());
-                rotiereDeletedBackups(datei.getParentFile(), datei.getName());
-            } catch (java.io.IOException e) {
-                if (!datei.delete()) {
-                    LOG.warn("Die Notiz-Datei {} konnte nicht gelöscht werden.", datei.getAbsolutePath());
-                }
-            }
-        } catch (Exception e) {
-            LOG.warn("Sichere Löschung von {} fehlgeschlagen.", datei, e);
+            DateiSicherung.entferneMitSicherung(quelle, backup);
+            rotiereDeletedBackups(datei.getParentFile(), datei.getName());
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Notiz-Datei konnte nicht mit Sicherung entfernt werden: " + datei, e);
         }
     }
 
@@ -481,7 +505,7 @@ public final class NoteRepository {
                 continue;
             }
             try {
-                int nummer = eintrag.get(SCHLUESSEL_NUMMER) instanceof Number zahl ? zahl.intValue() : 0;
+                int nummer = Math.toIntExact(Karten.zahl(eintrag, SCHLUESSEL_NUMMER, 0L));
                 String spielerName = eintrag.get(SCHLUESSEL_SPIELER_NAME) instanceof String wert ? wert : "Unbekannt";
 
                 Object textRoh = eintrag.get(SCHLUESSEL_TEXT);

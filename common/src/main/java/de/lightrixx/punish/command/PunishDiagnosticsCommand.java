@@ -122,7 +122,7 @@ public final class PunishDiagnosticsCommand extends PunishCommand {
             LOG.debug("Fail-Closed-Lookup (Diagnose) fehlgeschlagen.", e);
         }
         ergebnis.add(new Zeile("Schutz fail-closed",
-                failClosed, failClosed ? "aktiv" : "fail-open: true ist Legacy, für Team-Server false vermeiden"));
+                failClosed, failClosed ? "aktiv" : "deaktiviert (schutz.fail-closed=false): Schutzprüfung erlaubt bei unbekanntem Ergebnis"));
         boolean neverSeen = false;
         try {
             neverSeen = configManager.offlineAllowNeverSeen();

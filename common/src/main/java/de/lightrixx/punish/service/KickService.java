@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.core.OnlineSpieler;
@@ -67,6 +69,9 @@ public final class KickService {
 
     public boolean kickenSpieler(UUID zielUuid, String zielName, String grund, String ausfuehrer,
                                  boolean silent, de.lightrixx.punish.core.BefehlsSender sender) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(historyService.ioExecutor(), () -> kickenSpieler(zielUuid, zielName, grund, ausfuehrer, silent, sender));
+        }
         if (!verzeichnis.darfDirektAusfuehren()) {
             if (taskScheduler != null && !taskScheduler.istGeschlossen()) {
                 try {
@@ -139,6 +144,9 @@ public final class KickService {
 
     public List<OnlineSpieler> kickenIp(String ip, String grund, String ausfuehrer, UUID ausfuehrerUuid,
                                         boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(historyService.ioExecutor(), () -> kickenIp(ip, grund, ausfuehrer, ausfuehrerUuid, silent));
+        }
         if (!verzeichnis.darfDirektAusfuehren()) {
             if (taskScheduler != null && !taskScheduler.istGeschlossen()) {
                 try {
@@ -243,6 +251,9 @@ public final class KickService {
     }
 
     public List<OnlineSpieler> kickenAlle(String grund, String ausfuehrer, UUID ausfuehrerUuid, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(historyService.ioExecutor(), () -> kickenAlle(grund, ausfuehrer, ausfuehrerUuid, silent));
+        }
         if (!verzeichnis.darfDirektAusfuehren()) {
             if (taskScheduler != null && !taskScheduler.istGeschlossen()) {
                 try {

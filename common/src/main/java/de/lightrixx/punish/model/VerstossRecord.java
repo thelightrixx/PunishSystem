@@ -37,6 +37,11 @@ public record VerstossRecord(
         return new VerstossRecord(nummer, spielerName, neuerGrund, ausfuehrer, erstelltAm, stufe);
     }
 
+    public boolean istAktiv(long jetztMillis, long gueltigkeitMillis) {
+        return gueltigkeitMillis <= 0L || erstelltAm > Long.MAX_VALUE - gueltigkeitMillis
+                || erstelltAm + gueltigkeitMillis > jetztMillis;
+    }
+
     public VerstossRecord mitStufe(VerstossStufe neueStufe) {
         return new VerstossRecord(nummer, spielerName, grund, ausfuehrer, erstelltAm,
                 neueStufe == null ? stufe : neueStufe);

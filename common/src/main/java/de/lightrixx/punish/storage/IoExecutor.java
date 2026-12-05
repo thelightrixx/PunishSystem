@@ -74,6 +74,9 @@ public final class IoExecutor {
     public void ausfuehrenMitSchluessel(String schluessel, Runnable aufgabe) {
         Objects.requireNonNull(schluessel, "Der Schluessel darf nicht null sein.");
         Objects.requireNonNull(aufgabe, "Die I/O-Aufgabe darf nicht null sein.");
+        if (SpeicherTransaktion.uebernehme(this, schluessel, aufgabe)) {
+            return;
+        }
         if (executor.isShutdown()) {
             fuehreAusFallback(aufgabe);
             return;
@@ -182,8 +185,35 @@ public final class IoExecutor {
         return false;
     }
 
+    void fuehreBestaetigtAus(Runnable auftrag) {
+        for (int versuch = 1; ; versuch++) {
+            try {
+                auftrag.run();
+                return;
+            } catch (RuntimeException | Error fehler) {
+                fehlerZaehler.incrementAndGet();
+                letzterFehlerZeit = System.currentTimeMillis();
+                letzterFehlerText = String.valueOf(fehler.getMessage());
+                if (versuch >= 3 || !istWiederholbarerSqlFehler(fehler)
+                        || executor.isShutdown() || Thread.currentThread().isInterrupted()) {
+                    throw fehler;
+                }
+                LOG.warn("Vorübergehender SQL-Fehler bei bestätigter Änderung; Wiederholung {} von 2.", versuch);
+                try {
+                    TimeUnit.SECONDS.sleep(1);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Bestätigter Schreibauftrag wurde unterbrochen.", e);
+                }
+            }
+        }
+    }
+
     public void ausfuehren(Runnable aufgabe) {
         Objects.requireNonNull(aufgabe, "Die I/O-Aufgabe darf nicht null sein.");
+        if (SpeicherTransaktion.uebernehme(this, null, aufgabe)) {
+            return;
+        }
         if (executor.isShutdown()) {
             fuehreAusFallback(aufgabe);
             return;
@@ -208,7 +238,17 @@ public final class IoExecutor {
     }
 
     public boolean warteAufIdle(long wartezeit, TimeUnit einheit) {
+        if (SpeicherTransaktion.istAktiv()) {
+            return true; // Der äußere Commit bestätigt die aufgezeichneten Aufträge.
+        }
         return warteAufAbarbeitung(wartezeit, einheit) && !nichtGespeichert && geplanteNeueste.isEmpty();
+    }
+
+    void markiereUngespeichert(Throwable fehler) {
+        nichtGespeichert = true;
+        fehlerZaehler.incrementAndGet();
+        letzterFehlerZeit = System.currentTimeMillis();
+        letzterFehlerText = String.valueOf(fehler.getMessage());
     }
 
     boolean hatAusstehendeAuftraege() {

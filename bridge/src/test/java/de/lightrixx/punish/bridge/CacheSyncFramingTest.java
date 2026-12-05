@@ -214,7 +214,7 @@ class CacheSyncFramingTest {
         byte[] signiert = TunnelSignatur.signieren(
                 Protokoll.rahmeMitSequenz(paket, sequenz.incrementAndGet()),
                 TunnelSignatur.schluesselAus(TUNNEL_SECRET, TunnelSignatur.Richtung.PROXY_ZU_BRIDGE));
-        client.onPluginMessageReceived(Protokoll.KANAL, (org.bukkit.entity.Player) null, signiert);
+        client.onPluginMessageReceived(Protokoll.KANAL, (org.bukkit.entity.Player) null, TunnelTestHilfe.nachAussen(client, TUNNEL_SECRET, signiert));
     }
 
     @Test

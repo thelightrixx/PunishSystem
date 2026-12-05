@@ -34,7 +34,7 @@ public final class TimeoutRepository {
     private static final String SCHLUESSEL_ABLAUF_AM = "ablauf-am";
     private static final String SCHLUESSEL_SCOPE = "scope";
 
-    private volatile ConcurrentHashMap<StrafSchluessel, TimeoutRecord> timeouts = new ConcurrentHashMap<>();
+    private volatile Map<StrafSchluessel, TimeoutRecord> timeouts = new ConcurrentHashMap<>();
 
     private volatile ConcurrentHashMap<String, Object> rohQuarantaene = new ConcurrentHashMap<>();
     private final File datei;
@@ -57,6 +57,32 @@ public final class TimeoutRepository {
         this.yamlSpeicher = null;
     }
 
+
+    public IoExecutor ioExecutor() {
+        return ioExecutor;
+    }
+
+    private Map<StrafSchluessel, TimeoutRecord> bestand() {
+        return SpeicherTransaktion.karte(this, timeouts);
+    }
+
+    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+        return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
+            SpeicherTransaktion.sichereArbeitskarte(this, timeouts, (vorher, geaendert) -> {
+            if (mysql == null) {
+                speichern();
+            } else {
+                for (var key : geaendert) {
+                    var alt = vorher.get(key);
+                    if (alt == null) { loescheZeileNachMysql(key.uuid(), ServerScope.ausSpeicherwert(key.scope())); }
+                    else { upsertZeileNachMysql(alt); }
+                }
+            }
+            }, neu -> timeouts = neu);
+            return arbeit.get();
+        });
+    }
+
     public boolean istMysql() {
         return mysql != null;
     }
@@ -77,7 +103,7 @@ public final class TimeoutRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            int alteGroesse = timeouts.size();
+            int alteGroesse = bestand().size();
             YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
             Map<String, Object> daten = ladeStatus.daten();
             java.util.concurrent.ConcurrentHashMap<StrafSchluessel, TimeoutRecord> tmp = new java.util.concurrent.ConcurrentHashMap<>();
@@ -192,24 +218,27 @@ public final class TimeoutRepository {
                     LOG.warn("{} korrupte Timeout-Einträge in Quarantäne (bleiben auf Disk erhalten).", tmpRoh.size());
                 }
             }
-            LOG.info("Es wurden {} Timeouts aus der Datei geladen.", timeouts.size());
+            LOG.info("Es wurden {} Timeouts aus der Datei geladen.", bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
     }
 
     public int entferneAbgelaufene(long jetztMillis) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entferneAbgelaufene(jetztMillis));
+        }
         StoreLock.LOCK.writeLock().lock();
         try {
             java.util.Map<StrafSchluessel, TimeoutRecord> abgelaufen = new java.util.HashMap<>();
-            timeouts.forEach((key, record) -> {
+            bestand().forEach((key, record) -> {
                 if (record.istAbgelaufen(jetztMillis)) {
                     abgelaufen.put(key, record);
                 }
             });
             int entfernt = 0;
             for (java.util.Map.Entry<StrafSchluessel, TimeoutRecord> eintrag : abgelaufen.entrySet()) {
-                if (timeouts.remove(eintrag.getKey(), eintrag.getValue())) {
+                if (bestand().remove(eintrag.getKey(), eintrag.getValue())) {
                     entfernt++;
                 }
             }
@@ -220,7 +249,7 @@ public final class TimeoutRepository {
                 } else {
                     speichern();
                 }
-                LOG.info("Es wurden {} abgelaufene Timeouts bereinigt.", entfernt);
+                SpeicherTransaktion.protokolliereErfolg(LOG, "Es wurden {} abgelaufene Timeouts bereinigt.", entfernt);
             }
             return entfernt;
         } finally {
@@ -229,18 +258,21 @@ public final class TimeoutRepository {
     }
 
     public boolean timeoutVerhaengenWennFrei(TimeoutRecord timeout) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> timeoutVerhaengenWennFrei(timeout));
+        }
         Objects.requireNonNull(timeout, "Der Timeout darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
             long jetzt = System.currentTimeMillis();
-            for (Map.Entry<StrafSchluessel, TimeoutRecord> eintrag : timeouts.entrySet()) {
+            for (Map.Entry<StrafSchluessel, TimeoutRecord> eintrag : bestand().entrySet()) {
                 TimeoutRecord bestehend = eintrag.getValue();
                 if (bestehend != null && eintrag.getKey().uuid().equals(timeout.spielerUuid())
                         && bestehend.istAktiv(jetzt) && bestehend.scope().decktAb(timeout.scope())) {
                     return false;
                 }
             }
-            timeouts.put(StrafSchluessel.von(timeout.spielerUuid(), timeout.scope()), timeout);
+            bestand().put(StrafSchluessel.von(timeout.spielerUuid(), timeout.scope()), timeout);
             if (mysql != null) {
                 final TimeoutRecord snapshot = timeout;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -255,6 +287,9 @@ public final class TimeoutRepository {
 
     public java.util.Collection<TimeoutRecord> timeoutAlleWennFrei(
             java.util.Collection<TimeoutRecord> neueTimeouts) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> timeoutAlleWennFrei(neueTimeouts));
+        }
         Objects.requireNonNull(neueTimeouts, "Die Timeout-Liste darf nicht null sein.");
         if (neueTimeouts.isEmpty()) {
             return List.of();
@@ -266,7 +301,7 @@ public final class TimeoutRepository {
             for (TimeoutRecord timeout : neueTimeouts) {
                 Objects.requireNonNull(timeout, "Ein Timeout in der Liste darf nicht null sein.");
                 boolean blockiert = false;
-                for (Map.Entry<StrafSchluessel, TimeoutRecord> eintrag : timeouts.entrySet()) {
+                for (Map.Entry<StrafSchluessel, TimeoutRecord> eintrag : bestand().entrySet()) {
                     TimeoutRecord bestehend = eintrag.getValue();
                     if (bestehend != null && eintrag.getKey().uuid().equals(timeout.spielerUuid())
                             && bestehend.istAktiv(jetzt) && bestehend.scope().decktAb(timeout.scope())) {
@@ -275,7 +310,7 @@ public final class TimeoutRepository {
                     }
                 }
                 if (!blockiert) {
-                    timeouts.put(StrafSchluessel.von(timeout.spielerUuid(), timeout.scope()), timeout);
+                    bestand().put(StrafSchluessel.von(timeout.spielerUuid(), timeout.scope()), timeout);
                     gesetzt.add(timeout);
                 }
             }
@@ -294,11 +329,14 @@ public final class TimeoutRepository {
     }
 
     public Optional<TimeoutRecord> timeoutAufheben(UUID spielerUuid, ServerScope scope) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> timeoutAufheben(spielerUuid, scope));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
-            TimeoutRecord entfernt = timeouts.remove(StrafSchluessel.von(spielerUuid, scope));
+            TimeoutRecord entfernt = bestand().remove(StrafSchluessel.von(spielerUuid, scope));
             if (entfernt != null) {
                 if (mysql != null) {
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(spielerUuid, scope));
@@ -314,14 +352,17 @@ public final class TimeoutRepository {
 
     public Optional<TimeoutRecord> timeoutAufhebenWenn(UUID spielerUuid, ServerScope scope,
                                                       java.util.function.Predicate<TimeoutRecord> bedingung) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> timeoutAufhebenWenn(spielerUuid, scope, bedingung));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         Objects.requireNonNull(bedingung, "Die Bedingung darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
             StrafSchluessel key = StrafSchluessel.von(spielerUuid, scope);
-            TimeoutRecord bestehend = timeouts.get(key);
-            if (bestehend != null && bedingung.test(bestehend) && timeouts.remove(key, bestehend)) {
+            TimeoutRecord bestehend = bestand().get(key);
+            if (bestehend != null && bedingung.test(bestehend) && bestand().remove(key, bestehend)) {
                 if (mysql != null) {
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(spielerUuid, scope));
                 } else {
@@ -338,13 +379,13 @@ public final class TimeoutRepository {
     public Optional<TimeoutRecord> finden(UUID spielerUuid, ServerScope scope) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
-        return Optional.ofNullable(timeouts.get(StrafSchluessel.von(spielerUuid, scope)));
+        return Optional.ofNullable(bestand().get(StrafSchluessel.von(spielerUuid, scope)));
     }
 
     public List<TimeoutRecord> alleFuer(UUID spielerUuid) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         List<TimeoutRecord> treffer = new ArrayList<>();
-        for (Map.Entry<StrafSchluessel, TimeoutRecord> eintrag : timeouts.entrySet()) {
+        for (Map.Entry<StrafSchluessel, TimeoutRecord> eintrag : bestand().entrySet()) {
             if (eintrag.getKey().uuid().equals(spielerUuid) && eintrag.getValue() != null) {
                 treffer.add(eintrag.getValue());
             }
@@ -355,21 +396,21 @@ public final class TimeoutRepository {
     public Optional<TimeoutRecord> findeAbdeckend(UUID spielerUuid, ServerScope ziel, long jetztMillis) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(ziel, "Der Ziel-Scope darf nicht null sein.");
-        TimeoutRecord exakt = timeouts.get(StrafSchluessel.von(spielerUuid, ziel));
+        TimeoutRecord exakt = bestand().get(StrafSchluessel.von(spielerUuid, ziel));
         if (exakt != null && exakt.istAktiv(jetztMillis)) {
             return Optional.of(exakt);
         }
-        TimeoutRecord global = timeouts.get(StrafSchluessel.von(spielerUuid, ServerScope.global()));
+        TimeoutRecord global = bestand().get(StrafSchluessel.von(spielerUuid, ServerScope.global()));
         if (global != null && global.istAktiv(jetztMillis) && global.scope().decktAb(ziel)) {
             return Optional.of(global);
         }
-        TimeoutRecord unbekannt = timeouts.get(StrafSchluessel.von(spielerUuid, ServerScope.unbekannt()));
+        TimeoutRecord unbekannt = bestand().get(StrafSchluessel.von(spielerUuid, ServerScope.unbekannt()));
         if (unbekannt != null && unbekannt.istAktiv(jetztMillis) && unbekannt.scope().decktAb(ziel)) {
             return Optional.of(unbekannt);
         }
         TimeoutRecord abdeckend = null;
         TimeoutRecord treffer = null;
-        for (Map.Entry<StrafSchluessel, TimeoutRecord> eintrag : timeouts.entrySet()) {
+        for (Map.Entry<StrafSchluessel, TimeoutRecord> eintrag : bestand().entrySet()) {
             if (!eintrag.getKey().uuid().equals(spielerUuid)) {
                 continue;
             }
@@ -396,6 +437,9 @@ public final class TimeoutRepository {
     public Optional<TimeoutRecord> ersetzenWenn(UUID spielerUuid, ServerScope scope,
                                                 java.util.function.Predicate<TimeoutRecord> bedingung,
                                                 TimeoutRecord neu) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> ersetzenWenn(spielerUuid, scope, bedingung, neu));
+        }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         Objects.requireNonNull(bedingung, "Die Bedingung darf nicht null sein.");
@@ -406,9 +450,9 @@ public final class TimeoutRepository {
         StoreLock.LOCK.writeLock().lock();
         try {
             StrafSchluessel key = StrafSchluessel.von(spielerUuid, scope);
-            TimeoutRecord bestehend = timeouts.get(key);
+            TimeoutRecord bestehend = bestand().get(key);
             if (bestehend != null && bedingung.test(bestehend)
-                    && timeouts.replace(key, bestehend, neu)) {
+                    && bestand().replace(key, bestehend, neu)) {
                 if (mysql != null) {
                     final TimeoutRecord snapshot = neu;
                     ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -424,11 +468,11 @@ public final class TimeoutRepository {
     }
 
     public java.util.Collection<TimeoutRecord> alle() {
-        return List.copyOf(timeouts.values());
+        return List.copyOf(bestand().values());
     }
 
     private void speichern() {
-        java.util.Collection<TimeoutRecord> snapshot = List.copyOf(timeouts.values());
+        java.util.Collection<TimeoutRecord> snapshot = List.copyOf(bestand().values());
         if (mysql != null) {
             List<TimeoutRecord> kopie = List.copyOf(snapshot);
             ioExecutor.ausfuehren(() -> speichereNachMysql(kopie));
@@ -483,7 +527,7 @@ public final class TimeoutRepository {
                 throw new IllegalStateException("Timeouts konnten nicht aus MySQL geladen werden – Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
             }
             timeouts = tmp;
-            LOG.info("Es wurden {} Timeouts aus MySQL geladen.", timeouts.size());
+            LOG.info("Es wurden {} Timeouts aus MySQL geladen.", bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }

@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.GeplanteAufgabe;
 import de.lightrixx.punish.core.Konfiguration;
@@ -51,6 +53,9 @@ public final class AutoBannService {
     }
 
     private void benachrichtige() {
+        if (SpeicherTransaktion.verzoegere(() -> benachrichtige())) {
+            return;
+        }
         for (var eintrag : beobachter) {
             try {
                 eintrag.banGeaendert();
@@ -93,6 +98,9 @@ public final class AutoBannService {
 
     public boolean autoBann(UUID zielUuid, String zielName, String ausfuehrer,
                             int echtePunkte, int echtesMaximum, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> autoBann(zielUuid, zielName, ausfuehrer, echtePunkte, echtesMaximum, silent));
+        }
         try {
             if (protectionService.istGeschuetzt(zielUuid, ProtectionService.IgnoreTyp.BAN)) {
                 LOG.warn("autoBann für {} abgewiesen: Ziel ist (inzwischen) geschützt.", zielUuid);
@@ -168,9 +176,11 @@ public final class AutoBannService {
         try {
             historyService.hinzufuegen(HistoryType.AUTO_BANN, ausfuehrer, zielUuid, zielName, grund, ablaufAm, silent);
         } catch (Exception e) {
-            LOG.warn("AutoBann-History für {} konnte nicht geschrieben werden (Ban bleibt aktiv).", zielUuid, e);
+            LOG.warn("AutoBann-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
-        kickHelper.spielerKicken(zielUuid, MessageKeys.SCREEN_BANN_AUTO, platzhalter);
+        kickHelper.spielerKicken(zielUuid, MessageKeys.SCREEN_BANN_AUTO, platzhalter,
+                () -> banRepository.finden(zielUuid, record.scope()).filter(record::equals)
+                        .filter(bann -> bann.istAktiv(System.currentTimeMillis())).isPresent());
         broadcastService.senden(MessageKeys.BROADCAST_AUTO_BANN, platzhalter, silent);
         logWriter.schreiben(HistoryType.AUTO_BANN, ausfuehrer, zielName,
                 "Grund: " + grund + ", Dauer: " + ZeitFormat.formatRestzeit(dauerMillis) + (silent ? " [SILENT]" : ""));
@@ -183,6 +193,9 @@ public final class AutoBannService {
     }
 
     public boolean autoPardonAufheben(UUID zielUuid, String zielName, String ausfuehrer, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> autoPardonAufheben(zielUuid, zielName, ausfuehrer, silent));
+        }
 
         Optional<BanRecord> entfernt = banRepository.entbannenWenn(
                 zielUuid, ServerScope.unbekannt(),
@@ -202,7 +215,7 @@ public final class AutoBannService {
             historyService.hinzufuegen(HistoryType.AUTO_PARDON, ausfuehrer, zielUuid, effektiverName,
                     "Aufgehoben (Auto-Bann, Grund war: " + entfernt.get().grund() + ")", null, silent);
         } catch (Exception e) {
-            LOG.warn("Auto-Pardon-History für {} konnte nicht geschrieben werden (Aufhebung bleibt wirksam).",
+            LOG.warn("Auto-Pardon-History für {} konnte nicht geschrieben werden.",
                     zielUuid, e);
         }
 
@@ -242,6 +255,9 @@ public final class AutoBannService {
     }
 
     public int bereinigeAbgelaufeneMitZeremonie(long jetzt) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> bereinigeAbgelaufeneMitZeremonie(jetzt));
+        }
         List<BanRecord> abgelaufeneAutos;
         try {
             abgelaufeneAutos = banRepository.alle().stream()
@@ -288,6 +304,10 @@ public final class AutoBannService {
     }
 
     private void behandleAutoBannAblaufIntern(UUID zielUuid, String zielName, boolean loginKontext) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> { behandleAutoBannAblaufIntern(zielUuid, zielName, loginKontext); return null; });
+            return;
+        }
         java.util.Set<Integer> snapshotNummern;
         try {
             snapshotNummern = new java.util.HashSet<>();
@@ -360,6 +380,9 @@ public final class AutoBannService {
     }
 
     private void planeAutoBannAblauf(BanRecord bann) {
+        if (SpeicherTransaktion.verzoegere(() -> planeAutoBannAblauf(bann))) {
+            return;
+        }
         if (!bann.autoBann() || bann.ablaufAm() == null) {
             return;
         }
@@ -370,34 +393,53 @@ public final class AutoBannService {
     }
 
     private void planeAutoBannAblauf(BanRecord bann, long delayTicks) {
+        if (SpeicherTransaktion.verzoegere(() -> planeAutoBannAblauf(bann, delayTicks))) {
+            return;
+        }
         UUID uuid = bann.spielerUuid();
-        abbrechenAutoBannTask(uuid);
-        if (taskScheduler.istGeschlossen()) {
-            return;
+        synchronized (autoBannTasks) {
+            if (taskScheduler.istGeschlossen()
+                    || banRepository.finden(uuid, bann.scope()).filter(bann::equals).isEmpty()) {
+                return;
+            }
+            abbrechenAutoBannTask(uuid);
+            GeplanteAufgabe task;
+            try {
+                task = taskScheduler.spaeter(
+                        () -> SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> {
+                            // Ein bereits angelaufener alter Task darf weder den neuen
+                            // Bann bearbeiten noch dessen Ablaufplanung entfernen.
+                            if (banRepository.finden(uuid, bann.scope()).filter(bann::equals).isPresent()) {
+                                behandleAutoBannAblauf(uuid, bann.spielerName());
+                            }
+                            return null;
+                        }), delayTicks);
+            } catch (IllegalStateException e) {
+                LOG.debug("AutoBann-Ablauf nach Shutdown verworfen für {}", uuid);
+                return;
+            }
+            autoBannTasks.put(uuid, task);
         }
-        GeplanteAufgabe task;
-        try {
-            task = taskScheduler.spaeter(
-                    () -> {
-                        autoBannTasks.remove(uuid);
-                        behandleAutoBannAblauf(uuid, bann.spielerName());
-                    },
-                    delayTicks);
-        } catch (IllegalStateException e) {
-            LOG.debug("AutoBann-Ablauf nach Shutdown verworfen für {}", uuid);
-            return;
-        }
-        autoBannTasks.put(uuid, task);
     }
 
     private void abbrechenAutoBannTask(UUID uuid) {
-        GeplanteAufgabe bestehend = autoBannTasks.remove(uuid);
-        if (bestehend != null) {
+        GeplanteAufgabe bestehend = autoBannTasks.get(uuid);
+        if (bestehend == null) {
+            return;
+        }
+        Runnable abbrechen = () -> {
+            autoBannTasks.remove(uuid, bestehend);
             bestehend.abbrechen();
+        };
+        if (!SpeicherTransaktion.verzoegere(abbrechen)) {
+            abbrechen.run();
         }
     }
 
     private void planeInfo(UUID uuid, long delayTicks) {
+        if (SpeicherTransaktion.verzoegere(() -> planeInfo(uuid, delayTicks))) {
+            return;
+        }
 
         if (taskScheduler.istGeschlossen()) {
             return;

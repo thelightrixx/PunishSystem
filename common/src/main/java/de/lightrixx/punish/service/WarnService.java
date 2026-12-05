@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.MessageKeys;
@@ -71,6 +73,10 @@ public final class WarnService {
 
     public WarnRecord hinzufuegen(UUID zielUuid, String zielName, String grund, String ausfuehrer,
                                    boolean silent, de.lightrixx.punish.core.BefehlsSender sender) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(warnRepository.ioExecutor(), () -> hinzufuegen(zielUuid, zielName, grund, ausfuehrer, silent, sender));
+        }
+        SpeicherTransaktion.sichereKarte(ausstehende, ausstehende, (vorher, geaendert) -> { });
         Objects.requireNonNull(zielUuid, "Die Ziel-UUID darf nicht null sein.");
         Objects.requireNonNull(zielName, "Der Zielname darf nicht null sein.");
         Objects.requireNonNull(grund, "Der Grund darf nicht null sein.");
@@ -113,7 +119,7 @@ public final class WarnService {
             try {
                 historyService.hinzufuegen(HistoryType.WARN_ADD, ausfuehrer, zielUuid, zielName, grund, null, silent);
             } catch (Exception e) {
-                LOG.warn("Warn-Add-History für {} konnte nicht geschrieben werden (Warn bleibt bestehen).",
+                LOG.warn("Warn-Add-History für {} konnte nicht geschrieben werden.",
                         zielUuid, e);
             }
         }
@@ -161,7 +167,7 @@ public final class WarnService {
                 }
             } catch (IllegalStateException e) {
                 merkeAusstehende(zielUuid, anzahl, effektiveStufe);
-                LOG.info("Warn-Eskalation für {} vorgemerkt (Warn bleibt bestehen): {}",
+                SpeicherTransaktion.protokolliereErfolg(LOG, "Warn-Eskalation für {} vorgemerkt (Warn bleibt bestehen): {}",
                         zielUuid, e.getMessage());
             }
         } catch (Exception e) {
@@ -240,7 +246,7 @@ public final class WarnService {
             }
             feuereEskalation(config, verstoesse, zielUuid, zielName, warnGrund, ausfuehrer,
                     silent, ausstehend.schwelle(), ausstehend.stufe());
-            LOG.info("Ausstehende Warn-Eskalation für {} nachgeholt (Schwelle {}).",
+            SpeicherTransaktion.protokolliereErfolg(LOG, "Ausstehende Warn-Eskalation für {} nachgeholt (Schwelle {}).",
                     zielName, ausstehend.schwelle());
         } catch (IllegalStateException e) {
             ausstehende.putIfAbsent(zielUuid, ausstehend);
@@ -271,7 +277,7 @@ public final class WarnService {
         } else {
             broadcasten(MessageKeys.BROADCAST_VERSTOSS_ADD, eskalationsPlatzhalter, silent);
         }
-        LOG.info("Warn-Eskalation: {} ({} Warns) erhielt automatisch einen {}-Verstoß.",
+        SpeicherTransaktion.protokolliereErfolg(LOG, "Warn-Eskalation: {} ({} Warns) erhielt automatisch einen {}-Verstoß.",
                 zielName, anzahl, effektiveStufe.schluessel());
     }
 
@@ -310,6 +316,9 @@ public final class WarnService {
 
     public Optional<WarnRecord> entfernen(UUID zielUuid, String zielName, int nummer, String ausfuehrer,
                                           boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(warnRepository.ioExecutor(), () -> entfernen(zielUuid, zielName, nummer, ausfuehrer, silent));
+        }
         Objects.requireNonNull(zielUuid, "Die Ziel-UUID darf nicht null sein.");
         Objects.requireNonNull(zielName, "Der Zielname darf nicht null sein.");
         Objects.requireNonNull(ausfuehrer, "Der Ausführende darf nicht null sein.");
@@ -344,6 +353,9 @@ public final class WarnService {
 
     public Optional<WarnRecord> bearbeiten(UUID zielUuid, String zielName, int nummer,
                                            String neuerGrund, String ausfuehrer, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(warnRepository.ioExecutor(), () -> bearbeiten(zielUuid, zielName, nummer, neuerGrund, ausfuehrer, silent));
+        }
         Objects.requireNonNull(zielUuid, "Die Ziel-UUID darf nicht null sein.");
         Objects.requireNonNull(zielName, "Der Zielname darf nicht null sein.");
         Objects.requireNonNull(neuerGrund, "Der neue Grund darf nicht null sein.");
@@ -360,7 +372,7 @@ public final class WarnService {
                 try {
                     historyService.hinzufuegen(HistoryType.WARN_EDIT, ausfuehrer, zielUuid, zielName, neuerGrund, null, silent);
                 } catch (Exception e) {
-                    LOG.warn("Warn-Edit-History für {} konnte nicht geschrieben werden (Edit bleibt wirksam).",
+                    LOG.warn("Warn-Edit-History für {} konnte nicht geschrieben werden.",
                             zielUuid, e);
                 }
             }
@@ -394,7 +406,7 @@ public final class WarnService {
         }
         long jetzt = System.currentTimeMillis();
         return alle.stream()
-                .filter(warn -> warn != null && warn.erstelltAm() + ablauf > jetzt)
+                .filter(warn -> warn != null && warn.istAktiv(jetzt, ablauf))
                 .toList();
     }
 
@@ -436,6 +448,10 @@ public final class WarnService {
     }
 
     private void zielInformieren(UUID zielUuid, String schluessel, Map<String, String> platzhalter) {
+        var rueckmeldung2 = platzhalter == null ? null : new java.util.HashMap<>(platzhalter);
+        if (SpeicherTransaktion.verzoegere(() -> zielInformieren(zielUuid, schluessel, rueckmeldung2))) {
+            return;
+        }
         if (messageService == null || verzeichnis == null) {
             return;
         }

@@ -34,7 +34,8 @@ public final class PunishUndoCommand extends PunishCommand {
             HistoryType.KICK_ALL, HistoryType.BAN_IP, HistoryType.IP_BAN_EDIT,
             HistoryType.IP_MUTE, HistoryType.IP_MUTE_EDIT, HistoryType.IP_TIMEOUT,
             HistoryType.IP_TIMEOUT_EDIT, HistoryType.IP_KICK, HistoryType.BAN_ALL,
-            HistoryType.WARN_ADD, HistoryType.AUTO_BANN, HistoryType.VERSTOSS_ADD);
+            HistoryType.WARN_ADD, HistoryType.AUTO_BANN, HistoryType.VERSTOSS_ADD,
+            HistoryType.MUTE_ALL, HistoryType.TIMEOUT_ALL);
 
     private static final Comparator<HistoryEntry> NEUESTE_ZUERST =
             Comparator.comparingLong((HistoryEntry eintrag) -> eintrag.zeitstempel()).reversed()
@@ -92,7 +93,13 @@ public final class PunishUndoCommand extends PunishCommand {
                     Map.of("ausfuehrer", ausfuehrer));
             return;
         }
-        Delegation delegation = delegationFuer(letzte);
+        var schluessel = historyService.schluesselFuer(letzte);
+        if (schluessel.isEmpty()) {
+            messageService.senden(sender, MessageKeys.PUNISH_UNDO_KEINE, Map.of("ausfuehrer", ausfuehrer));
+            return;
+        }
+        var vorher = historyService.findeSpielerHistory(schluessel.get(), Integer.MAX_VALUE);
+        Delegation delegation = delegationFuer(letzte, schluessel.get());
         if (delegation == null) {
             messageService.senden(sender, MessageKeys.PUNISH_UNDO_NICHT,
                     Map.of("typ", letzte.typ().anzeigename(), "ziel", letzte.ziel()));
@@ -108,11 +115,16 @@ public final class PunishUndoCommand extends PunishCommand {
             messageService.senden(sender, MessageKeys.KEIN_RECHT);
             return;
         }
-        messageService.senden(sender, MessageKeys.PUNISH_UNDO_AKTION, Map.of(
-                "typ", letzte.typ().anzeigename(),
-                "ziel", letzte.ziel(),
-                "grund", letzte.grund()));
-        zielBefehl.ausfuehren(sender, delegation.argumente());
+        var ruecknahme = new RuecknahmeSender(sender, historyService.ioExecutor(),
+                () -> letzte.istEffektivAktiv(System.currentTimeMillis())
+                        && historyService.schluesselFuer(letzte).filter(schluessel.get()::equals).isPresent()
+                        && vorher.equals(historyService.findeSpielerHistory(schluessel.get(), Integer.MAX_VALUE)),
+                () -> messageService.senden(sender, MessageKeys.PUNISH_UNDO_KEINE, Map.of("ausfuehrer", ausfuehrer)));
+        ruecknahme.ausfuehren(() -> {
+            messageService.senden(sender, MessageKeys.PUNISH_UNDO_AKTION, Map.of(
+                    "typ", letzte.typ().anzeigename(), "ziel", letzte.ziel(), "grund", letzte.grund()));
+            zielBefehl.ausfuehren(ruecknahme, delegation.argumente());
+        });
     }
 
     private HistoryEntry letzteAktion(String ausfuehrer, String zielFilter) {
@@ -141,27 +153,27 @@ public final class PunishUndoCommand extends PunishCommand {
                 .orElse(null);
     }
 
-    private Delegation delegationFuer(HistoryEntry eintrag) {
+    private Delegation delegationFuer(HistoryEntry eintrag, java.util.UUID uuid) {
         String ziel = eintrag.ziel();
         if (ziel == null || ziel.isBlank()) {
             return null;
         }
         String scope = eintrag.scopeAlsObjekt().alsFlag();
         return switch (eintrag.typ()) {
-            case BAN, PERMABANN, AUTO_BANN -> new Delegation("pardon", new String[]{ziel, scope});
-            case MUTE -> new Delegation("unmute", new String[]{ziel, scope});
-            case TIMEOUT -> new Delegation("untimeout", new String[]{ziel, scope});
-            case FREEZE -> new Delegation("unfreeze", new String[]{ziel, scope});
+            case BAN, PERMABANN, AUTO_BANN -> new Delegation("pardon", new String[]{uuid.toString(), scope});
+            case MUTE -> new Delegation("unmute", new String[]{uuid.toString(), scope});
+            case TIMEOUT -> new Delegation("untimeout", new String[]{uuid.toString(), scope});
+            case FREEZE -> new Delegation("unfreeze", new String[]{uuid.toString(), scope});
             case BAN_IP -> new Delegation("unban-ip", new String[]{ziel, scope});
             case IP_MUTE -> new Delegation("unmute-ip", new String[]{ziel, scope});
             case IP_TIMEOUT -> new Delegation("untimeout-ip", new String[]{ziel, scope});
-            case WARN_ADD -> warnDelegation(eintrag);
+            case WARN_ADD -> warnDelegation(eintrag, uuid);
             default -> null;
         };
     }
 
-    private Delegation warnDelegation(HistoryEntry eintrag) {
-        Optional<CachedPlayer> ziel = zielAufloesen(eintrag.ziel());
+    private Delegation warnDelegation(HistoryEntry eintrag, java.util.UUID uuid) {
+        Optional<CachedPlayer> ziel = zielAufloesen(uuid.toString());
         if (ziel.isEmpty()) {
             return null;
         }
@@ -187,7 +199,7 @@ public final class PunishUndoCommand extends PunishCommand {
             return null;
         }
         return new Delegation("warn", new String[]{
-                "delete", ziel.get().name(), String.valueOf(treffer.nummer())});
+                "delete", uuid.toString(), String.valueOf(treffer.nummer())});
     }
 
     private record Delegation(String befehl, String[] argumente) {

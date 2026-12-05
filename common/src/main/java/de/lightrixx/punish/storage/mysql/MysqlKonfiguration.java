@@ -63,6 +63,7 @@ public record MysqlKonfiguration(
         return "jdbc:mysql://" + host + ":" + port + "/" + datenbank
                 + "?sslMode=" + (useSsl ? "REQUIRED" : "DISABLED")
                 + "&allowPublicKeyRetrieval=" + !useSsl
+                + "&connectTimeout=10000&socketTimeout=10000"
                 + "&serverTimezone=UTC"
                 + "&useUnicode=true&characterEncoding=UTF-8";
     }

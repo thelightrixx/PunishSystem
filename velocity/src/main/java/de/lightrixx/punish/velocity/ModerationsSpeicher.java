@@ -2,6 +2,7 @@ package de.lightrixx.punish.velocity;
 
 import de.lightrixx.punish.storage.IoExecutor;
 import de.lightrixx.punish.storage.Karten;
+import de.lightrixx.punish.storage.SpeicherTransaktion;
 import de.lightrixx.punish.storage.YamlSpeicher;
 import de.lightrixx.punish.storage.mysql.MysqlSchema;
 import de.lightrixx.punish.storage.mysql.MysqlVerbindung;
@@ -26,7 +27,7 @@ public final class ModerationsSpeicher {
     private final IoExecutor io;
     private final MysqlVerbindung mysql;
     private final String bereich;
-    private final Map<Long, Map<String, Object>> daten = new LinkedHashMap<>();
+    private volatile Map<Long, Map<String, Object>> daten = new LinkedHashMap<>();
     private long zaehler;
 
     public ModerationsSpeicher(File ordner, YamlSpeicher yaml, IoExecutor io,
@@ -48,20 +49,25 @@ public final class ModerationsSpeicher {
                          + MysqlSchema.T_MODERATION + " WHERE bereich=? ORDER BY id")) {
                 sql.setString(1, bereich);
                 boolean metaGeladen = false;
+                Map<Long, Map<String, Object>> geladen = new LinkedHashMap<>();
+                long neuZaehler = 0;
                 try (var rs = sql.executeQuery()) {
                     while (rs.next()) {
                         long id = rs.getLong(1);
                         Map<String, Object> eintrag = dekodiere(rs.getString(2));
                         if (id == 0) {
                             metaGeladen = true;
-                            zaehler = Math.max(zaehler, rs.getLong(3));
+                            neuZaehler = Math.max(neuZaehler, rs.getLong(3));
                         } else {
-                            daten.put(id, Map.copyOf(eintrag));
-                            zaehler = Math.max(zaehler, id);
+                            geladen.put(id, Map.copyOf(eintrag));
+                            neuZaehler = Math.max(neuZaehler, id);
                         }
                     }
                 }
-                if (metaGeladen || !daten.isEmpty()) {
+                if (metaGeladen || !geladen.isEmpty()) {
+                    bestand().clear();
+                    bestand().putAll(geladen);
+                    zaehler = Math.max(zaehler, neuZaehler);
                     return;
                 }
                 // Der Meta-Eintrag verhindert einen erneuten Import nach späteren Löschungen.
@@ -72,7 +78,7 @@ public final class ModerationsSpeicher {
                 ladeYaml(status.daten());
                 verbindung.setAutoCommit(false);
                 try {
-                    for (var eintrag : daten.entrySet()) {
+                    for (var eintrag : bestand().entrySet()) {
                         upsert(verbindung, eintrag.getKey(), eintrag.getValue());
                     }
                     schreibeZaehler(verbindung, zaehler);
@@ -110,8 +116,8 @@ public final class ModerationsSpeicher {
             }
             neuZaehler = Math.max(neuZaehler, id);
         }
-        daten.clear();
-        daten.putAll(geladen);
+        bestand().clear();
+        bestand().putAll(geladen);
         zaehler = neuZaehler;
     }
 
@@ -119,15 +125,23 @@ public final class ModerationsSpeicher {
         return ++zaehler;
     }
 
+    IoExecutor ioExecutor() {
+        return io;
+    }
+
     public synchronized List<Map<String, Object>> alle() {
-        return List.copyOf(daten.values());
+        return List.copyOf(bestand().values());
     }
 
     public synchronized void speichern(long id, Map<String, Object> eintrag) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            dauerhaft(() -> speichern(id, eintrag));
+            return;
+        }
         Map<String, Object> snapshot = new LinkedHashMap<>(eintrag);
         snapshot.put("id", id);
         snapshot = Map.copyOf(snapshot);
-        daten.put(id, snapshot);
+        bestand().put(id, snapshot);
         zaehler = Math.max(zaehler, id);
         if (mysql == null) {
             persistiereYaml();
@@ -153,12 +167,16 @@ public final class ModerationsSpeicher {
     }
 
     public synchronized void entfernenWenn(Predicate<Map<String, Object>> bedingung) {
-        var ids = daten.entrySet().stream().filter(e -> bedingung.test(e.getValue()))
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            dauerhaft(() -> entfernenWenn(bedingung));
+            return;
+        }
+        var ids = bestand().entrySet().stream().filter(e -> bedingung.test(e.getValue()))
                 .map(Map.Entry::getKey).toList();
         if (ids.isEmpty()) {
             return;
         }
-        ids.forEach(daten::remove);
+        ids.forEach(bestand()::remove);
         if (mysql == null) {
             persistiereYaml();
         } else {
@@ -179,8 +197,50 @@ public final class ModerationsSpeicher {
     }
 
     private void persistiereYaml() {
-        var snapshot = Map.<String, Object>of("zaehler", zaehler, "eintraege", new ArrayList<>(daten.values()));
+        var snapshot = Map.<String, Object>of("zaehler", zaehler, "eintraege", new ArrayList<>(bestand().values()));
         io.ausfuehrenMitSchluessel("moderation:" + bereich, () -> yaml.speichern(snapshot, datei));
+    }
+
+    private Map<Long, Map<String, Object>> bestand() {
+        return SpeicherTransaktion.karte(this, daten);
+    }
+
+    private void dauerhaft(Runnable arbeit) {
+        SpeicherTransaktion.ausfuehren(io, () -> {
+            SpeicherTransaktion.sichereArbeitskarte(this, daten, (vorher, geaendert) -> {
+                if (mysql == null) {
+                    persistiereYaml();
+                    return;
+                }
+                try (var verbindung = mysql.verbindung()) {
+                    verbindung.setAutoCommit(false);
+                    try {
+                        for (long id : geaendert) {
+                            var alt = vorher.get(id);
+                            if (alt != null) {
+                                upsert(verbindung, id, alt);
+                            } else {
+                                try (var sql = verbindung.prepareStatement("DELETE FROM " + MysqlSchema.T_MODERATION
+                                        + " WHERE bereich=? AND id=?")) {
+                                    sql.setString(1, bereich);
+                                    sql.setLong(2, id);
+                                    sql.executeUpdate();
+                                }
+                            }
+                        }
+                        schreibeZaehler(verbindung, zaehler);
+                        verbindung.commit();
+                    } catch (Exception e) {
+                        verbindung.rollback();
+                        throw e;
+                    }
+                } catch (Exception e) {
+                    throw new IllegalStateException("Moderationsdaten konnten nicht zurückgesetzt werden (" + bereich + ").", e);
+                }
+            }, neu -> daten = neu);
+            arbeit.run();
+            return null;
+        });
     }
 
     private void upsert(Connection verbindung, long id, Map<String, Object> wert) throws java.sql.SQLException {

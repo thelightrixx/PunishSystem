@@ -18,20 +18,21 @@ public final class Protokoll {
 
     public static final String KANAL = "punish:main";
 
-    public static final int VERSION = 7;
-    public static final int MIN_VERSION = 7;
+    public static final int VERSION = 8;
+    public static final int MIN_VERSION = 8;
 
     public static final int MAX_NUTZDATEN = 1024 * 1024;
 
     /**
-     * Replay-Schutz (Protokoll v7): Jede Tunnel-Nachricht trägt eine pro Richtung
+     * Seit v7 trägt jede Tunnel-Nachricht eine pro Richtung
      * und Absender streng monotone Sequenznummer. Kodierung: ein Byte
      * {@code SEQ_RAHMEN}, dann 8-Byte-Sequenz (big-endian, ab 1), dann das
      * bisherige Paket (Typ + Nutzdaten). Empfänger akzeptieren nur eine Sequenz
      * größer als die letzte; ein Rückstand über {@code REPLAY_FENSTER} hinaus
-     * verlangt Resync per neuem HELLO. HELLO setzt die Zähler beider Richtungen
-     * zurück. Ab v7 sind alle Nicht-HELLO-Nachrichten verpflichtend sequenziert;
-     * ältere Peers werden über HELLO abgewiesen (MIN_VERSION = 7).
+     * verlangt Resync per neuem HELLO. Seit v8 schützt zusätzlich TunnelSitzung
+     * den gesamten Nachrichtenverkehr einschließlich HELLO durch beidseitige
+     * Challenges und eigene, über HELLO hinweg monotone Sequenzen.
+     * Ältere Peers werden abgewiesen; beide Endpunkte gemeinsam aktualisieren.
      */
     public static final int SEQ_RAHMEN = 0x53;
     public static final long REPLAY_FENSTER = 1000L;
@@ -187,7 +188,7 @@ public final class Protokoll {
     public static final int UPDATE_BLOCK = 0x2A;
     /** Proxy -> Bridge: Update-Transfer abgeschlossen (Bridge prüft + legt in update/ ab). */
     public static final int UPDATE_FERTIG = 0x2B;
-    /** Bridge -> Proxy: Update-Installation bestätigt/abgelehnt. */
+    /** Bridge -> Proxy: Update für den nächsten Neustart bereitgestellt/abgelehnt. */
     public static final int UPDATE_QUITTUNG = 0x2C;
 
     public static final int MAX_CHATFILTER_WORT = 50;

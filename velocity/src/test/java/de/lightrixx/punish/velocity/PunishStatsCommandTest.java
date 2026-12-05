@@ -80,6 +80,21 @@ class PunishStatsCommandTest {
     }
 
     @Test
+    void ipBannsZaehlenWieAndereIpStrafenZurTeamstatistik() {
+        when(historyService.findeAlle()).thenReturn(List.of(
+                eintrag(1, HistoryType.BAN_IP, "ModA", TAG),
+                eintrag(2, HistoryType.IP_MUTE, "ModA", TAG),
+                eintrag(3, HistoryType.IP_TIMEOUT, "ModA", TAG),
+                eintrag(4, HistoryType.UNBAN_IP, "ModA", TAG)));
+
+        befehl.ausfuehren(Mockito.mock(BefehlsSender.class), new String[]{"7d"});
+
+        verify(messageService).komponenteOhnePraefix(eq(MessageKeys.PUNISH_STATS_ZEILE),
+                eq(Map.of("staff", "ModA", "banns", "1", "mutes", "1", "timeouts", "1",
+                        "warns", "0", "verstoesse", "0", "reports", "0")));
+    }
+
+    @Test
     void ungueltigerZeitraumMeldetFehler() {
         befehl.ausfuehren(Mockito.mock(BefehlsSender.class), new String[]{"7x", "ModA"});
         verify(messageService).senden(Mockito.any(), eq(MessageKeys.PUNISH_STATS_ZEITRAUM_UNGUELTIG),

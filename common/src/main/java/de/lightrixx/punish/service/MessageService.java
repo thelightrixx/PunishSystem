@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.BefehlsSender;
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.MessageKeys;
@@ -47,6 +49,9 @@ public final class MessageService {
     }
 
     public void sendeKomponente(BefehlsSender empfaenger, Component nachricht) {
+        if (SpeicherTransaktion.verzoegere(() -> sendeKomponente(empfaenger, nachricht))) {
+            return;
+        }
         Objects.requireNonNull(empfaenger, "Der Empfänger darf nicht null sein.");
         Objects.requireNonNull(nachricht, "Die Nachricht darf nicht null sein.");
         if (ChatAbstand.brauchtFuehrendeLeerzeile(empfaenger)) {
@@ -58,6 +63,9 @@ public final class MessageService {
     }
 
     public void sendeBlock(BefehlsSender empfaenger, List<Component> zeilen) {
+        if (SpeicherTransaktion.verzoegere(() -> sendeBlock(empfaenger, zeilen))) {
+            return;
+        }
         Objects.requireNonNull(empfaenger, "Der Empfänger darf nicht null sein.");
         Objects.requireNonNull(zeilen, "Die Zeilen dürfen nicht null sein.");
         java.util.ArrayList<Component> gefiltert = new java.util.ArrayList<>(zeilen.size());
@@ -81,6 +89,10 @@ public final class MessageService {
 
     public void anSpieler(UUID zielUuid, String schluessel, Map<String, String> platzhalter,
                           SpielerVerzeichnis verzeichnis) {
+        var rueckmeldung2 = platzhalter == null ? null : new java.util.HashMap<>(platzhalter);
+        if (SpeicherTransaktion.verzoegere(() -> anSpieler(zielUuid, schluessel, rueckmeldung2, verzeichnis))) {
+            return;
+        }
         Objects.requireNonNull(zielUuid, "Die Ziel-UUID darf nicht null sein.");
         Objects.requireNonNull(verzeichnis, "Das Spielerverzeichnis darf nicht null sein.");
         if (verzeichnis.onlineSpieler(zielUuid).isEmpty()) {

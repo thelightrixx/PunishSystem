@@ -70,6 +70,9 @@ public final class VelocityVerzeichnis implements SpielerVerzeichnis, OfflineVer
     public void trennen(UUID uuid, Component grund) {
         Objects.requireNonNull(uuid, "Die UUID darf nicht null sein.");
         Objects.requireNonNull(grund, "Der Grund darf nicht null sein.");
+        if (de.lightrixx.punish.storage.SpeicherTransaktion.verzoegere(() -> trennen(uuid, grund))) {
+            return;
+        }
         try {
             proxy.getPlayer(uuid).ifPresent(spieler -> {
                 try {

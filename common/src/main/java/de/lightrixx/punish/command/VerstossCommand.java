@@ -207,7 +207,7 @@ public final class VerstossCommand extends PunishCommand {
             } catch (VerstossService.ZielGeschuetztException e) {
                 messageService.senden(sender, MessageKeys.GESCHUETZT);
                 return;
-            } catch (IllegalStateException e) {
+            } catch (VerstossService.AutoBannAktivException e) {
                 messageService.senden(sender, MessageKeys.AUTO_BANN_AKTIV, Map.of("spieler", spieler.name()));
                 return;
             }
@@ -332,7 +332,7 @@ public final class VerstossCommand extends PunishCommand {
 
     private List<String> kennungenVorschlaege(String spielerName, String aktuell) {
         Optional<CachedPlayer> ziel = zielAufloesen(spielerName);
-        if (ziel.isEmpty()) {
+        if (ziel.isEmpty() || vorschauGeschuetzt(ziel.get().uuid())) {
             return List.of();
         }
         List<VerstossRecord> verstoesse;
@@ -379,7 +379,7 @@ public final class VerstossCommand extends PunishCommand {
             return List.of();
         }
         Optional<CachedPlayer> ziel = zielAufloesen(spielerName);
-        if (ziel.isEmpty()) {
+        if (ziel.isEmpty() || vorschauGeschuetzt(ziel.get().uuid())) {
             return List.of();
         }
         List<VerstossRecord> verstoesse;
@@ -408,15 +408,19 @@ public final class VerstossCommand extends PunishCommand {
             if (ziel.isEmpty()) {
                 return;
             }
-            try {
-                if (protectionService.istGeschuetzt(ziel.get().uuid(), ProtectionService.IgnoreTyp.VERSTOSS)) {
-                    return;
-                }
-            } catch (Exception e) {
-                LOG.warn("Verstoß-Schutzprüfung für {} fehlgeschlagen.", ziel.get().uuid(), e);
+            if (vorschauGeschuetzt(ziel.get().uuid())) {
                 return;
             }
             sendeVerstossListe(sender, ziel.get());
+        }
+    }
+
+    private boolean vorschauGeschuetzt(java.util.UUID uuid) {
+        try {
+            return protectionService.istGeschuetzt(uuid, ProtectionService.IgnoreTyp.VERSTOSS);
+        } catch (Exception e) {
+            LOG.warn("Verstoß-Schutzprüfung für {} fehlgeschlagen.", uuid, e);
+            return true;
         }
     }
 

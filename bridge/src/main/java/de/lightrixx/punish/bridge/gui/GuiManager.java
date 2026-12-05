@@ -217,6 +217,7 @@ public final class GuiManager {
 
     private void frischeKatalogNach(Player spieler, String befehl, GuiMenues.Menue menue) {
         final String befehlKopie = befehl;
+        final Inventory urspruenglichesInventar = spieler.getOpenInventory().getTopInventory();
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
                 daten.katalog(spieler, befehlKopie);
@@ -226,7 +227,8 @@ public final class GuiManager {
             }
             Bukkit.getScheduler().runTask(plugin, () -> {
                 try {
-                    if (Bukkit.getPlayer(spieler.getUniqueId()) == null) {
+                    if (Bukkit.getPlayer(spieler.getUniqueId()) != spieler
+                            || spieler.getOpenInventory().getTopInventory() != urspruenglichesInventar) {
                         return;
                     }
                     var offenes = spieler.getOpenInventory().getTopInventory().getHolder();
@@ -485,7 +487,7 @@ public final class GuiManager {
                                 .append(Component.text(sitzung.ziel().trim(), NamedTextColor.WHITE))
                                 .append(Component.text(" (Antwort kommt über den Proxy-Chat)", NamedTextColor.GRAY)).build()));
                     } catch (Exception e) {
-                        spieler.sendMessage(prefixHinweis("Proxy nicht erreichbar (mind. 1 Spieler online nötig).", NamedTextColor.RED));
+                        spieler.sendMessage(prefixHinweis("Proxy nicht erreichbar. Verbindung und Diagnose prüfen.", NamedTextColor.RED));
                     }
                 }
             }
@@ -663,7 +665,10 @@ public final class GuiManager {
                     if (istGueltigerScope(kandidat, spieler)) {
                         sitzung.scope(kandidat);
                     } else {
-                        sitzung.scope("--global");
+                        spieler.sendMessage(prefixHinweis("Dieser Server-Scope ist nicht mehr verfügbar. Bitte erneut wählen.",
+                                NamedTextColor.YELLOW));
+                        oeffneScope(spieler);
+                        return true;
                     }
                     oeffneBestaetigen(spieler);
                     return true;
@@ -683,11 +688,13 @@ public final class GuiManager {
         if (norm.equalsIgnoreCase("--global") || norm.equalsIgnoreCase("--unbekannt")) {
             return true;
         }
-        if (norm.toLowerCase(java.util.Locale.ROOT).startsWith("--server=")) {
-            String name = norm.substring("--server=".length()).trim();
-            return de.lightrixx.punish.model.ServerScope.normalisiereServerName(name) != null;
-        }
         if (norm.startsWith("--")) {
+            String name = norm.toLowerCase(java.util.Locale.ROOT).startsWith("--server=")
+                    ? norm.substring("--server=".length()) : norm.substring(2);
+            String normalisiert = de.lightrixx.punish.model.ServerScope.normalisiereServerName(name);
+            if (normalisiert == null) {
+                return false;
+            }
             try {
                 var katalog = daten.katalogWennFrisch("");
                 if (katalog == null) {
@@ -695,7 +702,7 @@ public final class GuiManager {
                 }
                 if (katalog != null && katalog.server() != null) {
                     for (String server : katalog.server()) {
-                        if (server != null && norm.equalsIgnoreCase("--" + server.trim())) {
+                        if (normalisiert.equals(de.lightrixx.punish.model.ServerScope.normalisiereServerName(server))) {
                             return true;
                         }
                     }
@@ -749,7 +756,7 @@ public final class GuiManager {
                         .append(Component.text("/" + zeile, NamedTextColor.WHITE))
                         .append(Component.text(" (Antwort kommt über den Proxy-Chat)", NamedTextColor.GRAY)).build()));
             } catch (Exception e) {
-                spieler.sendMessage(prefixHinweis("Proxy nicht erreichbar (mind. 1 Spieler online nötig).", NamedTextColor.RED));
+                spieler.sendMessage(prefixHinweis("Proxy nicht erreichbar. Verbindung und Diagnose prüfen.", NamedTextColor.RED));
             }
             return true;
         }

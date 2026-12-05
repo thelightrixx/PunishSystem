@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.OnlineSpieler;
@@ -53,6 +55,9 @@ public final class MuteService {
     }
 
     private void benachrichtige(UUID spielerUuid) {
+        if (SpeicherTransaktion.verzoegere(() -> benachrichtige(spielerUuid))) {
+            return;
+        }
         if (spielerUuid == null || beobachter.isEmpty()) {
             return;
         }
@@ -101,6 +106,9 @@ public final class MuteService {
 
     public boolean muten(UUID zielUuid, String zielName, long dauerMillis, String grund, String ausfuehrer,
                          ServerScope scope, String herkunft, boolean silent, de.lightrixx.punish.core.BefehlsSender sender) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(muteRepository.ioExecutor(), () -> muten(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scope, herkunft, silent, sender));
+        }
         ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
@@ -155,7 +163,7 @@ public final class MuteService {
             historyService.hinzufuegen(HistoryType.MUTE, ausfuehrer, zielUuid, zielName, grund, ablaufAm,
                     wirksam, herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("Mute-History für {} konnte nicht geschrieben werden (Mute bleibt aktiv).", zielUuid, e);
+            LOG.warn("Mute-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
 
         broadcastService.senden(MessageKeys.BROADCAST_MUTE, platzhalter, silent);
@@ -174,6 +182,9 @@ public final class MuteService {
 
     public boolean entmuten(UUID zielUuid, String zielName, String ausfuehrer,
                             ServerScope scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(muteRepository.ioExecutor(), () -> entmuten(zielUuid, zielName, ausfuehrer, scope, herkunft, silent));
+        }
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         Optional<MuteRecord> aktuell = muteRepository.finden(zielUuid, scope);
         if (aktuell.isPresent() && aktuell.get().istAbgelaufen(System.currentTimeMillis())) {
@@ -213,7 +224,7 @@ public final class MuteService {
                     "Aufgehoben (Grund war: " + entfernt.get().grund() + ")", null,
                     entfernt.get().scope(), herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("Unmute-History für {} konnte nicht geschrieben werden (Entmutung bleibt wirksam).", zielUuid, e);
+            LOG.warn("Unmute-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
 
         broadcastService.senden(MessageKeys.BROADCAST_UNMUTE, platzhalter, silent);
@@ -232,6 +243,9 @@ public final class MuteService {
     public Optional<MuteRecord> bearbeiten(UUID zielUuid, String zielName, long dauerMillis,
                                            String grund, String ausfuehrer,
                                            ServerScope scopeSelektor, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(muteRepository.ioExecutor(), () -> bearbeiten(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent));
+        }
         Objects.requireNonNull(scopeSelektor, "Der Scope-Selektor darf nicht null sein.");
         try {
             if (protectionService.istGeschuetzt(zielUuid, ProtectionService.IgnoreTyp.MUTE)) {
@@ -287,7 +301,7 @@ public final class MuteService {
             historyService.hinzufuegen(HistoryType.MUTE_EDIT, ausfuehrer, zielUuid, zielName,
                     neu.grund(), ablaufAm, neu.scope(), herkunftNorm, silent);
         } catch (Exception e) {
-            LOG.warn("Mute-Edit-History für {} konnte nicht geschrieben werden (Mute bleibt aktiv).", zielUuid, e);
+            LOG.warn("Mute-Edit-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
 
         broadcastService.senden(MessageKeys.BROADCAST_MUTE_EDIT, platzhalter, silent);
@@ -307,6 +321,9 @@ public final class MuteService {
 
     public MassenErgebnis muteAlle(long dauerMillis, String grund, String ausfuehrer, UUID ausfuehrerUuid,
                         ServerScope scope, String herkunft, boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(muteRepository.ioExecutor(), () -> muteAlle(dauerMillis, grund, ausfuehrer, ausfuehrerUuid, scope, herkunft, silent));
+        }
         if (dauerMillis <= 0) {
             LOG.warn("muteAlle: ungültige Dauer {} – Abbruch, kein Spieler gemutet", dauerMillis);
             return MassenErgebnis.leer();
@@ -366,7 +383,7 @@ public final class MuteService {
                         record.spielerUuid(), record.spielerName(), grund, ablaufAm,
                         record.scope(), herkunftNorm, silent);
             } catch (Exception e) {
-                LOG.warn("MUTE_ALL-History für {} fehlgeschlagen (Mute bleibt aktiv).", record.spielerUuid(), e);
+                LOG.warn("MUTE_ALL-History für {} fehlgeschlagen.", record.spielerUuid(), e);
             }
         }
         String dauerText = ZeitFormat.formatRestzeit(dauerMillis);
@@ -412,6 +429,9 @@ public final class MuteService {
 
     public int entmutenAlle(String grund, String ausfuehrer, String herkunft, ServerScope scopeFilter,
                             boolean silent) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(muteRepository.ioExecutor(), () -> entmutenAlle(grund, ausfuehrer, herkunft, scopeFilter, silent));
+        }
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
         Collection<MuteRecord> alle;
@@ -555,6 +575,9 @@ public final class MuteService {
     }
 
     public Optional<MuteRecord> migriereVorabMute(UUID vorabUuid, UUID echteUuid, String echterName) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(muteRepository.ioExecutor(), () -> migriereVorabMute(vorabUuid, echteUuid, echterName));
+        }
         Objects.requireNonNull(vorabUuid, "Die Vorab-UUID darf nicht null sein.");
         Objects.requireNonNull(echteUuid, "Die echte UUID darf nicht null sein.");
         if (vorabUuid.equals(echteUuid) || echterName == null || echterName.isBlank()) {
@@ -622,7 +645,7 @@ public final class MuteService {
             } catch (Exception e) {
                 LOG.debug("Migrations-History (neu) fehlgeschlagen.", e);
             }
-            LOG.info("Vorab-Mute für '{}' von {} auf {} migriert (Scope {}).", echterName, vorabUuid,
+            SpeicherTransaktion.protokolliereErfolg(LOG, "Vorab-Mute für '{}' von {} auf {} migriert (Scope {}).", echterName, vorabUuid,
                     echteUuid, vorab.scope().anzeige());
             benachrichtige(vorabUuid);
             benachrichtige(echteUuid);
@@ -634,6 +657,9 @@ public final class MuteService {
     }
 
     public int bereinigeAbgelaufeneMitHistory(String ausfuehrer) {
+        if (!SpeicherTransaktion.istAktiv()) {
+            return SpeicherTransaktion.ausfuehren(muteRepository.ioExecutor(), () -> bereinigeAbgelaufeneMitHistory(ausfuehrer));
+        }
         long jetzt = System.currentTimeMillis();
         java.util.List<MuteRecord> kandidaten;
         try {
@@ -679,6 +705,10 @@ public final class MuteService {
 
     private void zielInformieren(UUID zielUuid, String schluessel, Map<String, String> platzhalter,
                                  ServerScope scope) {
+        var rueckmeldung2 = platzhalter == null ? null : new java.util.HashMap<>(platzhalter);
+        if (SpeicherTransaktion.verzoegere(() -> zielInformieren(zielUuid, schluessel, rueckmeldung2, scope))) {
+            return;
+        }
         if (!verzeichnis.darfDirektAusfuehren()) {
 
             try {

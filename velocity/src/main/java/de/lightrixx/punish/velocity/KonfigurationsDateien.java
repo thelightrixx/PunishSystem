@@ -205,10 +205,13 @@ final class KonfigurationsDateien {
         }
         Map<String, Object> alt;
         try {
-            alt = speicher.laden(legacyDatei);
+            var status = YamlSpeicher.status(speicher, legacyDatei);
+            if (status.fehler()) {
+                throw new IllegalStateException("Die alte config.yml ist nicht vollständig lesbar.");
+            }
+            alt = status.daten();
         } catch (Exception e) {
-            LOG.warn("Alte config.yml konnte nicht gelesen werden, Migration übersprungen.", e);
-            return;
+            throw new IllegalStateException("Legacy-Migration abgebrochen; config.yml bleibt erhalten.", e);
         }
         if (alt == null || alt.isEmpty()) {
             sichereLegacyAlsBackup();
@@ -243,7 +246,11 @@ final class KonfigurationsDateien {
     private void schreibeTeilDatei(File ziel, Map<String, Object> quelle, List<String> topKeys) {
         if (ziel.isFile() && ziel.length() > 0) {
             try {
-                Map<String, Object> bestehend = speicher.laden(ziel);
+                var status = YamlSpeicher.status(speicher, ziel);
+                if (status.fehler()) {
+                    throw new IllegalStateException("Die vorhandene Teil-Datei ist nicht vollständig lesbar: " + ziel);
+                }
+                Map<String, Object> bestehend = status.daten();
                 boolean geaendert = false;
                 for (String key : topKeys) {
                     if (!bestehend.containsKey(key) && quelle.containsKey(key)) {
@@ -256,8 +263,7 @@ final class KonfigurationsDateien {
                 }
                 return;
             } catch (Exception e) {
-                LOG.warn("Teil-Datei {} konnte nicht ergänzt werden.", ziel.getName(), e);
-                return;
+                throw new IllegalStateException("Legacy-Teil-Datei konnte nicht ergänzt werden: " + ziel, e);
             }
         }
         try {
@@ -275,7 +281,7 @@ final class KonfigurationsDateien {
                 speicher.speichern(neu, ziel);
             }
         } catch (Exception e) {
-            LOG.warn("Teil-Datei {} konnte nicht aus Legacy erzeugt werden.", ziel.getName(), e);
+            throw new IllegalStateException("Legacy-Teil-Datei konnte nicht erzeugt werden: " + ziel, e);
         }
     }
 

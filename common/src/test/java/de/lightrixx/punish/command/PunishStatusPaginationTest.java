@@ -59,6 +59,8 @@ class PunishStatusPaginationTest {
     private VerstossService verstossService;
     private WarnService warnService;
     private BanRepository banRepository;
+    private WarnRepository warnRepository;
+    private VerstossRepository verstossRepository;
     private List<List<Component>> bloecke;
     private PunishStatusCommand befehl;
 
@@ -119,10 +121,12 @@ class PunishStatusPaginationTest {
         warnService = mock(WarnService.class);
         when(warnService.findeWarns(ZIEL)).thenReturn(List.of());
 
+        warnRepository = mock(WarnRepository.class);
+        verstossRepository = mock(VerstossRepository.class);
         befehl = new PunishStatusCommand(messages, config, schutz, cache, verstossService, warnService,
                 banRepository, muteRepository, timeoutRepository, freezeRepository,
                 ipBanRepository, ipMuteRepository, ipTimeoutRepository,
-                mock(VerstossRepository.class), mock(WarnRepository.class), mock(SpielerVerzeichnis.class));
+                verstossRepository, warnRepository, mock(SpielerVerzeichnis.class));
     }
 
     private static BefehlsSender sender() {
@@ -131,6 +135,42 @@ class PunishStatusPaginationTest {
         when(sender.istSpieler()).thenReturn(false);
         when(sender.name()).thenReturn("Konsole");
         return sender;
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"warns,Ziel", "warns,server", "verstoesse,server"})
+    void abgelaufeneEintraegeZaehlenNichtAlsAktiv(String filter, String ziel) {
+        long jetzt = System.currentTimeMillis();
+        when(config.warnAblaufMillis()).thenReturn(50_000L);
+        when(config.verstossStufenDauerMillis(any())).thenReturn(50_000L);
+        var warns = List.of(new de.lightrixx.punish.model.WarnRecord(1, "Ziel", "Alt", "Mod", jetzt - 100_000),
+                new de.lightrixx.punish.model.WarnRecord(2, "Ziel", "Neu", "Mod", jetzt));
+        when(warnService.findeWarns(ZIEL)).thenReturn(warns);
+        when(warnRepository.alle()).thenReturn(java.util.Map.of(ZIEL, warns));
+        var verstoesse = List.of(new de.lightrixx.punish.model.VerstossRecord(1, "Ziel", "Alt", "Mod", jetzt - 100_000),
+                new de.lightrixx.punish.model.VerstossRecord(2, "Ziel", "Neu", "Mod", jetzt));
+        when(verstossRepository.alle()).thenReturn(java.util.Map.of(ZIEL, verstoesse));
+
+        befehl.ausfuehren(sender(), new String[]{ziel, "filter:" + filter});
+
+        verify(messages).komponenteOhnePraefix(eq(MessageKeys.PUNISH_STATUS_AKTIV_KOPF),
+                org.mockito.ArgumentMatchers.argThat(ph -> "1".equals(ph.get("anzahl"))));
+    }
+
+    @Test
+    void einzelnesServerRechtBietetAuchServerStattUnerlaubtemSelfAn() {
+        var spieler = mock(BefehlsSender.class);
+        when(spieler.istSpieler()).thenReturn(true);
+        when(spieler.hatRecht(Permissions.PUNISH_STATUS_SERVER.node())).thenReturn(true);
+        when(spieler.hatRecht(Permissions.PUNISH_HISTORY_SERVER.node())).thenReturn(true);
+        var history = new PunishHistoryCommand(messages, config, schutz, cache, mock(HistoryService.class),
+                mock(SpielerVerzeichnis.class));
+        for (PunishCommand cmd : List.of(befehl, history)) {
+            assertTrue(cmd.sichtbarFuer(spieler));
+            assertTrue(cmd.hatRecht(spieler, new String[]{"server"}));
+            assertFalse(cmd.hatRecht(spieler, new String[]{"self"}));
+            assertEquals(List.of("server"), cmd.vervollstaendigen(spieler, new String[]{""}));
+        }
     }
 
     private static long eintraege(List<Component> block) {

@@ -11,9 +11,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProtokollSequenzTest {
 
     @Test
-    void versionSiebenOhneLegacyUntergrenze() {
-        assertEquals(7, Protokoll.VERSION);
-        assertEquals(7, Protokoll.MIN_VERSION);
+    void versionAchtVerlangtSitzungsgebundenenTransport() {
+        assertEquals(8, Protokoll.VERSION);
+        assertEquals(8, Protokoll.MIN_VERSION);
         assertEquals(1000L, Protokoll.REPLAY_FENSTER);
     }
 

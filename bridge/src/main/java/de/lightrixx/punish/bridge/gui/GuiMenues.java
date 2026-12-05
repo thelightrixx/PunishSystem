@@ -260,7 +260,10 @@ public final class GuiMenues {
             if (slot > 15) {
                 break;
             }
-            inv.setItem(slot++, item(Material.COMPASS, "<white>--" + escape(s), List.of("<gray>Nur Server " + escape(s))));
+            String serverName = de.lightrixx.punish.model.ServerScope.normalisiereServerName(s);
+            if (serverName == null) { continue; }
+            String flag = de.lightrixx.punish.model.ServerScope.server(serverName).alsFlag();
+            inv.setItem(slot++, item(Material.COMPASS, "<white>" + escape(flag), List.of("<gray>Nur Server " + escape(s))));
         }
         inv.setItem(22, item(Material.ARROW, "<gray>Zurück", List.of()));
         return inv;

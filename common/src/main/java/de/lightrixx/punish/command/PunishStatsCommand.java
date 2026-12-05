@@ -199,7 +199,7 @@ public final class PunishStatsCommand extends PunishCommand {
             return;
         }
         switch (typ) {
-            case BAN, PERMABANN, AUTO_BANN, BAN_ALL -> zaehler.banns++;
+            case BAN, PERMABANN, AUTO_BANN, BAN_ALL, BAN_IP -> zaehler.banns++;
             case MUTE, MUTE_ALL, IP_MUTE -> zaehler.mutes++;
             case TIMEOUT, TIMEOUT_ALL, IP_TIMEOUT -> zaehler.timeouts++;
             case WARN_ADD -> zaehler.warns++;

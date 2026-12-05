@@ -402,6 +402,16 @@ public final class WarnCommand extends PunishCommand {
     }
 
     private void sendeWarnListe(BefehlsSender sender, CachedPlayer spieler) {
+        try {
+            if (protectionService.istGeschuetzt(spieler.uuid(), ProtectionService.IgnoreTyp.WARN)) {
+                return;
+            }
+        } catch (Exception e) {
+            LOG.warn("Warn-Schutzprüfung für die Löschvorschau von {} fehlgeschlagen.", spieler.uuid(), e);
+            if (protectionService.istFailClosed()) {
+                return;
+            }
+        }
         List<WarnRecord> warns;
         try {
             warns = warnService.findeWarns(spieler.uuid());

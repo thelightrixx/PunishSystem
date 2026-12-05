@@ -136,7 +136,7 @@ public final class StrafkatalogBefehl extends PunishCommand {
         };
         mitSchutz(sender, new String[0], v.ziel(), typ, () -> {
             try {
-                synchronized (moderation) {
+                moderation.bestaetigt(() -> {
                     if (v.ablauf() < System.currentTimeMillis()
                             || !v.regel().equals(Strafkatalog.lesen(config.moderationsAbschnitt("strafkatalog")).get(v.regel().id()))
                             || moderation.anzahlRegel(v.ziel().uuid(), v.regel().id(), v.regel().fensterMillis()) != v.anzahl()) {
@@ -151,7 +151,8 @@ public final class StrafkatalogBefehl extends PunishCommand {
                     var fall = moderation.katalogAngewendet(v.ziel().uuid(), v.ziel().name(), v.regel(),
                             v.regel().stufenNummer(v.anzahl()), v.fallId(), ausfuehrerName(sender), ereignisse);
                     hinweis(sender, "Strafe ausgeführt und in Fall #" + fall.id() + " dokumentiert.");
-                }
+                    return null;
+                });
             } catch (IllegalArgumentException | IllegalStateException e) {
                 hinweis(sender, e.getMessage());
             }
@@ -214,6 +215,9 @@ public final class StrafkatalogBefehl extends PunishCommand {
     }
 
     static void hinweis(BefehlsSender sender, String text) {
+        if (de.lightrixx.punish.storage.SpeicherTransaktion.verzoegere(() -> hinweis(sender, text))) {
+            return;
+        }
         sender.nachricht(Component.text("[Punish] " + text, NamedTextColor.GRAY));
     }
 

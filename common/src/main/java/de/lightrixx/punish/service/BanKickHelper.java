@@ -1,5 +1,7 @@
 package de.lightrixx.punish.service;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
+
 import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.OnlineSpieler;
@@ -37,11 +39,20 @@ public final class BanKickHelper {
     }
 
     public void spielerKicken(UUID zielUuid, String screenTyp, Map<String, String> platzhalter) {
+        spielerKicken(zielUuid, screenTyp, platzhalter, () -> true);
+    }
+
+    public void spielerKicken(UUID zielUuid, String screenTyp, Map<String, String> platzhalter,
+                              java.util.function.BooleanSupplier nochGueltig) {
+        var rueckmeldung2 = platzhalter == null ? null : new java.util.HashMap<>(platzhalter);
+        if (SpeicherTransaktion.verzoegere(() -> spielerKicken(zielUuid, screenTyp, rueckmeldung2, nochGueltig))) {
+            return;
+        }
         if (!verzeichnis.darfDirektAusfuehren()) {
             UUID copy = zielUuid;
             Map<String, String> kopie = platzhalter == null ? Map.of() : new HashMap<>(platzhalter);
             try {
-                taskScheduler.aufgabe(() -> spielerKicken(copy, screenTyp, kopie));
+                taskScheduler.aufgabe(() -> spielerKicken(copy, screenTyp, kopie, nochGueltig));
             } catch (IllegalStateException e) {
                 LOG.debug("Kick nach Shutdown verworfen für {}", copy);
             }
@@ -51,6 +62,7 @@ public final class BanKickHelper {
             return;
         }
         try {
+            if (!nochGueltig.getAsBoolean()) { return; }
             if (platzhalter != null && platzhalter.containsKey("scope")
                     && !de.lightrixx.punish.model.ServerScope.ausSpeicherwert(platzhalter.get("scope"))
                             .giltFuer(verzeichnis.serverName(zielUuid))) {
@@ -100,13 +112,24 @@ public final class BanKickHelper {
                                                   Long dauerMillis, Long ablaufAm, String screenTyp,
                                                   ProtectionService.IgnoreTyp typ,
                                                   de.lightrixx.punish.model.ServerScope scope) {
+        onlineSpielerMitIpKickenMitScreen(ip, grund, ausfuehrer, dauerMillis, ablaufAm, screenTyp, typ, scope, () -> true);
+    }
+
+    public void onlineSpielerMitIpKickenMitScreen(String ip, String grund, String ausfuehrer,
+                                                  Long dauerMillis, Long ablaufAm, String screenTyp,
+                                                  ProtectionService.IgnoreTyp typ,
+                                                  de.lightrixx.punish.model.ServerScope scope,
+                                                  java.util.function.BooleanSupplier nochGueltig) {
+        if (SpeicherTransaktion.verzoegere(() -> onlineSpielerMitIpKickenMitScreen(ip, grund, ausfuehrer, dauerMillis, ablaufAm, screenTyp, typ, scope, nochGueltig))) {
+            return;
+        }
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         if (!verzeichnis.darfDirektAusfuehren()) {
             Long dauerKopie = dauerMillis;
             Long ablaufKopie = ablaufAm;
             try {
                 taskScheduler.aufgabe(() -> onlineSpielerMitIpKickenMitScreen(
-                        ip, grund, ausfuehrer, dauerKopie, ablaufKopie, screenTyp, typ, scope));
+                        ip, grund, ausfuehrer, dauerKopie, ablaufKopie, screenTyp, typ, scope, nochGueltig));
             } catch (IllegalStateException e) {
                 LOG.debug("IP-Kick nach Shutdown verworfen für {}", ip);
             }
@@ -157,7 +180,7 @@ public final class BanKickHelper {
             }
             if (kanonisiert.equals(kanonischeIp)) {
                 try {
-                    if (scope.giltFuer(verzeichnis.serverName(spieler.uuid()))) {
+                    if (nochGueltig.getAsBoolean() && scope.giltFuer(verzeichnis.serverName(spieler.uuid()))) {
                         verzeichnis.trennen(spieler.uuid(), screen);
                     }
                 } catch (Exception e) {

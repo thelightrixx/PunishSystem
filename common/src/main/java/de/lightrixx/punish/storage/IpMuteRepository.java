@@ -46,7 +46,7 @@ public final class IpMuteRepository {
         return eintrag;
     }
 
-    private volatile ConcurrentHashMap<IpStrafSchluessel, IpMuteRecord> mutes = new ConcurrentHashMap<>();
+    private volatile Map<IpStrafSchluessel, IpMuteRecord> mutes = new ConcurrentHashMap<>();
 
     private volatile java.util.List<Object> rohQuarantaeneListe = java.util.List.of();
     private final File datei;
@@ -69,6 +69,32 @@ public final class IpMuteRepository {
         this.yamlSpeicher = null;
     }
 
+
+    public IoExecutor ioExecutor() {
+        return ioExecutor;
+    }
+
+    private Map<IpStrafSchluessel, IpMuteRecord> bestand() {
+        return SpeicherTransaktion.karte(this, mutes);
+    }
+
+    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+        return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
+            SpeicherTransaktion.sichereArbeitskarte(this, mutes, (vorher, geaendert) -> {
+            if (mysql == null) {
+                speichern();
+            } else {
+                for (var key : geaendert) {
+                    var alt = vorher.get(key);
+                    if (alt == null) { loescheZeileNachMysql(key.ip(), ServerScope.ausSpeicherwert(key.scope())); }
+                    else { upsertZeileNachMysql(alt); }
+                }
+            }
+            }, neu -> mutes = neu);
+            return arbeit.get();
+        });
+    }
+
     public boolean istMysql() {
         return mysql != null;
     }
@@ -89,7 +115,7 @@ public final class IpMuteRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            int alteGroesse = mutes.size();
+            int alteGroesse = bestand().size();
             YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
             Map<String, Object> daten = ladeStatus.daten();
             ConcurrentHashMap<IpStrafSchluessel, IpMuteRecord> tmp = new ConcurrentHashMap<>();
@@ -154,25 +180,28 @@ public final class IpMuteRepository {
                     LOG.warn("{} korrupte IP-Mute-Einträge in Quarantäne (bleiben auf Disk erhalten).", tmpRoh.size());
                 }
             }
-            LOG.info("Es wurden {} IP-Mutes aus der Datei geladen.", mutes.size());
+            LOG.info("Es wurden {} IP-Mutes aus der Datei geladen.", bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
     }
 
     public boolean mutenWennFrei(IpMuteRecord mute) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> mutenWennFrei(mute));
+        }
         Objects.requireNonNull(mute, "Der IP-Mute darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
             long jetzt = System.currentTimeMillis();
-            for (java.util.Map.Entry<IpStrafSchluessel, IpMuteRecord> eintrag : mutes.entrySet()) {
+            for (java.util.Map.Entry<IpStrafSchluessel, IpMuteRecord> eintrag : bestand().entrySet()) {
                 IpMuteRecord bestehend = eintrag.getValue();
                 if (bestehend != null && eintrag.getKey().ip().equals(mute.ip())
                         && bestehend.istAktiv(jetzt) && bestehend.scope().decktAb(mute.scope())) {
                     return false;
                 }
             }
-            mutes.put(IpStrafSchluessel.von(mute.ip(), mute.scope()), mute);
+            bestand().put(IpStrafSchluessel.von(mute.ip(), mute.scope()), mute);
             if (mysql != null) {
                 final IpMuteRecord snapshot = mute;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -186,17 +215,20 @@ public final class IpMuteRepository {
     }
 
     public int entferneAbgelaufene(long jetztMillis) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entferneAbgelaufene(jetztMillis));
+        }
         StoreLock.LOCK.writeLock().lock();
         try {
             java.util.Map<IpStrafSchluessel, IpMuteRecord> abgelaufen = new java.util.HashMap<>();
-            mutes.forEach((key, record) -> {
+            bestand().forEach((key, record) -> {
                 if (record.istAbgelaufen(jetztMillis)) {
                     abgelaufen.put(key, record);
                 }
             });
             int entfernt = 0;
             for (java.util.Map.Entry<IpStrafSchluessel, IpMuteRecord> eintrag : abgelaufen.entrySet()) {
-                if (mutes.remove(eintrag.getKey(), eintrag.getValue())) {
+                if (bestand().remove(eintrag.getKey(), eintrag.getValue())) {
                     entfernt++;
                 }
             }
@@ -207,7 +239,7 @@ public final class IpMuteRepository {
                 } else {
                     speichern();
                 }
-                LOG.info("Es wurden {} abgelaufene IP-Mutes bereinigt.", entfernt);
+                SpeicherTransaktion.protokolliereErfolg(LOG, "Es wurden {} abgelaufene IP-Mutes bereinigt.", entfernt);
             }
             return entfernt;
         } finally {
@@ -216,6 +248,9 @@ public final class IpMuteRepository {
     }
 
     public Optional<IpMuteRecord> entmuten(String ip, ServerScope scope) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entmuten(ip, scope));
+        }
         String normalisiert = normalisieren(ip);
         if (normalisiert == null) {
             return Optional.empty();
@@ -223,7 +258,7 @@ public final class IpMuteRepository {
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
-            IpMuteRecord entfernt = mutes.remove(IpStrafSchluessel.von(normalisiert, scope));
+            IpMuteRecord entfernt = bestand().remove(IpStrafSchluessel.von(normalisiert, scope));
             if (entfernt != null) {
                 if (mysql != null) {
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(normalisiert, scope));
@@ -239,6 +274,9 @@ public final class IpMuteRepository {
 
     public Optional<IpMuteRecord> entmutenWenn(String ip, ServerScope scope,
                                                java.util.function.Predicate<IpMuteRecord> bedingung) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> entmutenWenn(ip, scope, bedingung));
+        }
         String normalisiert = normalisieren(ip);
         if (normalisiert == null) {
             return Optional.empty();
@@ -248,8 +286,8 @@ public final class IpMuteRepository {
         StoreLock.LOCK.writeLock().lock();
         try {
             IpStrafSchluessel key = IpStrafSchluessel.von(normalisiert, scope);
-            IpMuteRecord bestehend = mutes.get(key);
-            if (bestehend != null && bedingung.test(bestehend) && mutes.remove(key, bestehend)) {
+            IpMuteRecord bestehend = bestand().get(key);
+            if (bestehend != null && bedingung.test(bestehend) && bestand().remove(key, bestehend)) {
                 if (mysql != null) {
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(normalisiert, scope));
                 } else {
@@ -266,6 +304,9 @@ public final class IpMuteRepository {
     public Optional<IpMuteRecord> ersetzenWenn(String ip, ServerScope scope,
                                               java.util.function.Predicate<IpMuteRecord> bedingung,
                                               IpMuteRecord neu) {
+        if (!SpeicherTransaktion.istGesichert(this)) {
+            return dauerhaft(() -> ersetzenWenn(ip, scope, bedingung, neu));
+        }
         String normalisiert = normalisieren(ip);
         if (normalisiert == null) {
             return Optional.empty();
@@ -283,9 +324,9 @@ public final class IpMuteRepository {
         StoreLock.LOCK.writeLock().lock();
         try {
             IpStrafSchluessel key = IpStrafSchluessel.von(normalisiert, scope);
-            IpMuteRecord bestehend = mutes.get(key);
+            IpMuteRecord bestehend = bestand().get(key);
             if (bestehend != null && bedingung.test(bestehend)
-                    && mutes.replace(key, bestehend, neu)) {
+                    && bestand().replace(key, bestehend, neu)) {
                 if (mysql != null) {
                     final IpMuteRecord snapshot = neu;
                     ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -301,7 +342,7 @@ public final class IpMuteRepository {
     }
 
     public java.util.Collection<IpMuteRecord> alle() {
-        return List.copyOf(mutes.values());
+        return List.copyOf(bestand().values());
     }
 
     public List<IpMuteRecord> alleFuer(String ip) {
@@ -310,7 +351,7 @@ public final class IpMuteRepository {
             return List.of();
         }
         List<IpMuteRecord> treffer = new ArrayList<>();
-        for (java.util.Map.Entry<IpStrafSchluessel, IpMuteRecord> eintrag : mutes.entrySet()) {
+        for (java.util.Map.Entry<IpStrafSchluessel, IpMuteRecord> eintrag : bestand().entrySet()) {
             if (eintrag.getKey().ip().equals(normalisiert) && eintrag.getValue() != null) {
                 treffer.add(eintrag.getValue());
             }
@@ -324,7 +365,7 @@ public final class IpMuteRepository {
             return Optional.empty();
         }
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
-        return Optional.ofNullable(mutes.get(IpStrafSchluessel.von(normalisiert, scope)));
+        return Optional.ofNullable(bestand().get(IpStrafSchluessel.von(normalisiert, scope)));
     }
 
     public Optional<IpMuteRecord> findeAbdeckend(String ip, ServerScope ziel, long jetztMillis) {
@@ -335,7 +376,7 @@ public final class IpMuteRepository {
         Objects.requireNonNull(ziel, "Der Ziel-Scope darf nicht null sein.");
         IpMuteRecord exakt = null;
         IpMuteRecord abdeckend = null;
-        for (java.util.Map.Entry<IpStrafSchluessel, IpMuteRecord> eintrag : mutes.entrySet()) {
+        for (java.util.Map.Entry<IpStrafSchluessel, IpMuteRecord> eintrag : bestand().entrySet()) {
             if (!eintrag.getKey().ip().equals(normalisiert)) {
                 continue;
             }
@@ -360,7 +401,7 @@ public final class IpMuteRepository {
     }
 
     private void speichern() {
-        java.util.Collection<IpMuteRecord> snapshot = List.copyOf(mutes.values());
+        java.util.Collection<IpMuteRecord> snapshot = List.copyOf(bestand().values());
         if (mysql != null) {
             List<IpMuteRecord> kopie = List.copyOf(snapshot);
             ioExecutor.ausfuehren(() -> speichereNachMysql(kopie));
@@ -415,7 +456,7 @@ public final class IpMuteRepository {
                 throw new IllegalStateException("IP-Mutes konnten nicht aus MySQL geladen werden – Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
             }
             mutes = tmp;
-            LOG.info("Es wurden {} IP-Mutes aus MySQL geladen.", mutes.size());
+            LOG.info("Es wurden {} IP-Mutes aus MySQL geladen.", bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }

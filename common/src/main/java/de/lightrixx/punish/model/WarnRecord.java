@@ -29,4 +29,9 @@ public record WarnRecord(
     public WarnRecord mitGrund(String neuerGrund) {
         return new WarnRecord(nummer, spielerName, neuerGrund, ausfuehrer, erstelltAm);
     }
+
+    public boolean istAktiv(long jetztMillis, long gueltigkeitMillis) {
+        return gueltigkeitMillis <= 0L || erstelltAm > Long.MAX_VALUE - gueltigkeitMillis
+                || erstelltAm + gueltigkeitMillis > jetztMillis;
+    }
 }

@@ -152,7 +152,7 @@ public final class MuteAllCommand extends PunishCommand {
         gemischt.addAll(silentVorschlag(sender, ""));
         boolean bestaetigungAktiv = configManager.bestaetigungMuteAll();
         if (args.length == 1) {
-            return filtere(dauerVorschlaegeFuer("mute"), args[0]);
+            return filtere(dauerVorschlaegeOhnePermFuer("mute"), args[0]);
         }
         if (bestaetigungAktiv) {
             if (args.length == 2) {

@@ -220,48 +220,59 @@ public final class ModellVerteilung {
                 return null;
             }
             String ursprungsHost = ziel.getHost();
-            var client = java.net.http.HttpClient.newBuilder()
+            long frist = System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(10);
+            try (var client = java.net.http.HttpClient.newBuilder()
                     .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
                     .connectTimeout(java.time.Duration.ofSeconds(20))
-                    .build();
-            for (int sprung = 0; sprung <= MAX_UMLEITUNGEN; sprung++) {
-                var request = java.net.http.HttpRequest.newBuilder(ziel)
-                        .timeout(java.time.Duration.ofMinutes(10))
-                        .GET()
-                        .build();
-                var response = client.send(request,
-                        java.net.http.HttpResponse.BodyHandlers.ofInputStream());
-                int status = response.statusCode();
-                try (java.io.InputStream strom = response.body()) {
-                    if (status >= 300 && status < 400) {
-                        String zielKopf = response.headers().firstValue("Location").orElse("");
-                        if (zielKopf.isBlank()) {
-                            log.warn("Modell-Download verworfen (Umleitung ohne Ziel von {}).", hostVon(url));
+                    .build()) {
+                for (int sprung = 0; sprung <= MAX_UMLEITUNGEN; sprung++) {
+                    long rest = frist - System.nanoTime();
+                    if (rest <= 0L) {
+                        throw new java.util.concurrent.TimeoutException("Modell-Download-Zeitlimit überschritten.");
+                    }
+                    var request = java.net.http.HttpRequest.newBuilder(ziel)
+                            .timeout(java.time.Duration.ofNanos(rest))
+                            .GET()
+                            .build();
+                    var response = client.send(request,
+                            java.net.http.HttpResponse.BodyHandlers.ofInputStream());
+                    int status = response.statusCode();
+                    try (java.io.InputStream strom = response.body()) {
+                        if (status >= 300 && status < 400) {
+                            String zielKopf = response.headers().firstValue("Location").orElse("");
+                            if (zielKopf.isBlank()) {
+                                log.warn("Modell-Download verworfen (Umleitung ohne Ziel von {}).", hostVon(url));
+                                return null;
+                            }
+                            java.net.URI neu = ziel.resolve(zielKopf);
+                            if (!istErlaubtesZiel(neu, ursprungsHost)) {
+                                log.warn("Modell-Download abgelehnt (fremder Umleitungs-Host {} von {}).",
+                                        hostVon(String.valueOf(neu)), hostVon(url));
+                                return null;
+                            }
+                            ziel = neu;
+                            continue;
+                        }
+                        if (status < 200 || status >= 300) {
+                            log.warn("Modell-Download fehlgeschlagen (HTTP {} von {}).", status, hostVon(url));
                             return null;
                         }
-                        java.net.URI neu = ziel.resolve(zielKopf);
-                        if (!istErlaubtesZiel(neu, ursprungsHost)) {
-                            log.warn("Modell-Download abgelehnt (fremder Umleitungs-Host {} von {}).",
-                                    hostVon(String.valueOf(neu)), hostVon(url));
+                        byte[] body = de.lightrixx.punish.update.BegrenzterDownload.lesen(strom, maxBytes,
+                                java.time.Duration.ofNanos(frist - System.nanoTime()));
+                        if (body == null || body.length < 1) {
+                            log.warn("Modell-Download verworfen (Größe über Limit {} Bytes oder leer, von {}).",
+                                    maxBytes, hostVon(url));
                             return null;
                         }
-                        ziel = neu;
-                        continue;
+                        return body;
                     }
-                    if (status < 200 || status >= 300) {
-                        log.warn("Modell-Download fehlgeschlagen (HTTP {} von {}).", status, hostVon(url));
-                        return null;
-                    }
-                    byte[] body = liesBegrenzt(strom, maxBytes);
-                    if (body == null || body.length < 1) {
-                        log.warn("Modell-Download verworfen (Größe über Limit {} Bytes oder leer, von {}).",
-                                maxBytes, hostVon(url));
-                        return null;
-                    }
-                    return body;
                 }
+                log.warn("Modell-Download verworfen (zu viele Umleitungen von {}).", hostVon(url));
+                return null;
             }
-            log.warn("Modell-Download verworfen (zu viele Umleitungen von {}).", hostVon(url));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.debug("Modell-Download unterbrochen ({}).", hostVon(url), e);
             return null;
         } catch (Exception e) {
             log.warn("Modell-Download fehlgeschlagen ({}).", hostVon(url), e);
@@ -286,22 +297,6 @@ public final class ModellVerteilung {
         }
         String klein = host.toLowerCase(java.util.Locale.ROOT);
         return klein.equals("huggingface.co") || klein.endsWith(".huggingface.co") || klein.endsWith(".hf.co");
-    }
-
-    private static byte[] liesBegrenzt(java.io.InputStream strom, long maxBytes) throws java.io.IOException {
-        long limit = Math.min(maxBytes, Integer.MAX_VALUE - 8L);
-        java.io.ByteArrayOutputStream puffer = new java.io.ByteArrayOutputStream();
-        byte[] block = new byte[8192];
-        long gesamt = 0;
-        int gelesen;
-        while ((gelesen = strom.read(block)) != -1) {
-            gesamt += gelesen;
-            if (gesamt > limit) {
-                return null;
-            }
-            puffer.write(block, 0, gelesen);
-        }
-        return puffer.toByteArray();
     }
 
     private static String hostVon(String url) {

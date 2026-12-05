@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class StrafkatalogBefehlTest {
+    @org.junit.jupiter.api.io.TempDir java.io.File datenOrdner;
     VelocityKonfiguration config;
     ModerationsDienst moderation;
     BefehlsSender sender;
@@ -38,6 +39,7 @@ class StrafkatalogBefehlTest {
                 Map.of("befehl", "mute", "dauer", "15m"))))));
         when(config.muteMaxMinuten()).thenReturn(120L);
         moderation = mock(ModerationsDienst.class);
+        when(moderation.bestaetigt(any())).thenAnswer(a -> a.getArgument(0, java.util.function.Supplier.class).get());
         when(moderation.erfasse(any())).thenAnswer(a -> { a.getArgument(0, Runnable.class).run(); return List.of(); });
         when(moderation.katalogAngewendet(any(), anyString(), any(), anyInt(), anyLong(), anyString(), anyList()))
                 .thenReturn(new ModerationsDienst.Fall(1, ziel, "Spieler", "Spam", 1, false, "spam", 1, 1, List.of()));
@@ -65,6 +67,49 @@ class StrafkatalogBefehlTest {
         verify(sender, atLeastOnce()).nachricht(nachrichten.capture());
         return nachrichten.getAllValues().stream().filter(c -> c.clickEvent() != null).map(c -> c.clickEvent().value())
                 .reduce((a, b) -> b).orElseThrow(() -> new AssertionError(nachrichten.getAllValues())).split(" ")[2];
+    }
+
+    @Test
+    void fehlgeschlageneFalldokumentationNimmtDieKatalogStrafeZurueck() {
+        var io = new de.lightrixx.punish.storage.IoExecutor();
+        try {
+            var yaml = spy(new SnakeYamlSpeicher());
+            var fehler = new java.util.concurrent.atomic.AtomicBoolean(true);
+            doAnswer(a -> {
+                java.io.File datei = a.getArgument(1);
+                if (datei.getName().equals("faelle.yml") && fehler.getAndSet(false)) {
+                    throw new IllegalStateException("Test-Fallspeicherfehler");
+                }
+                return a.callRealMethod();
+            }).when(yaml).speichern(anyMap(), any());
+            var warns = new de.lightrixx.punish.storage.WarnRepository(datenOrdner, yaml, io);
+            var verlauf = new HistoryService(new de.lightrixx.punish.storage.HistoryRepository(datenOrdner, yaml, io));
+            moderation = new ModerationsDienst(
+                    new ModerationsSpeicher(datenOrdner, yaml, io, null, "faelle"),
+                    new ModerationsSpeicher(datenOrdner, yaml, io, null, "chatfilter-pruefung"), config);
+            verlauf.aktionsSammlerHinzufuegen(moderation::historyNeu);
+            var echteWarns = new WarnService(warns, verlauf, null, null, null, null, null);
+            var cache = mock(PlayerCache.class);
+            when(cache.istFrischeNamensZuordnung("Spieler")).thenReturn(true);
+            when(cache.findenNachName("Spieler")).thenReturn(Optional.of(new CachedPlayer(ziel, "Spieler", "192.0.2.1", 1)));
+            var schutz = mock(ProtectionService.class);
+            when(schutz.pruefeSchutzSofort(eq(ziel), any())).thenReturn(Optional.of(ProtectionService.SchutzErgebnis.NICHT_GESCHUETZT));
+            befehl = new StrafkatalogBefehl(mock(MessageService.class), config, schutz, cache, null,
+                    mock(SpielerVerzeichnis.class), moderation,
+                    new StrafkatalogBefehl.Dienste(echteWarns, mute, mock(TimeoutService.class), mock(BanService.class), mock(FreezeService.class)));
+
+            String token = vorschlagen();
+            befehl.ausfuehren(sender, new String[]{"confirm", token});
+
+            assertTrue(warns.finden(ziel).isEmpty(), "Ohne bestätigte Falldokumentation darf keine Katalog-Strafe verbleiben.");
+            assertTrue(verlauf.findeSpielerHistory(ziel, 100).isEmpty());
+            assertTrue(moderation.faelle(ziel).isEmpty());
+            var nachrichten = ArgumentCaptor.forClass(Component.class);
+            verify(sender, atLeastOnce()).nachricht(nachrichten.capture());
+            assertTrue(nachrichten.getAllValues().stream().noneMatch(c -> c.toString().contains("Strafe ausgeführt")));
+        } finally {
+            io.herunterfahren(5, java.util.concurrent.TimeUnit.SECONDS);
+        }
     }
 
     @Test

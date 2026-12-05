@@ -9,6 +9,7 @@ import de.lightrixx.punish.service.MessageService;
 import de.lightrixx.punish.service.ProtectionService;
 import de.lightrixx.punish.storage.PlayerCache;
 import de.lightrixx.punish.update.HangarUpdateService;
+import de.lightrixx.punish.update.GithubUpdateService;
 import de.lightrixx.punish.update.UpdateVergleich;
 import de.lightrixx.punish.util.PluginVersion;
 import org.slf4j.Logger;
@@ -30,7 +31,7 @@ public final class VelocityUpdateBefehl extends PunishCommand {
     private final java.util.concurrent.atomic.AtomicBoolean laeuft = new java.util.concurrent.atomic.AtomicBoolean(false);
     private volatile BrueckenKanal brueckenKanal;
     private volatile UpdateVerteilung updateVerteilung;
-    private volatile HangarUpdateService.HttpAbruf httpAbruf = HangarUpdateService.standardAbruf();
+    private volatile HangarUpdateService.HttpAbruf httpAbruf = GithubUpdateService.standardAbruf();
     private volatile String letzteRemoteVersion = "";
 
     public VelocityUpdateBefehl(MessageService messageService,

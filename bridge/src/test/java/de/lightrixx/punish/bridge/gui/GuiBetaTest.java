@@ -18,6 +18,54 @@ import static org.mockito.Mockito.*;
 
 class GuiBetaTest {
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void verspaeteterKatalogErsetztNurDasUrspruenglicheInventar(boolean nochDasselbeInventar) {
+        var plugin = mock(Plugin.class);
+        var scheduler = mock(BukkitScheduler.class);
+        var spieler = mock(Player.class);
+        var uuid = java.util.UUID.randomUUID();
+        when(spieler.getUniqueId()).thenReturn(uuid);
+        var ansicht = mock(InventoryView.class);
+        var urspruenglich = mock(Inventory.class);
+        var frisch = mock(Inventory.class);
+        var inzwischen = mock(Inventory.class);
+        when(urspruenglich.getHolder()).thenReturn(new GuiMenues.GuiHolder(GuiMenues.Menue.GRUND));
+        when(inzwischen.getHolder()).thenReturn(new GuiMenues.GuiHolder(GuiMenues.Menue.GRUND));
+        var offen = new java.util.concurrent.atomic.AtomicReference<>(urspruenglich);
+        when(ansicht.getTopInventory()).thenAnswer(aufruf -> offen.get());
+        when(spieler.getOpenInventory()).thenReturn(ansicht);
+        var daten = mock(GuiDatenDienst.class);
+        var katalog = new GuiDatenDienst.Katalog(java.util.List.of("Ban-Grund"), java.util.List.of(),
+                java.util.List.of(), java.util.List.of());
+        when(daten.katalogLokal("ban")).thenReturn(katalog);
+        when(daten.katalogWennFrisch("ban")).thenReturn(null, katalog);
+        try (var bukkit = mockStatic(Bukkit.class); var menues = mockStatic(GuiMenues.class)) {
+            bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
+            bukkit.when(() -> Bukkit.getPlayer(uuid)).thenReturn(spieler);
+            menues.when(() -> GuiMenues.grund(katalog.gruende(), katalog.vorlagen()))
+                    .thenReturn(urspruenglich, frisch);
+            var manager = new GuiManager(plugin, mock(de.lightrixx.punish.bridge.KanalClient.class),
+                    mock(de.lightrixx.punish.bridge.BridgeKonfiguration.class), daten);
+            manager.sitzung(spieler).aktion(GuiSitzung.Aktion.BAN);
+            manager.oeffneGrund(spieler);
+            var async = ArgumentCaptor.forClass(Runnable.class);
+            verify(scheduler).runTaskAsynchronously(eq(plugin), async.capture());
+            if (!nochDasselbeInventar) {
+                manager.sitzung(spieler).aktion(GuiSitzung.Aktion.MUTE);
+                offen.set(inzwischen);
+            }
+            async.getValue().run();
+            var haupt = ArgumentCaptor.forClass(Runnable.class);
+            verify(scheduler).runTask(eq(plugin), haupt.capture());
+            clearInvocations(spieler);
+
+            haupt.getValue().run();
+
+            verify(spieler, times(nochDasselbeInventar ? 1 : 0)).openInventory(frisch);
+        }
+    }
+
     @Test
     void hauptTitel_ohneBetaMarker() {
         String text = MiniMessage.miniMessage().serialize(GuiMenues.titel(GuiMenues.HAUPT_TITEL + "  •  mute Max"));

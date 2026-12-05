@@ -93,8 +93,8 @@ public final class ReportWeiterleitung implements CommandExecutor, TabCompleter,
             kanal.sendeBefehl(alsUuid, zeile.toString());
         } catch (Exception e) {
             sender.sendMessage(Component.text().append(Component.text("[PunishSystem] ", NamedTextColor.RED))
-                    .append(Component.text("Der Report konnte nicht an den Proxy gesendet werden "
-                            + "(kein Online-Spieler als Nachrichten-Träger?).", NamedTextColor.RED)).build());
+                    .append(Component.text("Der Report konnte nicht an den Proxy gesendet werden. "
+                            + "Verbindung und Diagnose prüfen.", NamedTextColor.RED)).build());
         }
     }
 

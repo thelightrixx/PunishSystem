@@ -50,7 +50,7 @@ public final class VelocityKonfiguration implements Konfiguration {
         try {
             migriereLegacyFallsNoetig();
         } catch (Exception e) {
-            LOG.warn("Legacy-Migration übersprungen.", e);
+            throw new IllegalStateException("Konfiguration wegen fehlgeschlagener Legacy-Migration nicht geladen.", e);
         }
         try {
             sicherstellen();
@@ -266,9 +266,12 @@ public final class VelocityKonfiguration implements Konfiguration {
 
     private int holeInt(String abschnitt, String schluessel, int standard) {
         long wert = Karten.zahl(abschnitt(abschnitt), schluessel, standard);
+        return intImBereich(wert, standard, abschnitt + "." + schluessel);
+    }
+
+    private static int intImBereich(long wert, int standard, String pfad) {
         if (wert > Integer.MAX_VALUE || wert < Integer.MIN_VALUE) {
-            LOG.warn("{}.{} ist außerhalb des int-Bereichs ({}), nutze {}.",
-                    abschnitt, schluessel, wert, standard);
+            LOG.warn("{} ist außerhalb des int-Bereichs ({}), nutze {}.", pfad, wert, standard);
             return standard;
         }
         return (int) wert;
@@ -449,7 +452,8 @@ public final class VelocityKonfiguration implements Konfiguration {
             if (eintrag == null || eintrag.isEmpty()) {
                 continue;
             }
-            int anzahl = (int) Karten.zahl(eintrag, "anzahl", 0L);
+            long anzahlRoh = Karten.zahl(eintrag, "anzahl", 0L);
+            int anzahl = intImBereich(anzahlRoh, 0, "chatfilter.staffel.anzahl");
             ChatfilterStaffelService.Aktion aktion =
                     ChatfilterStaffelService.parseAktion(Karten.text(eintrag, "aktion", null));
             if (anzahl < 1 || aktion == null) {
@@ -539,7 +543,7 @@ public final class VelocityKonfiguration implements Konfiguration {
             case "silent-ohne-recht" ->
                     "<yellow>Silent erfordert <white>punish.allow-silent-syntax<yellow> – die Strafe wurde laut ausgeführt.";
             case "alts-syntax" ->
-                    "<red>Verwendung: /alts <Spieler|IP> [--global|--server|--unbekannt]";
+                    "<red>Verwendung: /alts <Spieler|IP> [--global|--server=NAME|--unbekannt]";
             case "alts-kopf" ->
                     "<yellow>Alt-Accounts für <white>%spieler% <yellow>(IP <white>%ip%<yellow>, <white>%anzahl%<yellow>)%ipstatus% <gray>(IP-Heuristik, kein Beweis)";
             case "alts-eintrag" ->
@@ -556,7 +560,7 @@ public final class VelocityKonfiguration implements Konfiguration {
             case "punish-help-eintrag" -> "<gray>• <green>/%befehl% <gray>%nutzung%";
             case "punish-help-leer" -> "<gray>Keine Befehle für deine Rechte verfügbar.";
             case "punish-help-fuss" ->
-                    "<gray>PunishSystem by <white>lightrixx <gray>• Tipp: <white>--global <gray>oder <white>--server <gray>anhängen, Details per TAB. <gray>Weitere Befehle: <white>/chatfilter <gray>(KI), <white>/alts <gray>(Heuristik), <white>/punish-gui<gray>.";
+                    "<gray>PunishSystem by <white>lightrixx <gray>• Tipp: <white>--global <gray>oder <white>--server=lobby <gray>anhängen, Details per TAB. <gray>Weitere Befehle: <white>/chatfilter <gray>(KI), <white>/alts <gray>(Heuristik), <white>/punish-gui<gray>.";
             case "chatfilter-blockiert" ->
                     "<red>Deine Nachricht wurde blockiert (Chatfilter: %quelle%).";
             case "reload-teilweise" ->
@@ -656,7 +660,8 @@ public final class VelocityKonfiguration implements Konfiguration {
         VerstossStufe effektiv = stufe == null ? VerstossStufe.standard() : stufe;
         Map<String, Object> eintrag = Karten.abschnitt(stufenAbschnitt(), effektiv.schluessel());
         int wert = eintrag == null
-                ? effektiv.standardPunkte() : (int) Karten.zahl(eintrag, "punkte", effektiv.standardPunkte());
+                ? effektiv.standardPunkte() : intImBereich(Karten.zahl(eintrag, "punkte", effektiv.standardPunkte()),
+                        effektiv.standardPunkte(), "verstoesse.stufen." + effektiv.schluessel() + ".punkte");
         if (wert < 1) {
             LOG.warn("verstoesse.stufen.{}.punkte '{}' ist ungültig (min. 1), nutze {}.",
                     effektiv.schluessel(), wert, effektiv.standardPunkte());
@@ -718,7 +723,7 @@ public final class VelocityKonfiguration implements Konfiguration {
         int max = 6;
         String dauer = "7d";
         if (v != null) {
-            max = Math.max(1, (int) Karten.zahl(v, "max-punkte", 6));
+            max = Math.max(1, intImBereich(Karten.zahl(v, "max-punkte", 6), 6, "verstoesse.max-punkte"));
             dauer = Karten.text(v, "auto-bann-dauer", "7d");
         }
         return new LimitSnapshot(max, dauer);
@@ -926,16 +931,19 @@ public final class VelocityKonfiguration implements Konfiguration {
             unter = Map.of();
         }
         String host = Karten.text(unter, "host", "127.0.0.1");
-        int port = (int) Karten.zahl(unter, "port", 3306L);
+        long port = Karten.zahl(unter, "port", 3306L);
         String datenbank = Karten.text(unter, "datenbank", "punishsystem");
         String benutzer = Karten.text(unter, "benutzer", "punish");
         Object passwortRoh = unter.get("passwort");
         String passwort = passwortRoh == null ? "" : String.valueOf(passwortRoh);
         Object sslRoh = unter.get("use-ssl");
         boolean useSsl = sslRoh instanceof Boolean bool ? bool : false;
-        int poolMax = (int) Karten.zahl(unter, "pool-max", 10L);
+        long poolMax = Karten.zahl(unter, "pool-max", 10L);
         try {
-            return new MysqlKonfiguration(host, port, datenbank, benutzer, passwort, useSsl, poolMax);
+            return new MysqlKonfiguration(host, Math.toIntExact(port), datenbank, benutzer, passwort, useSsl,
+                    Math.toIntExact(poolMax));
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException("speicher.mysql.port oder pool-max ist außerhalb des Integer-Bereichs.", e);
         } catch (IllegalArgumentException e) {
             LOG.error("speicher.mysql ist ungültig: {}", e.getMessage());
             throw e;
@@ -1335,6 +1343,19 @@ public final class VelocityKonfiguration implements Konfiguration {
         }
     }
 
+    public boolean direktAktiv() {
+        return Karten.wahr(Karten.abschnitt(abschnitt("netzwerk"), "direkt"), "aktiv", false);
+    }
+
+    public String direktHost() {
+        return Karten.text(Karten.abschnitt(abschnitt("netzwerk"), "direkt"), "host", "127.0.0.1").trim();
+    }
+
+    public int direktPort() {
+        long port = Karten.zahl(Karten.abschnitt(abschnitt("netzwerk"), "direkt"), "port", 25954);
+        return port >= 1 && port <= 65535 ? (int) port : -1;
+    }
+
     /**
      * Schreibt netzwerk.bridge-secrets in die general.yml, ohne andere Zeilen
      * oder Kommentare anzutasten, und lädt die Konfiguration neu.
@@ -1345,8 +1366,7 @@ public final class VelocityKonfiguration implements Konfiguration {
             String alt = java.nio.file.Files.readString(generalDatei.toPath(),
                     java.nio.charset.StandardCharsets.UTF_8);
             String neu = ersetzeBridgeSecrets(alt, secrets);
-            java.nio.file.Files.writeString(generalDatei.toPath(), neu,
-                    java.nio.charset.StandardCharsets.UTF_8);
+            de.lightrixx.punish.storage.DateiSicherung.aktualisiereKonfiguration(generalDatei.toPath(), alt, neu);
             laden();
         } catch (java.io.IOException e) {
             throw new IllegalStateException("general.yml konnte nicht geschrieben werden.", e);
@@ -1359,6 +1379,10 @@ public final class VelocityKonfiguration implements Konfiguration {
         if (secrets == null || secrets.isEmpty()) {
             block.append(" {}");
         } else {
+            var optionen = new org.yaml.snakeyaml.DumperOptions();
+            optionen.setDefaultScalarStyle(org.yaml.snakeyaml.DumperOptions.ScalarStyle.DOUBLE_QUOTED);
+            optionen.setSplitLines(false);
+            var yaml = new org.yaml.snakeyaml.Yaml(optionen);
             for (Map.Entry<String, String> eintrag : new java.util.TreeMap<>(secrets).entrySet()) {
                 String name = ServerScope.normalisiereServerName(eintrag.getKey());
                 if (name == null) {
@@ -1368,9 +1392,8 @@ public final class VelocityKonfiguration implements Konfiguration {
                 if (secret.isEmpty()) {
                     throw new IllegalArgumentException("Leeres Secret für " + name);
                 }
-                block.append(nl).append("    \"").append(name).append("\": \"")
-                        .append(secret.replace("\\", "\\\\").replace("\"", "\\\""))
-                        .append("\"");
+                block.append(nl).append("    \"").append(name).append("\": ")
+                        .append(yaml.dump(secret).stripTrailing());
             }
         }
         block.append(nl);

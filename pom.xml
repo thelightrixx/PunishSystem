@@ -3,7 +3,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>de.lightrixx</groupId>
   <artifactId>punish-parent</artifactId>
-  <version>v4.5.3</version>
+  <version>v4.6.0</version>
   <packaging>pom</packaging>
   <name>PunishSystem (Parent)</name>
   <description>Moderation für Velocity und Paper/Purpur mit Strafen, Faellen, Reports und Chatfilter.</description>
@@ -32,7 +32,7 @@
     <velocity.version>3.4.0</velocity.version>
     <snakeyaml.version>2.2</snakeyaml.version>
     <hikari.version>6.2.1</hikari.version>
-    <mysql.version>9.7.0</mysql.version>
+    <mysql.version>26.10.0</mysql.version>
     <onnx.version>1.30.0</onnx.version>
     <paper.version>26.1.2.build.74-stable</paper.version>
     <paper.legacy.version>1.21.8-R0.1-SNAPSHOT</paper.legacy.version>
