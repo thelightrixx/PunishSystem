@@ -282,9 +282,19 @@ beschriebene Projektprüfung.
 
 ## Veröffentlichung
 
-Lokaler Gesamtbuild und JAR-Prüfung abgeschlossen. Commit, main-Build/Pages, Tag und
-veröffentlichte Release-Dateien werden nach dem Push geprüft und hier ergänzt.
-Ziel: [stabiler GitHub-Release v4.6.0](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.0).
+Der lokale Gesamtbuild und die JAR-Prüfung sind abgeschlossen. Commit `a92b709`
+wurde nach `main` gepusht; der [Build-Lauf 47585142580](https://github.com/thelightrixx/PunishSystem/actions/runs/47585142580)
+bestand auf Ubuntu und Windows, der [Pages-Lauf 47585142545](https://github.com/thelightrixx/PunishSystem/actions/runs/47585142545)
+veröffentlichte das Handbuch erfolgreich. Der Tag `v4.6.0` zeigt auf `a92b709`;
+sein [Build-Lauf 47585418772](https://github.com/thelightrixx/PunishSystem/actions/runs/47585418772)
+bestand auf beiden Plattformen und erstellte den Release.
+
+Der [stabile GitHub-Release v4.6.0](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.0)
+ist öffentlich, nicht als Entwurf oder Vorabversion markiert und enthält die drei
+Plattform-JARs, das Quellarchiv und `SHA256SUMS.txt`. Alle vier Archivprüfsummen
+wurden nach dem Herunterladen mit `sha256sum -c` bestätigt; die drei JARs enthalten
+nur den korrigierten Verweis `thelightrixx/PunishSystem`, und das Quellarchiv enthält
+`SpeicherTransaktion.java`. Veröffentlichungszeitpunkt: 06.12.2026, 00:02 UTC.
 
 ## Abhängigkeiten und Herstellerhinweise
 
