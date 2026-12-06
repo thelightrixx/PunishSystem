@@ -54,6 +54,17 @@ public final class GuiSitzung {
         public String permission() {
             return permission;
         }
+
+        /**
+         * Kick, Warn, Notiz und Verstoss kennen keinen Scope; ihre Befehle wirken
+         * netzwerkweit. Die GUI darf fuer sie keine wirkungslose Auswahl anbieten.
+         */
+        public boolean brauchtScope() {
+            return switch (this) {
+                case KICK, WARN, VERSTOSS, NOTE -> false;
+                default -> true;
+            };
+        }
     }
 
     public enum Schritt {

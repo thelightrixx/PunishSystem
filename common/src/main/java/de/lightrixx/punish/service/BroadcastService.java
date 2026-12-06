@@ -66,7 +66,7 @@ public final class BroadcastService {
         }
 
         String vorlage = configManager.broadcastNachricht(typ);
-        if (vorlage.isEmpty()) {
+        if (vorlage == null || vorlage.isEmpty()) {
 
             LOG.warn("Kein Broadcast-Text für Typ '{}' (unbekannt oder leer) – Broadcast übersprungen.", typ);
             return;
@@ -145,13 +145,19 @@ public final class BroadcastService {
             if (spieler == null) {
                 continue;
             }
-            if (verzeichnis.hatRecht(spieler.uuid(), Permissions.BROADCAST_RECEIVE_ALL.node())) {
-                if (ChatAbstand.brauchtFuehrendeLeerzeile(spieler)) {
+            // Ein gestörter Empfänger darf die Zustellung an das übrige Team nicht verhindern.
+            try {
+                if (verzeichnis.hatRecht(spieler.uuid(), Permissions.BROADCAST_RECEIVE_ALL.node())) {
+                    if (ChatAbstand.brauchtFuehrendeLeerzeile(spieler)) {
+                        verzeichnis.mitteilen(spieler.uuid(), leerzeile);
+                    }
+                    verzeichnis.mitteilen(spieler.uuid(), nachricht);
                     verzeichnis.mitteilen(spieler.uuid(), leerzeile);
+                    ChatAbstand.markiere(spieler);
                 }
-                verzeichnis.mitteilen(spieler.uuid(), nachricht);
-                verzeichnis.mitteilen(spieler.uuid(), leerzeile);
-                ChatAbstand.markiere(spieler);
+            } catch (Exception e) {
+                LOG.warn("Broadcast an {} fehlgeschlagen, fahre mit Rest fort.",
+                        spieler.name(), e);
             }
         }
     }

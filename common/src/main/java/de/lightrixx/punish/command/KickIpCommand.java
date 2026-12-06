@@ -222,7 +222,7 @@ public final class KickIpCommand extends PunishCommand {
             }
             if (betroffen >= ipGeteiltWarnAb()) {
                 LOG.warn("IP-Kick für {} betrifft {} Online-Spieler. Ausführer: {}",
-                        kanonischeIp, betroffen, sender.name());
+                        kanonischeIp, betroffen, ausfuehrerName(sender));
                 try {
                     messageService.senden(sender, MessageKeys.IP_GETEILT_WARNUNG, Map.of(
                             "ip", PunishStatusCommand.maskeIp(sender, kanonischeIp),

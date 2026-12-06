@@ -68,7 +68,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
-@Plugin(id = "punishsystem", name = "PunishSystemVelocity", version = "v4.6.1",
+@Plugin(id = "punishsystem", name = "PunishSystemVelocity", version = "v4.6.2",
         description = "Zentrales Bestrafungssystem mit Server-Scopes (by lightrixx).",
         authors = {"lightrixx"})
 public final class PunishVelocity {
@@ -530,7 +530,7 @@ public final class PunishVelocity {
         } catch (Exception e) {
             logger.debug("Zero-Config: Modell-Status konnte nicht ermittelt werden.", e);
         }
-        logger.info("Zero-Config: Speicher={}, Modell-Sync={}, Bridges={} (Namen/Permissions/Speicher auto, LuckPerms nur auf Proxy nötig).",
+        logger.info("Zero-Config: Speicher={}, Modell-Sync={}, Backends={} (Namen/Permissions/Speicher auto, LuckPerms nur auf Proxy nötig).",
                 nutztMysql ? "MySQL" : "YAML(deprecated)",
                 modellBereit ? "bereit" : "inaktiv",
                 serverAnzahl);
@@ -551,13 +551,27 @@ public final class PunishVelocity {
         } catch (RuntimeException e) {
             logger.warn("Eigene Listener/Befehle konnten nicht vollständig abgemeldet werden.", e);
         }
-        if (kanal != null) { kanal.schliesseDirekt(); }
+        if (kanal != null) {
+            try {
+                kanal.schliesseDirekt();
+            } catch (Exception e) {
+                logger.warn("Direkttunnel konnte nicht geschlossen werden.", e);
+            }
+        }
         if (discordBenachrichtigung != null) {
-            discordBenachrichtigung.close();
+            try {
+                discordBenachrichtigung.close();
+            } catch (Exception e) {
+                logger.warn("Discord-Benachrichtigungen konnten nicht geschlossen werden.", e);
+            }
         }
         logger.info("PunishSystemVelocity wird deaktiviert.");
         if (vpnBlocklistenDienst != null) {
-            vpnBlocklistenDienst.close();
+            try {
+                vpnBlocklistenDienst.close();
+            } catch (Exception e) {
+                logger.warn("VPN-Blocklisten konnten nicht geschlossen werden.", e);
+            }
         }
         if (luckPermsKontext != null) {
             try {
@@ -578,12 +592,21 @@ public final class PunishVelocity {
             planer.alleAbbrechen();
         }
         if (logWriter != null) {
-            logWriter.schliessen();
+            try {
+                logWriter.schliessen();
+            } catch (Exception e) {
+                logger.warn("LogWriter konnte nicht geschlossen werden.", e);
+            }
         }
         if (ioExecutor != null) {
-            boolean ok = ioExecutor.herunterfahren(SHUTDOWN_WARTEZEIT_SEKUNDEN, TimeUnit.SECONDS);
-            if (!ok) {
-                logger.warn("I/O-Queue wurde nicht leer – Datenverlust möglich!");
+            try {
+                boolean ok = ioExecutor.herunterfahren(SHUTDOWN_WARTEZEIT_SEKUNDEN, TimeUnit.SECONDS);
+                if (!ok) {
+                    logger.warn("I/O-Queue wurde nicht leer – Datenverlust möglich!");
+                }
+            } catch (Exception e) {
+                logger.warn("I/O-Queue konnte nicht geordnet heruntergefahren werden – "
+                        + "Datenverlust möglich!", e);
             }
         }
         if (mysqlVerbindung != null) {

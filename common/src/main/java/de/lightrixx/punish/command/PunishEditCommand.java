@@ -695,6 +695,10 @@ public final class PunishEditCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.LEVEL_UNGUELTIG, Map.of("level", felder.stufeRoh));
                 return;
             }
+            if (felder.dauerUngueltig) {
+                messageService.senden(sender, MessageKeys.DAUER_UNGUELTIG);
+                return;
+            }
             String neuerGrund = felder.grund;
             if (neuerGrund == null || neuerGrund.isBlank()) {
                 if (felder.stufe != null) {
@@ -760,7 +764,17 @@ public final class PunishEditCommand extends PunishCommand {
                 return;
             }
             int start = 2 + eingaben.skipVorschauTokens(args, 1, nummer.get(), WarnCommand.vorschau(alt));
+            // Warns kennen weder Dauer noch Stufe: solche Felder nicht als Grund deuten,
+            // aber offensichtlich ungültige Eingaben melden statt sie zu verschlucken.
             Felder felder = eingaben.parseFelder(args, start);
+            if (felder.stufeUngueltig) {
+                messageService.senden(sender, MessageKeys.LEVEL_UNGUELTIG, Map.of("level", felder.stufeRoh));
+                return;
+            }
+            if (felder.dauerUngueltig) {
+                messageService.senden(sender, MessageKeys.DAUER_UNGUELTIG);
+                return;
+            }
             String neuerGrund = felder.grund;
             if (neuerGrund == null || neuerGrund.isBlank()) {
                 messageService.senden(sender, MessageKeys.KEIN_GRUND);
@@ -821,6 +835,14 @@ public final class PunishEditCommand extends PunishCommand {
             }
             int start = 2 + eingaben.skipVorschauTokens(args, 1, nummer.get(), PunishNoteCommand.vorschau(alt));
             Felder felder = eingaben.parseFelder(args, start);
+            if (felder.stufeUngueltig) {
+                messageService.senden(sender, MessageKeys.LEVEL_UNGUELTIG, Map.of("level", felder.stufeRoh));
+                return;
+            }
+            if (felder.dauerUngueltig) {
+                messageService.senden(sender, MessageKeys.DAUER_UNGUELTIG);
+                return;
+            }
             String neuerText = felder.grund;
             if (neuerText == null || neuerText.isBlank()) {
                 messageService.senden(sender, MessageKeys.KEIN_GRUND);
@@ -1138,12 +1160,8 @@ public final class PunishEditCommand extends PunishCommand {
             Long dauer = felder.perm ? null : felder.dauerMillis;
             String neuerGrund = felder.grund;
             if (dauer == null && !felder.perm && (neuerGrund == null || neuerGrund.isBlank())) {
-                if (erneut.get().istPermanent()) {
-                    dauer = null;
-                } else {
-                    messageService.senden(sender, MessageKeys.PUNISH_EDIT_KEIN_FELD);
-                    return;
-                }
+                messageService.senden(sender, MessageKeys.PUNISH_EDIT_KEIN_FELD);
+                return;
             }
             boolean nurGrund = dauer == null && !felder.perm
                     && neuerGrund != null && !neuerGrund.isBlank()

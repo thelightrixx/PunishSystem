@@ -282,6 +282,7 @@ public final class ReportsCommand extends PunishCommand {
         try {
             offene = reportService.offene();
         } catch (Exception e) {
+            LOG.debug("Offene Reports für die Tab-Vervollständigung konnten nicht geladen werden.", e);
             return List.of();
         }
         if (offene == null || offene.isEmpty()) {

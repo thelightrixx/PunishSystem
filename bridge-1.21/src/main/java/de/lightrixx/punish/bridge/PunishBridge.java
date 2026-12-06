@@ -471,6 +471,11 @@ public final class PunishBridge extends JavaPlugin {
         if (dienst == null && !cfConfig.aktiv()) {
             LOG.info("Chatfilter deaktiviert (chatfilter.aktiv=false).");
         }
+        if (dienst != null) {
+            // Persistierte /chatfilter-Schalter gelten auch nach einem Neustart.
+            // Der Dienst kennt sie erst, wenn sie nach dem Bau angewendet werden.
+            wendeAusstehendeSchalterAn(dienst);
+        }
         chatfilterDateiStand = BridgeDateien.chatfilterStand(getDataFolder(), cfConfig);
         return dienst;
     }
@@ -1045,15 +1050,25 @@ public final class PunishBridge extends JavaPlugin {
     private void wendeAusstehendeSchalterAn(
             de.lightrixx.punish.bridge.chatfilter.ChatfilterService dienst) {
         synchronized (chatfilterSchalterSperre) {
-            if (ausstehenderFilterSchalter != null) {
-                dienst.setFilterAktiv(ausstehenderFilterSchalter);
-                ausstehenderFilterSchalter = null;
-            }
-            if (ausstehenderKiSchalter != null) {
-                dienst.setKiAktiv(ausstehenderKiSchalter);
-                ausstehenderKiSchalter = null;
-            }
+            wendeSchalterAn(dienst, ausstehenderFilterSchalter, ausstehenderKiSchalter);
+            ausstehenderFilterSchalter = null;
+            ausstehenderKiSchalter = null;
         }
+    }
+
+    static boolean wendeSchalterAn(
+            de.lightrixx.punish.bridge.chatfilter.ChatfilterService dienst,
+            Boolean filter, Boolean ki) {
+        if (dienst == null) {
+            return false;
+        }
+        if (filter != null) {
+            dienst.setFilterAktiv(filter);
+        }
+        if (ki != null) {
+            dienst.setKiAktiv(ki);
+        }
+        return true;
     }
 
     private void fuegeChatfilterWortHinzu(String wort) {
@@ -1147,6 +1162,20 @@ public final class PunishBridge extends JavaPlugin {
             return dateiAktiv
                     ? new BridgeDiagnosticsBefehl.ChatfilterInfo(true, "aktiv, aber Dienst fehlt (Wortliste/Modell fehlt?)")
                     : new BridgeDiagnosticsBefehl.ChatfilterInfo(false, "deaktiviert");
+        }
+        try {
+            // Ein Laufzeitschalter kann den Filter unabhaengig von der Datei abschalten.
+            Boolean filterOverride = dienst.filterAktivOverride();
+            boolean effektivAktiv = filterOverride != null ? filterOverride : dateiAktiv;
+            if (!effektivAktiv) {
+                return new BridgeDiagnosticsBefehl.ChatfilterInfo(false,
+                        filterOverride == null ? "deaktiviert" : "deaktiviert (Laufzeitschalter)");
+            }
+            if (Boolean.FALSE.equals(dienst.kiAktivOverride())) {
+                return new BridgeDiagnosticsBefehl.ChatfilterInfo(true, "aktiv, KI aus (Laufzeitschalter)");
+            }
+        } catch (Exception e) {
+            LOG.debug("Laufzeit-Schalter konnten fuer die Diagnose nicht gelesen werden.", e);
         }
         try {
             if (dienst.kiDefekt()) {

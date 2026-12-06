@@ -692,6 +692,11 @@ public final class VerstossRepository {
             return null;
         }
         Map<String, Object> daten = ladeStatus.daten();
+        if (daten.containsKey(SCHLUESSEL_LISTE) && !(daten.get(SCHLUESSEL_LISTE) instanceof java.util.List)) {
+            LOG.error("Die Verstoß-Datei {} hat einen unbrauchbaren '{}'-Abschnitt – "
+                    + "halte den bisherigen Bestand (Fail-Closed).", datei.getName(), SCHLUESSEL_LISTE);
+            return null;
+        }
         java.util.List<Object> rohEintraege = Karten.liste(daten, SCHLUESSEL_LISTE);
         List<VerstossRecord> ergebnis = new ArrayList<>();
         for (Object rohObj : rohEintraege) {

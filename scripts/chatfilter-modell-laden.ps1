@@ -5,7 +5,9 @@
 #
 # Aufruf:
 #   .\scripts\chatfilter-modell-laden.ps1 -Zielordner "E:\Server\plugins\PunishSystemBridge\chatfilter"
-#   .\scripts\chatfilter-modell-laden.ps1 -Zielordner "...\chatfilter" -ModellUrl "https://..."
+#   .\scripts\chatfilter-modell-laden.ps1 -Zielordner "...\chatfilter" -ModellUrl "https://..." -ModellHash "<SHA-256>"
+#   Ohne -ModellHash gilt der Hash des hier beschriebenen Modells; für ein eigenes
+#   Modell den passenden SHA-256 der Datei angeben.
 #
 # KI-Modell: ankekat1000/toxic-bert-german
 # (https://huggingface.co/ankekat1000/toxic-bert-german),
@@ -19,13 +21,13 @@
 #>
 param(
     [string]$Zielordner = "",
-    [string]$ModellUrl = ""
+    [string]$ModellUrl = "",
+    [string]$ModellHash = "95979FBCDC34784670CBD11BEAA7952B743BEEA7B1DD7E64908AEE5AD00AC825"
 )
 
 $ErrorActionPreference = "Stop"
 $VocabUrl = "https://huggingface.co/ankekat1000/toxic-bert-german/resolve/main/vocab.txt"
 $VocabHash = "982F8396EC746DB0ED414DCC4789398AB6B365663CADA50F776AFB905DACBB61"
-$ModellHash = "95979FBCDC34784670CBD11BEAA7952B743BEEA7B1DD7E64908AEE5AD00AC825"
 
 if ([string]::IsNullOrWhiteSpace($Zielordner)) {
     Write-Host "[FEHLER] Bitte -Zielordner angeben (plugins\PunishSystemBridge\chatfilter auf dem Server)."

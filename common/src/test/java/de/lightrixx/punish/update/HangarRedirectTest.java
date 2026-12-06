@@ -46,6 +46,16 @@ class HangarRedirectTest {
     }
 
     @Test
+    void benutzerdatenUndFremderPortWerdenAbgewiesen() {
+        assertThrows(IllegalArgumentException.class, () -> HangarUpdateService.pruefeHttpsNachRedirect(
+                java.net.URI.create("https://benutzer@hangar.papermc.io/api/v1/x")));
+        assertThrows(IllegalArgumentException.class, () -> HangarUpdateService.pruefeHttpsNachRedirect(
+                java.net.URI.create("https://hangar.papermc.io:8443/api/v1/x")));
+        assertDoesNotThrow(() -> HangarUpdateService.pruefeHttpsNachRedirect(
+                java.net.URI.create("https://hangar.papermc.io:443/api/v1/x")));
+    }
+
+    @Test
     void standardAbrufLehntHttpVorDemNetzwerkAb() {
         assertThrows(IllegalArgumentException.class, () -> HangarUpdateService.standardAbruf()
                 .ladeBytes("http://hangar.papermc.io/api/v1/x", 1024L));

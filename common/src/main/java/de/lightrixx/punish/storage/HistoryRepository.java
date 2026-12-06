@@ -1281,6 +1281,11 @@ public final class HistoryRepository {
             return null;
         }
         Map<String, Object> daten = ladeStatus.daten();
+        if (daten.containsKey("eintraege") && !(daten.get("eintraege") instanceof java.util.List)) {
+            LOG.error("Die History-Datei {} hat einen unbrauchbaren 'eintraege'-Abschnitt – "
+                    + "halte den bisherigen Bestand (Fail-Closed).", datei.getName());
+            return null;
+        }
         java.util.List<?> rohEintraege = Karten.liste(daten, "eintraege");
         if (rohEintraege == null) {
             rohEintraege = java.util.List.of();

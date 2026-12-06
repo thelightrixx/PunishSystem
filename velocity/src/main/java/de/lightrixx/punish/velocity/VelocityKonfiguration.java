@@ -317,7 +317,10 @@ public final class VelocityKonfiguration implements Konfiguration {
     }
 
     Map<String, Object> moderationsAbschnitt(String schluessel) {
-        return Map.copyOf(abschnitt(schluessel));
+        // Map.copyOf verbietet Nullwerte; einzelne leere YAML-Schlüssel ("aktiv:")
+        // sind aber gültig und werden von den Karten-Helfern als Standard gelesen.
+        return java.util.Collections.unmodifiableMap(
+                new java.util.LinkedHashMap<>(abschnitt(schluessel)));
     }
 
     @Override
@@ -362,7 +365,7 @@ public final class VelocityKonfiguration implements Konfiguration {
     }
 
     public List<String> vpnSchutzRoutingQuellen() {
-        return Karten.liste(abschnitt("vpn-schutz"), "routing-quellen").stream().map(String::valueOf).toList();
+        return textListe(Karten.liste(abschnitt("vpn-schutz"), "routing-quellen"));
     }
 
     public boolean vpnSchutzTeamMeldungen() {
@@ -382,11 +385,25 @@ public final class VelocityKonfiguration implements Konfiguration {
         if (!Karten.hat(vpn, "quellen")) {
             return VpnBlocklistenDienst.STANDARD_QUELLEN;
         }
-        return Karten.liste(vpn, "quellen").stream().map(String::valueOf).toList();
+        return textListe(Karten.liste(vpn, "quellen"));
     }
 
     public List<String> vpnSchutzFreigaben() {
-        return Karten.liste(abschnitt("vpn-schutz"), "freigaben").stream().map(String::valueOf).toList();
+        return textListe(Karten.liste(abschnitt("vpn-schutz"), "freigaben"));
+    }
+
+    /**
+     * Leere YAML-Listeneinträge ("-") werden zu null. Ohne Filter würde daraus
+     * der Text "null" und der VPN-Schutz beim Start vollständig deaktiviert.
+     */
+    private static List<String> textListe(List<?> roh) {
+        List<String> ergebnis = new ArrayList<>();
+        for (Object eintrag : roh) {
+            if (eintrag != null && !String.valueOf(eintrag).isBlank()) {
+                ergebnis.add(String.valueOf(eintrag).trim());
+            }
+        }
+        return List.copyOf(ergebnis);
     }
 
     public String updateHangarAutor() {
@@ -919,10 +936,23 @@ public final class VelocityKonfiguration implements Konfiguration {
 
     public boolean speicherMigration() {
         Object roh = holeRoh("speicher", "migration-beim-start");
+        if (roh == null) {
+            return true;
+        }
         if (roh instanceof Boolean bool) {
             return bool;
         }
-        return roh == null;
+        String text = String.valueOf(roh).trim().toLowerCase(Locale.ROOT);
+        if (List.of("true", "yes", "on", "1").contains(text)) {
+            return true;
+        }
+        if (List.of("false", "no", "off", "0").contains(text)) {
+            return false;
+        }
+        // Ein unbekannter Wert startet keine Migration; das entspricht dem bisherigen
+        // Verhalten und verhindert einen unbeabsichtigten YAML-Import.
+        LOG.warn("speicher.migration-beim-start ist kein gültiger Boolean (Wert: '{}'), nutze false.", roh);
+        return false;
     }
 
     public MysqlKonfiguration mysqlKonfiguration() {
@@ -937,7 +967,10 @@ public final class VelocityKonfiguration implements Konfiguration {
         Object passwortRoh = unter.get("passwort");
         String passwort = passwortRoh == null ? "" : String.valueOf(passwortRoh);
         Object sslRoh = unter.get("use-ssl");
-        boolean useSsl = sslRoh instanceof Boolean bool ? bool : false;
+        if (sslRoh != null && !(sslRoh instanceof Boolean)) {
+            LOG.warn("speicher.mysql.use-ssl ist kein Boolean (Wert: '{}'), werte als Text aus.", sslRoh);
+        }
+        boolean useSsl = sslRoh != null && Karten.wahr(unter, "use-ssl", false);
         long poolMax = Karten.zahl(unter, "pool-max", 10L);
         try {
             return new MysqlKonfiguration(host, Math.toIntExact(port), datenbank, benutzer, passwort, useSsl,

@@ -547,37 +547,91 @@ public final class ReportRepository {
 
     void upsertZeileNachMysql(ReportRecord report) {
         java.util.Objects.requireNonNull(report, "Der Report darf nicht null sein.");
-        try (Connection verbindung = mysql.verbindung();
-                PreparedStatement upsert = verbindung.prepareStatement(
-                        "INSERT INTO " + MysqlSchema.T_REPORTS
-                                + " (id, ziel_uuid, ziel_name, reporter_uuid, reporter_name, grund, server,"
-                                + " erstellt_am, status, bearbeiter, bearbeitet_am, close_grund)"
-                                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                                + " ON DUPLICATE KEY UPDATE ziel_uuid = VALUES(ziel_uuid),"
-                                + " ziel_name = VALUES(ziel_name), reporter_uuid = VALUES(reporter_uuid),"
-                                + " reporter_name = VALUES(reporter_name), grund = VALUES(grund),"
-                                + " server = VALUES(server), erstellt_am = VALUES(erstellt_am),"
-                                + " status = VALUES(status), bearbeiter = VALUES(bearbeiter),"
-                                + " bearbeitet_am = VALUES(bearbeitet_am), close_grund = VALUES(close_grund)")) {
-            schreibeReportZeile(upsert, report);
-            upsert.executeUpdate();
+        Connection verbindung = null;
+        boolean autoCommit = true;
+        try {
+            verbindung = mysql.verbindung();
+            autoCommit = verbindung.getAutoCommit();
+            verbindung.setAutoCommit(false);
+            try (PreparedStatement upsert = verbindung.prepareStatement(
+                    "INSERT INTO " + MysqlSchema.T_REPORTS
+                            + " (id, ziel_uuid, ziel_name, reporter_uuid, reporter_name, grund, server,"
+                            + " erstellt_am, status, bearbeiter, bearbeitet_am, close_grund)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                            + " ON DUPLICATE KEY UPDATE ziel_uuid = VALUES(ziel_uuid),"
+                            + " ziel_name = VALUES(ziel_name), reporter_uuid = VALUES(reporter_uuid),"
+                            + " reporter_name = VALUES(reporter_name), grund = VALUES(grund),"
+                            + " server = VALUES(server), erstellt_am = VALUES(erstellt_am),"
+                            + " status = VALUES(status), bearbeiter = VALUES(bearbeiter),"
+                            + " bearbeitet_am = VALUES(bearbeitet_am), close_grund = VALUES(close_grund)")) {
+                schreibeReportZeile(upsert, report);
+                upsert.executeUpdate();
+            }
             schreibeZaehlerNachMysql(verbindung);
+            verbindung.commit();
         } catch (Exception e) {
+            try {
+                if (verbindung != null) {
+                    verbindung.rollback();
+                }
+            } catch (Exception rollbackFehler) {
+                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
+            }
             LOG.error("Report-Zeile {} konnte nicht nach MySQL geschrieben werden.", report.id(), e);
             throw new IllegalStateException("Report-Zeile konnte nicht nach MySQL geschrieben werden.", e);
+        } finally {
+            if (verbindung != null) {
+                try {
+                    verbindung.setAutoCommit(autoCommit);
+                } catch (Exception restoreFehler) {
+                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
+                }
+                try {
+                    verbindung.close();
+                } catch (Exception closeFehler) {
+                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
+                }
+            }
         }
     }
 
     void loescheZeileNachMysql(long id) {
-        try (Connection verbindung = mysql.verbindung();
-                PreparedStatement loeschen = verbindung.prepareStatement(
-                        "DELETE FROM " + MysqlSchema.T_REPORTS + " WHERE id = ?")) {
-            loeschen.setLong(1, id);
-            loeschen.executeUpdate();
+        Connection verbindung = null;
+        boolean autoCommit = true;
+        try {
+            verbindung = mysql.verbindung();
+            autoCommit = verbindung.getAutoCommit();
+            verbindung.setAutoCommit(false);
+            try (PreparedStatement loeschen = verbindung.prepareStatement(
+                    "DELETE FROM " + MysqlSchema.T_REPORTS + " WHERE id = ?")) {
+                loeschen.setLong(1, id);
+                loeschen.executeUpdate();
+            }
             schreibeZaehlerNachMysql(verbindung);
+            verbindung.commit();
         } catch (Exception e) {
+            try {
+                if (verbindung != null) {
+                    verbindung.rollback();
+                }
+            } catch (Exception rollbackFehler) {
+                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
+            }
             LOG.error("Report-Zeile {} konnte nicht aus MySQL gelöscht werden.", id, e);
             throw new IllegalStateException("Report-Zeile konnte nicht aus MySQL gelöscht werden.", e);
+        } finally {
+            if (verbindung != null) {
+                try {
+                    verbindung.setAutoCommit(autoCommit);
+                } catch (Exception restoreFehler) {
+                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
+                }
+                try {
+                    verbindung.close();
+                } catch (Exception closeFehler) {
+                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
+                }
+            }
         }
     }
 

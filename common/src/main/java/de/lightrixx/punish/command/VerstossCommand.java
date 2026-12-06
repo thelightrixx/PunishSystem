@@ -339,6 +339,7 @@ public final class VerstossCommand extends PunishCommand {
         try {
             verstoesse = verstossService.findeVerstoesse(ziel.get().uuid());
         } catch (Exception e) {
+            LOG.debug("Verstoß-Vorschläge für '{}' fehlgeschlagen.", spielerName, e);
             return List.of();
         }
         if (verstoesse == null || verstoesse.isEmpty()) {
@@ -386,6 +387,7 @@ public final class VerstossCommand extends PunishCommand {
         try {
             verstoesse = verstossService.findeVerstoesse(ziel.get().uuid());
         } catch (Exception e) {
+            LOG.debug("Verstoß-Kennung für '{}' fehlgeschlagen.", spielerName, e);
             return List.of();
         }
         if (verstoesse == null) {

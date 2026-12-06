@@ -52,4 +52,38 @@ class KonfigurationsGrenzenTest {
         var config = laden("speicher:\n  mysql:\n    " + einstellung + "\n");
         assertThrows(IllegalArgumentException.class, config::mysqlKonfiguration);
     }
+
+    @Test
+    void leereVpnListeneintraegeDeaktivierenDenSchutzNicht() throws Exception {
+        var config = laden("vpn-schutz:\n  quellen:\n    -\n    - \"https://raw.githubusercontent.com/test/list/main/ips.txt\"\n"
+                + "  routing-quellen:\n    -\n  freigaben:\n    -\n    - \"203.0.113.7/32\"\n");
+        assertEquals(List.of("https://raw.githubusercontent.com/test/list/main/ips.txt"),
+                config.vpnSchutzQuellen());
+        assertEquals(List.of(), config.vpnSchutzRoutingQuellen());
+        assertEquals(List.of("203.0.113.7/32"), config.vpnSchutzFreigaben());
+    }
+
+    @Test
+    void alsTextGeschriebeneSpeicherSchalterWerdenGelesen() throws Exception {
+        var config = laden("speicher:\n  migration-beim-start: \"false\"\n"
+                + "  mysql:\n    use-ssl: \"true\"\n");
+        assertFalse(config.speicherMigration());
+        assertTrue(config.mysqlKonfiguration().useSsl());
+
+        var wahr = laden("speicher:\n  migration-beim-start: \"true\"\n");
+        assertTrue(wahr.speicherMigration());
+
+        var ungueltig = laden("speicher:\n  migration-beim-start: \"vielleicht\"\n");
+        assertFalse(ungueltig.speicherMigration());
+    }
+
+    @Test
+    void leereWerteInModerationsabschnittenBleibenLesbar() throws Exception {
+        var config = laden("strafkatalog:\n  regeln:\n    spam:\n      grund:\n"
+                + "discord:\n  aktiv:\n");
+        assertDoesNotThrow(() -> { config.strafkatalogRegeln(); });
+        var discord = config.moderationsAbschnitt("discord");
+        assertTrue(discord.containsKey("aktiv"));
+        assertNull(discord.get("aktiv"));
+    }
 }

@@ -16,6 +16,8 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.List;
 import java.util.UUID;
@@ -55,6 +57,36 @@ class GuiScopeTest {
         assertEquals("--lobby", manager.sitzung(spieler).scope());
         verify(manager, never()).oeffneBestaetigen(spieler);
         verify(manager).oeffneScope(spieler);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = GuiSitzung.Aktion.class, names = {"KICK", "WARN", "NOTE"})
+    void aktionOhneScopeFuehrtDirektZurBestaetigung(GuiSitzung.Aktion aktion) {
+        var spieler = mock(Player.class);
+        UUID uuid = UUID.randomUUID();
+        when(spieler.getUniqueId()).thenReturn(uuid);
+        var ansicht = mock(InventoryView.class);
+        var inventar = mock(Inventory.class);
+        var auswahl = mock(ItemStack.class);
+        var meta = mock(ItemMeta.class);
+        when(meta.displayName()).thenReturn(Component.text("Spam"));
+        when(auswahl.getItemMeta()).thenReturn(meta);
+        when(inventar.getItem(0)).thenReturn(auswahl);
+        when(ansicht.getTopInventory()).thenReturn(inventar);
+        when(spieler.getOpenInventory()).thenReturn(ansicht);
+        var manager = spy(new GuiManager(mock(Plugin.class), mock(KanalClient.class),
+                mock(BridgeKonfiguration.class), mock(GuiDatenDienst.class)));
+        doNothing().when(manager).oeffneBestaetigen(spieler);
+        doNothing().when(manager).oeffneScope(spieler);
+        var sitzung = manager.sitzung(spieler);
+        sitzung.ziel("Max");
+        sitzung.aktion(aktion);
+
+        manager.klick(spieler, new GuiMenues.GuiHolder(GuiMenues.Menue.GRUND), 0);
+
+        assertEquals("Spam", sitzung.grund());
+        verify(manager).oeffneBestaetigen(spieler);
+        verify(manager, never()).oeffneScope(spieler);
     }
 
     @Test

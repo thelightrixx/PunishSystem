@@ -67,6 +67,8 @@ if (-not $JavaExe) {
     throw "Kein JDK 25 gefunden. Erwartet: %USERPROFILE%\.jdks\temurin-25\bin\java.exe oder JAVA_HOME auf JDK 25 setzen. Projekt baut mit JDK 25 (maven.compiler.release=21)."
 }
 $JavaHome = (Get-Item (Split-Path (Split-Path $JavaExe -Parent) -Parent)).FullName
+# build.ps1 liest JAVA_HOME; ohne diese Zeile würde ein gefundenes JDK 25 nicht verwendet.
+$env:JAVA_HOME = $JavaHome
 Write-Host "JDK 25: $JavaExe"
 
 # Derselbe vollständige Build wie in CI; -NoBuild verwendet vorhandene geprüfte Dateien.

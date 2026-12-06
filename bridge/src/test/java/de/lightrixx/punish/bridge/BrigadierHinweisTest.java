@@ -11,10 +11,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -161,6 +164,30 @@ class BrigadierHinweisTest {
                 tunnelFuer("punish-status").hinweisFuer("self", new String[]{"s"}));
         assertEquals("Spieler oder IP",
                 tunnelFuer("punish-delete-ip").hinweisFuer("Notch", new String[]{"No"}));
+    }
+
+    @Test
+    @DisplayName("Brigadier-Aliase enthalten keine doppelten Namen")
+    void brigadierAliaseOhneDuplikate() {
+        var registrar = mock(Commands.class);
+        var tunnel = mock(TunnelVorschlag.class);
+
+        BridgeBrigadierBefehle.registrieren(registrar, List.of(
+                new BridgeBrigadierBefehle.Eintrag("ban-ip",
+                        List.of("banip", "punish:ban-ip", "punish:banip"), "Test", tunnel),
+                new BridgeBrigadierBefehle.Eintrag("unban-ip",
+                        List.of("unbanip", "punish:unban-ip", "punish:unbanip"), "Test", tunnel)), true);
+
+        @SuppressWarnings("unchecked")
+        var captor = ArgumentCaptor.forClass(Collection.class);
+        verify(registrar, atLeastOnce()).register(any(), anyString(), captor.capture());
+        for (Collection<?> aliase : captor.getAllValues()) {
+            List<String> namen = aliase.stream().filter(Objects::nonNull)
+                    .map(Object::toString).map(String::trim)
+                    .filter(name -> !name.isEmpty()).toList();
+            assertEquals(namen.size(), new HashSet<>(namen).size(),
+                    "Doppelte Aliase würden die Brigadier-Registrierung abbrechen: " + namen);
+        }
     }
 
     @Test

@@ -133,6 +133,18 @@ class ReleaseContractTest(unittest.TestCase):
         self.assertNotIn("Alte Änderung.", notes)
         self.assertNotIn("Speicherung korrigiert", notes)
 
+    def test_release_notes_put_details_summary_on_its_own_line(self):
+        self.write("docs/index.html", self.docs.replace(
+            "<ul><li>Eine Korrektur.</li></ul>",
+            "<ul><li>Eine Korrektur.</li></ul>"
+            "<details class=\"cl-details\"><summary>Mehr Details</summary>"
+            "<ul><li>Zweiter Punkt.</li></ul></details>", 1))
+        notes = tools.release_notes(self.root, "Test", "v1.2.3")
+        self.assertIn("Eine Korrektur.", notes)
+        self.assertIn("### Mehr Details", notes)
+        self.assertIn("Zweiter Punkt.", notes)
+        self.assertNotIn("Korrektur. Mehr Details", notes)
+
     def test_decorated_changelog_cannot_hide_an_older_first_entry(self):
         heading = '<h2 class="cl-entry"><span class="cl-ver">v1.2.2</span> <span class="cl-title">Älter</span></h2>'
         self.write("docs/index.html", self.docs.replace('<h1>Changelog</h1>', '<h1>Changelog</h1>' + heading))

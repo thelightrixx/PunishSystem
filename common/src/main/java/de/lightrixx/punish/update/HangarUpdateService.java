@@ -92,9 +92,16 @@ public final class HangarUpdateService {
         public byte[] ladeBytes(String url, long maxBytes) throws Exception {
             java.net.URI ziel = java.net.URI.create(url);
             pruefeHttpsNachRedirect(ziel);
+            // HttpRequest.timeout endet mit den Antwortheadern; die Gesamtfrist
+            // begrenzt auch einen langsam eintreffenden Antwortkörper.
+            long frist = System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(10);
             for (int sprung = 0; sprung <= MAX_UMLEITUNGEN; sprung++) {
+                long rest = frist - System.nanoTime();
+                if (rest <= 0L) {
+                    throw new java.util.concurrent.TimeoutException("HTTP-Download-Zeitlimit überschritten.");
+                }
                 var request = java.net.http.HttpRequest.newBuilder(ziel)
-                        .timeout(Duration.ofMinutes(10))
+                        .timeout(Duration.ofNanos(rest))
                         .header("User-Agent", "PunishSystem-Update (https://github.com/thelightrixx/PunishSystem)")
                         .GET()
                         .build();
@@ -116,30 +123,14 @@ public final class HangarUpdateService {
                     response.body().close();
                     throw new IllegalStateException("HTTP " + status);
                 }
-                byte[] body = leseBegrenzt(response.body(), maxBytes);
+                byte[] body = BegrenzterDownload.lesen(response.body(), maxBytes,
+                        Duration.ofNanos(frist - System.nanoTime()));
                 if (body.length < 1) {
                     throw new IllegalStateException("Unerwartete Download-Größe.");
                 }
                 return body;
             }
             throw new IllegalStateException("Zu viele Umleitungen.");
-        }
-
-        private byte[] leseBegrenzt(java.io.InputStream in, long maxBytes) throws Exception {
-            try (in) {
-                java.io.ByteArrayOutputStream puff = new java.io.ByteArrayOutputStream();
-                byte[] block = new byte[8192];
-                long gesamt = 0;
-                int gelesen;
-                while ((gelesen = in.read(block)) > 0) {
-                    gesamt += gelesen;
-                    if (gesamt > maxBytes) {
-                        throw new IllegalStateException("Unerwartete Download-Größe.");
-                    }
-                    puff.write(block, 0, gelesen);
-                }
-                return puff.toByteArray();
-            }
         }
     };
 
@@ -291,6 +282,9 @@ public final class HangarUpdateService {
         if (!"https".equalsIgnoreCase(ziel.getScheme())) {
             throw new IllegalArgumentException("Nur https erlaubt (Redirect-Ziel: "
                     + String.valueOf(ziel.getScheme()) + ").");
+        }
+        if (ziel.getUserInfo() != null || (ziel.getPort() != -1 && ziel.getPort() != 443)) {
+            throw new IllegalArgumentException("Download-Ziel mit Benutzerdaten oder fremdem Port blockiert.");
         }
         boolean erlaubt = false;
         for (String host : ERLAUBTE_DOWNLOAD_HOSTS) {

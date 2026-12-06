@@ -169,6 +169,16 @@ public final class BridgeBrigadierBefehle {
                 aliase.add(alias);
             }
         }
+        // plugin.yml-Aliase und die zusaetzlich registrierten Legacy-Namen koennen sich
+        // ueberschneiden (z. B. banip bei /ban-ip). Brigadier weist doppelte Kinder ab
+        // und wuerde danach auch die restlichen Aliase nicht mehr registrieren.
+        java.util.LinkedHashSet<String> eindeutig = new java.util.LinkedHashSet<>();
+        for (String alias : aliase) {
+            if (alias != null && !alias.isBlank()) {
+                eindeutig.add(alias.trim());
+            }
+        }
+        aliase = new ArrayList<>(eindeutig);
         String beschreibung = eintrag.beschreibung() == null ? "" : eintrag.beschreibung();
         try {
             registrar.register(node, beschreibung, aliase);

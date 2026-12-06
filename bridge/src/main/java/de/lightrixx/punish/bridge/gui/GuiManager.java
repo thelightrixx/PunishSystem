@@ -97,27 +97,35 @@ public final class GuiManager {
         if (rechteAnfragen.putIfAbsent(uuid, anfrage) != null) {
             return;
         }
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-            java.util.Set<String> rechte;
-            try {
-                rechte = daten.ladeRechte(uuid);
-            } catch (Exception e) {
-                org.slf4j.LoggerFactory.getLogger(GuiManager.class).debug("GUI-Rechteabfrage fehlgeschlagen.", e);
-                rechte = java.util.Set.of();
-            }
-            var bestaetigteRechte = rechte;
-            Bukkit.getScheduler().runTask(plugin, () -> {
-                if (!rechteAnfragen.remove(uuid, anfrage) || !spieler.isOnline()) {
-                    return;
+        try {
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+                java.util.Set<String> rechte;
+                try {
+                    rechte = daten.ladeRechte(uuid);
+                } catch (Exception e) {
+                    org.slf4j.LoggerFactory.getLogger(GuiManager.class)
+                            .debug("GUI-Rechteabfrage fehlgeschlagen.", e);
+                    rechte = java.util.Set.of();
                 }
-                GuiDatenDienst.setzeRechte(uuid, bestaetigteRechte);
-                if (!darfOeffnen(spieler)) {
-                    spieler.sendMessage(prefixHinweis("Keine GUI-Berechtigung vom Proxy bestätigt.", NamedTextColor.RED));
-                    return;
-                }
-                oeffnen.run();
+                var bestaetigteRechte = rechte;
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    if (!rechteAnfragen.remove(uuid, anfrage) || !spieler.isOnline()) {
+                        return;
+                    }
+                    GuiDatenDienst.setzeRechte(uuid, bestaetigteRechte);
+                    if (!darfOeffnen(spieler)) {
+                        spieler.sendMessage(prefixHinweis(
+                                "Keine GUI-Berechtigung vom Proxy bestätigt.", NamedTextColor.RED));
+                        return;
+                    }
+                    oeffnen.run();
+                });
             });
-        });
+        } catch (Exception e) {
+            rechteAnfragen.remove(uuid, anfrage);
+            org.slf4j.LoggerFactory.getLogger(GuiManager.class)
+                    .warn("GUI-Rechteabfrage konnte nicht geplant werden.", e);
+        }
     }
 
     public void oeffneHaupt(Player spieler) {
@@ -453,7 +461,14 @@ public final class GuiManager {
             case 11 -> oeffneAktion(spieler);
             case 12 -> oeffneGrund(spieler);
             case 13 -> oeffneDauer(spieler);
-            case 14 -> oeffneScope(spieler);
+            case 14 -> {
+                if (sitzung.aktion() != null && !sitzung.aktion().brauchtScope()) {
+                    spieler.sendMessage(prefixHinweis("Diese Aktion gilt immer netzwerkweit; ein Scope wird nicht verwendet.",
+                            NamedTextColor.YELLOW));
+                } else {
+                    oeffneScope(spieler);
+                }
+            }
             case 15 -> {
                 if (sitzung.bereitZumSenden()) {
                     oeffneBestaetigen(spieler);
@@ -555,13 +570,16 @@ public final class GuiManager {
         }
         sitzung.aktion(aktion);
         sitzung.schritt(aktion.brauchtGrund() ? GuiSitzung.Schritt.GRUND
-                : aktion.brauchtDauer() ? GuiSitzung.Schritt.DAUER : GuiSitzung.Schritt.SCOPE);
+                : aktion.brauchtDauer() ? GuiSitzung.Schritt.DAUER
+                : aktion.brauchtScope() ? GuiSitzung.Schritt.SCOPE : GuiSitzung.Schritt.BESTAETIGEN);
         if (aktion.brauchtGrund()) {
             oeffneGrund(spieler);
         } else if (aktion.brauchtDauer()) {
             oeffneDauer(spieler);
-        } else {
+        } else if (aktion.brauchtScope()) {
             oeffneScope(spieler);
+        } else {
+            oeffneBestaetigen(spieler);
         }
         return true;
     }
@@ -587,6 +605,8 @@ public final class GuiManager {
                         oeffneDauer(spieler);
                     } else if (aktion == GuiSitzung.Aktion.VERSTOSS) {
                         oeffneDauer(spieler);
+                    } else if (aktion != null && !aktion.brauchtScope()) {
+                        oeffneBestaetigen(spieler);
                     } else {
                         oeffneScope(spieler);
                     }
@@ -766,7 +786,14 @@ public final class GuiManager {
             case PRUEFUNG -> Protokoll.GUI_PRUEFUNG;
             default -> throw new IllegalArgumentException("Unbekannte Moderationsansicht.");
         };
-        ladeUndOeffne(spieler, menue, typ, typ, seite,
+        String kopf = switch (menue) {
+            case FAELLE -> "Fälle";
+            case FALL -> "Fall";
+            case STRAFKATALOG -> "Strafkatalog";
+            case PRUEFUNG -> "Prüfung";
+            default -> typ;
+        };
+        ladeUndOeffne(spieler, menue, kopf, typ, seite,
                 menue == GuiMenues.Menue.FALL ? String.valueOf(fallIds.getOrDefault(spieler.getUniqueId(), 0L)) : "");
     }
 
@@ -906,13 +933,16 @@ public final class GuiManager {
         sitzung.dauer("");
         sitzung.stufe("medium");
         sitzung.schritt(ziel.brauchtGrund() ? GuiSitzung.Schritt.GRUND
-                : ziel.brauchtDauer() ? GuiSitzung.Schritt.DAUER : GuiSitzung.Schritt.SCOPE);
+                : ziel.brauchtDauer() ? GuiSitzung.Schritt.DAUER
+                : ziel.brauchtScope() ? GuiSitzung.Schritt.SCOPE : GuiSitzung.Schritt.BESTAETIGEN);
         if (ziel.brauchtGrund()) {
             oeffneGrund(spieler);
         } else if (ziel.brauchtDauer()) {
             oeffneDauer(spieler);
-        } else {
+        } else if (ziel.brauchtScope()) {
             oeffneScope(spieler);
+        } else {
+            oeffneBestaetigen(spieler);
         }
     }
 

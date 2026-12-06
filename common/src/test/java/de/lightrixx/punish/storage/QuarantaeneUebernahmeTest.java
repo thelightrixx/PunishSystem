@@ -2,7 +2,10 @@ package de.lightrixx.punish.storage;
 
 import de.lightrixx.punish.model.BanRecord;
 import de.lightrixx.punish.model.FreezeRecord;
+import de.lightrixx.punish.model.HistoryType;
+import de.lightrixx.punish.model.IpBanRecord;
 import de.lightrixx.punish.model.IpMuteRecord;
+import de.lightrixx.punish.model.IpTimeoutRecord;
 import de.lightrixx.punish.model.MuteRecord;
 import de.lightrixx.punish.model.ServerScope;
 import de.lightrixx.punish.model.TimeoutRecord;
@@ -231,6 +234,115 @@ class QuarantaeneUebernahmeTest {
         if (wert instanceof List<?> liste) {
             liste.forEach(eintrag -> sammleGruende(eintrag, gruende));
         }
+    }
+
+    @Test
+    @DisplayName("F-014: IP-Bann-Datei mit falschem Abschnittstyp behält den Speicherstand")
+    void ipBanDateiMitFalschemAbschnittTypBehaeltBestand() {
+        long ablauf = System.currentTimeMillis() + 600_000L;
+        IpBanRepository repository = new IpBanRepository(temp, speicher, ioExecutor);
+        repository.bannenWennFrei(new IpBanRecord("192.0.2.1", "Grund", "Team",
+                System.currentTimeMillis(), ablauf, ServerScope.global()));
+        assertTrue(ioExecutor.warteAufIdle(5, TimeUnit.SECONDS));
+        assertEquals(1, repository.alle().size());
+
+        File datei = new File(temp, "ipbans.yml");
+        Map<String, Object> daten = new LinkedHashMap<>();
+        daten.put("ip-banns", "kaputt");
+        speicher.dateien.put(datei.getAbsolutePath(), daten);
+
+        repository.laden();
+
+        assertEquals(1, repository.alle().size(),
+                "Ein unbrauchbarer Abschnitt darf den geladenen Bestand nicht ersetzen.");
+    }
+
+    @Test
+    @DisplayName("F-014: IP-Mute-Datei mit falschem Abschnittstyp behält den Speicherstand")
+    void ipMuteDateiMitFalschemAbschnittTypBehaeltBestand() {
+        long ablauf = System.currentTimeMillis() + 600_000L;
+        IpMuteRepository repository = new IpMuteRepository(temp, speicher, ioExecutor);
+        repository.mutenWennFrei(new IpMuteRecord("192.0.2.1", "Grund", "Team",
+                System.currentTimeMillis(), ablauf, ServerScope.global()));
+        assertTrue(ioExecutor.warteAufIdle(5, TimeUnit.SECONDS));
+        assertEquals(1, repository.alle().size());
+
+        File datei = new File(temp, "ipmutes.yml");
+        Map<String, Object> daten = new LinkedHashMap<>();
+        daten.put("ip-mutes", "kaputt");
+        speicher.dateien.put(datei.getAbsolutePath(), daten);
+
+        repository.laden();
+
+        assertEquals(1, repository.alle().size(),
+                "Ein unbrauchbarer Abschnitt darf den geladenen Bestand nicht ersetzen.");
+    }
+
+    @Test
+    @DisplayName("F-014: IP-Timeout-Datei mit falschem Abschnittstyp behält den Speicherstand")
+    void ipTimeoutDateiMitFalschemAbschnittTypBehaeltBestand() {
+        long ablauf = System.currentTimeMillis() + 600_000L;
+        IpTimeoutRepository repository = new IpTimeoutRepository(temp, speicher, ioExecutor);
+        repository.timeoutVerhaengenWennFrei(new IpTimeoutRecord("192.0.2.1", "Grund", "Team",
+                System.currentTimeMillis(), ablauf, ServerScope.global()));
+        assertTrue(ioExecutor.warteAufIdle(5, TimeUnit.SECONDS));
+        assertEquals(1, repository.alle().size());
+
+        File datei = new File(temp, "iptimeouts.yml");
+        Map<String, Object> daten = new LinkedHashMap<>();
+        daten.put("ip-timeouts", "kaputt");
+        speicher.dateien.put(datei.getAbsolutePath(), daten);
+
+        repository.laden();
+
+        assertEquals(1, repository.alle().size(),
+                "Ein unbrauchbarer Abschnitt darf den geladenen Bestand nicht ersetzen.");
+    }
+
+    @Test
+    @DisplayName("F-014: History-Datei mit falschem 'eintraege'-Abschnitt behält den Speicherstand")
+    void historyDateiMitFalschemAbschnittTypBehaeltBestand() throws Exception {
+        UUID uuid = UUID.randomUUID();
+        HistoryRepository repository = new HistoryRepository(temp, speicher, ioExecutor);
+        repository.hinzufuegenNeu(HistoryType.MUTE, "Mod", uuid, "Steve", "Grund", null);
+        assertTrue(ioExecutor.warteAufIdle(5, TimeUnit.SECONDS));
+        assertEquals(1, repository.finden(uuid, 10).size());
+
+        File ordner = new File(temp, "history");
+        assertTrue(ordner.mkdirs() || ordner.isDirectory());
+        File datei = new File(ordner, uuid + ".yml");
+        assertTrue(datei.createNewFile() || datei.isFile());
+        Map<String, Object> daten = new LinkedHashMap<>();
+        daten.put("eintraege", "kaputt");
+        speicher.dateien.put(datei.getAbsolutePath(), daten);
+
+        repository.laden();
+
+        assertEquals(1, repository.finden(uuid, 10).size(),
+                "Ein unbrauchbarer Abschnitt darf den geladenen Bestand nicht ersetzen.");
+    }
+
+    @Test
+    @DisplayName("F-014: Verstoß-Datei mit falschem Abschnittstyp behält den Speicherstand")
+    void verstossDateiMitFalschemAbschnittTypBehaeltBestand() throws Exception {
+        UUID uuid = UUID.randomUUID();
+        VerstossRepository repository = new VerstossRepository(temp, speicher, ioExecutor);
+        repository.hinzufuegen(uuid, "Steve", "Spam", "Mod");
+        assertTrue(ioExecutor.warteAufIdle(5, TimeUnit.SECONDS));
+        assertEquals(1, repository.finden(uuid).size());
+
+        File ordner = new File(temp, "verstoesse");
+        assertTrue(ordner.mkdirs() || ordner.isDirectory());
+        File datei = new File(ordner, uuid + ".yml");
+        assertTrue(datei.createNewFile() || datei.isFile());
+        Map<String, Object> daten = new LinkedHashMap<>();
+        daten.put("verstoesse", "kaputt");
+        speicher.dateien.put(datei.getAbsolutePath(), daten);
+
+        repository.laden();
+
+        assertEquals(1, repository.finden(uuid).size(),
+                "Ein unbrauchbarer Abschnitt darf den geladenen Bestand nicht ersetzen.");
     }
 
     @org.junit.jupiter.params.ParameterizedTest

@@ -387,15 +387,19 @@ class ReleaseText(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag in {"h2", "h3"}:
             self.parts.append("\n\n### ")
-        if tag in {"p", "ul", "ol"}:
+        if tag in {"p", "ul", "ol", "details"}:
             self.parts.append("\n\n")
+        # Details und ihre Zusammenfassung sind eigene Abschnitte; sonst klebt
+        # die Überschrift in der Release-Notiz am letzten Aufzählungspunkt.
+        if tag == "summary":
+            self.parts.append("\n\n### ")
         if tag == "li":
             self.parts.append("\n- ")
         if tag == "code":
             self.parts.append(chr(96))
 
     def handle_endtag(self, tag):
-        if tag in {"h2", "h3"}:
+        if tag in {"h2", "h3", "summary", "details"}:
             self.parts.append("\n\n")
         if tag == "code":
             self.parts.append(chr(96))

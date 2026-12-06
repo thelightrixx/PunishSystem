@@ -118,6 +118,11 @@ public final class IpTimeoutRepository {
             int alteGroesse = bestand().size();
             YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
             Map<String, Object> daten = ladeStatus.daten();
+            if (daten.containsKey(SCHLUESSEL_LISTE) && !(daten.get(SCHLUESSEL_LISTE) instanceof java.util.List)) {
+                LOG.error("Die IP-Timeout-Datei {} hat einen unbrauchbaren '{}'-Abschnitt – "
+                        + "halte den bisherigen Bestand (Fail-Closed).", datei.getName(), SCHLUESSEL_LISTE);
+                return;
+            }
             ConcurrentHashMap<IpStrafSchluessel, IpTimeoutRecord> tmp = new ConcurrentHashMap<>();
             java.util.List<Object> tmpRoh = new java.util.ArrayList<>();
             java.util.List<?> rohListe = Karten.liste(daten, SCHLUESSEL_LISTE);

@@ -727,8 +727,10 @@ public abstract class PunishCommand {
             return "";
         }
         String normalisiert = roh.trim().replaceAll("\\s+", " ");
-        if (normalisiert.length() > de.lightrixx.punish.service.Limits.MAX_GRUND_LAENGE) {
-            normalisiert = normalisiert.substring(0, de.lightrixx.punish.service.Limits.MAX_GRUND_LAENGE);
+        int max = de.lightrixx.punish.service.Limits.MAX_GRUND_LAENGE;
+        // In Code Points kürzen, damit ein Emoji am Ende nicht als halbes Surrogatpaar landet.
+        if (normalisiert.codePointCount(0, normalisiert.length()) > max) {
+            normalisiert = normalisiert.substring(0, normalisiert.offsetByCodePoints(0, max));
         }
         return normalisiert;
     }
@@ -738,7 +740,8 @@ public abstract class PunishCommand {
             return false;
         }
         String normalisiert = roh.trim().replaceAll("\\s+", " ");
-        return normalisiert.length() > de.lightrixx.punish.service.Limits.MAX_GRUND_LAENGE;
+        return normalisiert.codePointCount(0, normalisiert.length())
+                > de.lightrixx.punish.service.Limits.MAX_GRUND_LAENGE;
     }
 
     protected void sendeKuerzungsHinweisWennNoetig(BefehlsSender sender, String roh) {

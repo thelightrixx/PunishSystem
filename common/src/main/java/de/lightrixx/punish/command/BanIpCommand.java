@@ -317,7 +317,7 @@ public final class BanIpCommand extends PunishCommand {
             }
             if (betroffen >= ipGeteiltWarnAb()) {
                 LOG.warn("IP-Bann für {} betrifft {} Online-Spieler (Proxy/NAT geteilte IP?). Ausführer: {}",
-                        kanonischeIp, betroffen, sender.name());
+                        kanonischeIp, betroffen, ausfuehrerName(sender));
                 try {
                     messageService.senden(sender, MessageKeys.IP_GETEILT_WARNUNG, Map.of(
                             "ip", PunishStatusCommand.maskeIp(sender, kanonischeIp),

@@ -132,8 +132,12 @@ public final class GuiMenues {
                 List.of("<gray>Klick: Auswahl")));
         inv.setItem(13, item(Material.CLOCK, "<yellow>4. Dauer/Stufe: <white>" + escape(dauerText(sitzung)),
                 List.of("<gray>Klick: Auswahl")));
-        inv.setItem(14, item(Material.COMPASS, "<yellow>5. Scope: <white>" + escape(sitzung.scope()),
-                List.of("<gray>--global oder Server")));
+        boolean scopeWirksam = sitzung.aktion() == null || sitzung.aktion().brauchtScope();
+        inv.setItem(14, item(Material.COMPASS,
+                "<yellow>5. Scope: <white>" + (scopeWirksam ? escape(sitzung.scope()) : "nicht verwendet"),
+                scopeWirksam
+                        ? List.of("<gray>--global oder Server")
+                        : List.of("<gray>Diese Aktion gilt immer netzwerkweit")));
         inv.setItem(15, item(sitzung.bereitZumSenden() ? Material.GREEN_CONCRETE : Material.RED_CONCRETE,
                 "<yellow>6. Senden: <white>" + escape(sitzung.vorschau()),
                 sitzung.bereitZumSenden()
@@ -287,7 +291,8 @@ public final class GuiMenues {
         inv.setItem(11, item(Material.PAPER, "<white>" + escape(sitzung.vorschau()),
                 List.of("<gray>Ziel: " + escape(sitzung.ziel()), "<gray>Aktion: " + (sitzung.aktion() == null ? "-" : sitzung.aktion().befehl()),
                         "<gray>Grund: " + escape(sitzung.grund()), "<gray>Dauer: " + escape(dauerText(sitzung)),
-                        "<gray>Scope: " + escape(sitzung.scope()))));
+                        "<gray>Scope: " + (sitzung.aktion() != null && !sitzung.aktion().brauchtScope()
+                                ? "nicht verwendet" : escape(sitzung.scope())))));
         if (darfSilent) {
             inv.setItem(13, item(sitzung.silent() ? Material.GREEN_CONCRETE : Material.GRAY_CONCRETE,
                     sitzung.silent() ? "<green>Silent: AN (-s)" : "<gray>Silent: AUS",

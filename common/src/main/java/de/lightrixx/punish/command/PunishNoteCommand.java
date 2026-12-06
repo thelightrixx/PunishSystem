@@ -241,8 +241,8 @@ public final class PunishNoteCommand extends PunishCommand {
         int anzahl = Math.min(VORSCHAU_WOERTER, woerter.length);
         String kurz = String.join(" ", Arrays.copyOfRange(woerter, 0, anzahl));
         boolean gekuerzt = woerter.length > anzahl;
-        if (kurz.length() > VORSCHAU_MAX_ZEICHEN) {
-            kurz = kurz.substring(0, VORSCHAU_MAX_ZEICHEN);
+        if (kurz.codePointCount(0, kurz.length()) > VORSCHAU_MAX_ZEICHEN) {
+            kurz = kurz.substring(0, kurz.offsetByCodePoints(0, VORSCHAU_MAX_ZEICHEN));
             gekuerzt = true;
         }
         return gekuerzt ? kurz + "…" : kurz;

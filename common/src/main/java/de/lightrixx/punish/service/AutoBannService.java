@@ -228,7 +228,7 @@ public final class AutoBannService {
     public void planeAlleAktivenAutoBanns() {
         long jetzt = System.currentTimeMillis();
         for (BanRecord bann : banRepository.alle()) {
-            if (!bann.autoBann() || bann.ablaufAm() == null) {
+            if (bann == null || !bann.autoBann() || bann.ablaufAm() == null) {
                 continue;
             }
             if (bann.istAktiv(jetzt)) {

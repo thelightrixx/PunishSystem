@@ -169,6 +169,21 @@ class PunishEditDauerPermTest {
     }
 
     @Test
+    @DisplayName("Permanenter IP-Bann ohne Felder meldet kein Feld statt still zu speichern")
+    void permanenterIpBannOhneFelderMeldetKeinFeld() {
+        PunishEditCommand befehl = bauen(mock(PlayerCache.class));
+        when(ipBanService.ipFinden(eq("1.2.3.4"), any())).thenReturn(Optional.of(
+                new IpBanRecord("1.2.3.4", "Alt", "Mod", System.currentTimeMillis() - 60_000L,
+                        null, ServerScope.global())));
+
+        befehl.ausfuehren(sender(), new String[]{"ban-ip", "1.2.3.4"});
+
+        verify(messages).senden(any(), eq(MessageKeys.PUNISH_EDIT_KEIN_FELD));
+        verify(ipBanService, never()).ipBannBearbeiten(anyString(), any(), any(),
+                anyString(), any(), anyString(), anyBoolean());
+    }
+
+    @Test
     @DisplayName("Grundänderung an permanentem IP-Bann bleibt permanent")
     void ipPermanenterBannGrundEditBleibtPermanent() {
         PunishEditCommand befehl = bauen(mock(PlayerCache.class));

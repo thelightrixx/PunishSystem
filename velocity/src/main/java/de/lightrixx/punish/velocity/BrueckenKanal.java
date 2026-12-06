@@ -869,10 +869,16 @@ public final class BrueckenKanal {
         if (!abgebrochen) {
             abgebrochen = !sendeSyncRahmen(server, generation, false);
         }
-        logger.info("Voll-Sync gechunkt an '{}' gesendet ({} Banns, {} Timeouts, {} Freezes, "
-                + "{} Mutes, {} IP-Mutes).",
-                server.getServerInfo().getName(), banns.size(), timeouts.size(), freezes.size(),
-                mutes.size(), ipMutes.size());
+        if (abgebrochen) {
+            logger.warn("Voll-Sync an '{}' abgebrochen; die Bridge behält den letzten "
+                    + "vollständigen Stand und erhält beim nächsten HELLO einen neuen Versuch.",
+                    server.getServerInfo().getName());
+        } else {
+            logger.info("Voll-Sync gechunkt an '{}' gesendet ({} Banns, {} Timeouts, {} Freezes, "
+                    + "{} Mutes, {} IP-Mutes).",
+                    server.getServerInfo().getName(), banns.size(), timeouts.size(), freezes.size(),
+                    mutes.size(), ipMutes.size());
+        }
         return !abgebrochen;
     }
 

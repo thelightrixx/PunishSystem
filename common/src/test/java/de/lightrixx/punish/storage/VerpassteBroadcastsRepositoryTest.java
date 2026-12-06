@@ -19,10 +19,16 @@ class VerpassteBroadcastsRepositoryTest {
 
     static final class FakeSpeicher implements YamlSpeicher {
         final Map<String, Map<String, Object>> dateien = new ConcurrentHashMap<>();
+        boolean fehler;
 
         @Override
         public Map<String, Object> laden(File datei) {
             return dateien.getOrDefault(datei.getAbsolutePath(), Map.of());
+        }
+
+        @Override
+        public YamlSpeicher.LadeStatus ladenMitStatus(File datei) {
+            return new YamlSpeicher.LadeStatus(laden(datei), true, fehler);
         }
 
         @Override
@@ -116,5 +122,32 @@ class VerpassteBroadcastsRepositoryTest {
         assertEquals(1, repository.anzahl());
         assertEquals(1, repository.beschneidenAelterAls(Long.MAX_VALUE));
         assertEquals(0, repository.anzahl());
+    }
+
+    @Test
+    void falscherAbschnittBehaeltBestand() {
+        repository.ablegen("ban", "eins");
+        assertTrue(ioExecutor.warteAufIdle(5, TimeUnit.SECONDS));
+        String pfad = new File(temp, "missed_broadcasts.yml").getAbsolutePath();
+        Map<String, Object> daten = new java.util.LinkedHashMap<>(speicher.dateien.get(pfad));
+        daten.put("eintraege", "kaputt");
+        speicher.dateien.put(pfad, daten);
+
+        repository.laden();
+
+        assertEquals(1, repository.anzahl(),
+                "Ein unbrauchbarer Abschnitt darf den geladenen Bestand nicht ersetzen.");
+    }
+
+    @Test
+    void lesefehlerBehaeltBestand() {
+        repository.ablegen("ban", "eins");
+        assertTrue(ioExecutor.warteAufIdle(5, TimeUnit.SECONDS));
+        speicher.fehler = true;
+
+        repository.laden();
+
+        assertEquals(1, repository.anzahl(),
+                "Ein Lesefehler darf den geladenen Bestand nicht ersetzen (Fail-Closed).");
     }
 }

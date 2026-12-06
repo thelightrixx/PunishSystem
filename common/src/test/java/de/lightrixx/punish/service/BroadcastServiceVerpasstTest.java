@@ -27,6 +27,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class BroadcastServiceVerpasstTest {
 
@@ -363,5 +369,23 @@ class BroadcastServiceVerpasstTest {
         ablage.ablegen("ban", "Text");
         service.liefereVerpassteNach(UUID.randomUUID(), ablage.findeNach(0L, 100));
         assertTrue(verzeichnis.gesendet.isEmpty());
+    }
+
+    @Test
+    void fehlerBeiEinemEmpfaengerBlockiertRestlicheBroadcastsNicht() {
+        var erster = new OnlineSpieler(UUID.randomUUID(), "Fehler", "127.0.0.1", false);
+        var zweiter = new OnlineSpieler(UUID.randomUUID(), "Team", "127.0.0.2", false);
+        SpielerVerzeichnis fehlerhaft = mock(SpielerVerzeichnis.class);
+        when(fehlerhaft.darfDirektAusfuehren()).thenReturn(true);
+        when(fehlerhaft.onlineSpieler()).thenReturn(List.of(erster, zweiter));
+        when(fehlerhaft.hatRecht(erster.uuid(), Permissions.BROADCAST_RECEIVE_ALL.node()))
+                .thenThrow(new IllegalStateException("Rechtequelle gestört"));
+        when(fehlerhaft.hatRecht(zweiter.uuid(), Permissions.BROADCAST_RECEIVE_ALL.node()))
+                .thenReturn(true);
+
+        var broadcast = new BroadcastService(new StubConfig(), () -> true, new StubPlaner(), fehlerhaft);
+        broadcast.senden("ban", Map.of("spieler", "Griefer"));
+
+        verify(fehlerhaft, times(3)).mitteilen(eq(zweiter.uuid()), any());
     }
 }

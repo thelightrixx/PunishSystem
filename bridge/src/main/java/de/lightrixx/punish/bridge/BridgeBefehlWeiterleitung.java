@@ -531,13 +531,19 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
 
     private List<String> aktiveNamen(String befehl, String prefix) {
         long jetzt = System.currentTimeMillis();
+        String gesucht = prefix == null ? "" : prefix.trim().toLowerCase(Locale.ROOT);
+        boolean aktiveVorhanden = false;
         Set<String> namen = new LinkedHashSet<>();
         try {
             if ("pardon".equals(befehl) && banCache != null) {
                 for (var eintrag : banCache.alle()) {
                     if (eintrag != null && eintrag.istAktiv(jetzt) && eintrag.name() != null
                             && ! eintrag.name().isBlank()) {
-                        namen.add(eintrag.name().trim());
+                        aktiveVorhanden = true;
+                        String name = eintrag.name().trim();
+                        if (gesucht.isEmpty() || name.toLowerCase(Locale.ROOT).startsWith(gesucht)) {
+                            namen.add(name);
+                        }
                     }
                     if (namen.size() >= 50) {
                         break;
@@ -547,7 +553,11 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 for (var eintrag : muteCache.alle()) {
                     if (eintrag != null && eintrag.istAktiv(jetzt) && eintrag.name() != null
                             && ! eintrag.name().isBlank()) {
-                        namen.add(eintrag.name().trim());
+                        aktiveVorhanden = true;
+                        String name = eintrag.name().trim();
+                        if (gesucht.isEmpty() || name.toLowerCase(Locale.ROOT).startsWith(gesucht)) {
+                            namen.add(name);
+                        }
                     }
                     if (namen.size() >= 50) {
                         break;
@@ -557,7 +567,11 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 for (var eintrag : timeoutCache.alle()) {
                     if (eintrag != null && eintrag.istAktiv(jetzt) && eintrag.name() != null
                             && ! eintrag.name().isBlank()) {
-                        namen.add(eintrag.name().trim());
+                        aktiveVorhanden = true;
+                        String name = eintrag.name().trim();
+                        if (gesucht.isEmpty() || name.toLowerCase(Locale.ROOT).startsWith(gesucht)) {
+                            namen.add(name);
+                        }
                     }
                     if (namen.size() >= 50) {
                         break;
@@ -572,7 +586,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             gefiltert.sort(String.CASE_INSENSITIVE_ORDER);
             return TabHinweis.begrenzeDistinct(gefiltert, MAX_VORSCHLAEGE);
         }
-        if (! namen.isEmpty()) {
+        if (aktiveVorhanden) {
             return List.of();
         }
         return spielerVorschlagFallback(prefix);
@@ -580,13 +594,17 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
 
     private List<String> aktiveIps(String befehl, String prefix) {
         long jetzt = System.currentTimeMillis();
+        String gesucht = prefix == null ? "" : prefix.trim().toLowerCase(Locale.ROOT);
         Set<String> ips = new LinkedHashSet<>();
         try {
             if ("unmute-ip".equals(befehl) && ipMuteCache != null) {
                 for (var eintrag : ipMuteCache.alle()) {
                     if (eintrag != null && eintrag.istAktiv(jetzt) && eintrag.ip() != null
                             && ! eintrag.ip().isBlank()) {
-                        ips.add(eintrag.ip().trim());
+                        String ip = eintrag.ip().trim();
+                        if (gesucht.isEmpty() || ip.toLowerCase(Locale.ROOT).startsWith(gesucht)) {
+                            ips.add(ip);
+                        }
                     }
                     if (ips.size() >= MAX_VORSCHLAEGE) {
                         break;

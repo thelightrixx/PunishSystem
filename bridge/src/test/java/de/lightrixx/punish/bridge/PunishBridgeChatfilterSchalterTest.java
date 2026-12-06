@@ -1,8 +1,10 @@
 package de.lightrixx.punish.bridge;
 
+import de.lightrixx.punish.bridge.chatfilter.ChatfilterService;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class PunishBridgeChatfilterSchalterTest {
 
@@ -34,5 +36,20 @@ class PunishBridgeChatfilterSchalterTest {
     @Test
     void explizitAus_schlaegtAltenSchalter() {
         assertFalse(PunishBridge.sollChatfilterGebautWerden(false, Boolean.FALSE, Boolean.TRUE));
+    }
+
+    @Test
+    void persistierteSchalterWerdenAufDenDienstAngewendet() {
+        ChatfilterService dienst = mock(ChatfilterService.class);
+
+        assertTrue(PunishBridge.wendeSchalterAn(dienst, Boolean.TRUE, Boolean.FALSE));
+        verify(dienst).setFilterAktiv(Boolean.TRUE);
+        verify(dienst).setKiAktiv(Boolean.FALSE);
+
+        clearInvocations(dienst);
+        assertTrue(PunishBridge.wendeSchalterAn(dienst, null, null));
+        verifyNoInteractions(dienst);
+
+        assertFalse(PunishBridge.wendeSchalterAn(null, Boolean.TRUE, Boolean.TRUE));
     }
 }

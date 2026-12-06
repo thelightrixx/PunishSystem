@@ -213,7 +213,23 @@ public final class VerpassteBroadcastsRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            Map<String, Object> daten = yamlSpeicher.laden(datei);
+            YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
+            if (ladeStatus.fehler()) {
+                LOG.error("missed_broadcasts.yml konnte nicht gelesen werden ({} Einträge im Memory) – "
+                        + "halte den bisherigen Bestand (Fail-Closed).", bestand().size());
+                return;
+            }
+            Map<String, Object> daten = ladeStatus.daten();
+            if (daten.containsKey("eintraege") && !(daten.get("eintraege") instanceof List)) {
+                LOG.error("missed_broadcasts.yml hat einen unbrauchbaren 'eintraege'-Abschnitt – "
+                        + "halte den bisherigen Bestand (Fail-Closed).");
+                return;
+            }
+            if (daten.containsKey("cursor") && !(daten.get("cursor") instanceof Map)) {
+                LOG.error("missed_broadcasts.yml hat einen unbrauchbaren 'cursor'-Abschnitt – "
+                        + "halte den bisherigen Bestand (Fail-Closed).");
+                return;
+            }
             List<?> rohEintraege = Karten.liste(daten, "eintraege");
             ConcurrentSkipListMap<Long, VerpassteNachricht> tmp = new ConcurrentSkipListMap<>();
             long maximaleId = 0L;
@@ -311,11 +327,14 @@ public final class VerpassteBroadcastsRepository {
     }
 
     private void speichereAsync() {
-        final List<VerpassteNachricht> snapshot = momentaufnahme();
-        final Map<String, Object> daten = konfigurationErstellen(snapshot, cursorMomentaufnahme());
         final File ziel = datei;
         final YamlSpeicher speicher = yamlSpeicher;
-        ioExecutor.ausfuehrenMitSchluessel(ziel.getAbsolutePath(), () -> speicher.speichern(daten, ziel));
+        // Den Stand erst im Schreibauftrag lesen: Ein später eingeplanter Auftrag
+        // darf keinen älteren Schnappschuss über den neueren schreiben.
+        ioExecutor.ausfuehrenMitSchluessel(ziel.getAbsolutePath(), () -> {
+            Map<String, Object> daten = konfigurationErstellen(momentaufnahme(), cursorMomentaufnahme());
+            speicher.speichern(daten, ziel);
+        });
     }
 
     private void loescheEintragNachMysql(long id) {

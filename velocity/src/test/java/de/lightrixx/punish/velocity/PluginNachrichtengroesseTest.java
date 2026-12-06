@@ -98,6 +98,32 @@ class PluginNachrichtengroesseTest {
     }
 
     @Test
+    void guiSeitenReservierenPlatzFuerDenTunnelrahmen() throws Exception {
+        var volleZeilen = new ArrayList<Protokoll.GuiZeile>();
+        for (int i = 0; i < 18; i++) {
+            volleZeilen.add(new Protokoll.GuiZeile("INFO", "t".repeat(200),
+                    "d".repeat(1000), "a".repeat(300), "m".repeat(200)));
+        }
+        for (int fuellung = 800; fuellung <= 1000; fuellung += 20) {
+            var alle = new ArrayList<>(volleZeilen);
+            alle.add(new Protokoll.GuiZeile("INFO", "t".repeat(80),
+                    "d".repeat(fuellung), "", ""));
+            int seiten = 1;
+            for (int seite = 1; seite <= seiten; seite++) {
+                var anfrage = new Protokoll.GuiAnfrage(1, UUID.randomUUID(),
+                        Protokoll.GUI_KATALOG, "Spieler", "", seite, "");
+                var antwort = GuiBrueckenDienst.katalogSeite(anfrage, alle);
+                int groesse = Protokoll.guiAntwort(antwort).length;
+                assertTrue(groesse <= Protokoll.MAX_PLUGIN_PAKET - GuiBrueckenDienst.PAKET_RESERVE,
+                        "GUI-Seite " + seite + " bei Füllung " + fuellung + ": "
+                                + groesse + " Bytes");
+                assertEquals(alle.size(), antwort.gesamt());
+                seiten = antwort.seiten();
+            }
+        }
+    }
+
+    @Test
     void uebergrosseNachrichtWirdVorPluginVersandAbgewiesen() throws Exception {
         var kanal = new BrueckenKanal(mock(PunishVelocity.class), mock(ProxyServer.class),
                 mock(org.slf4j.Logger.class), mock(MuteRepository.class));

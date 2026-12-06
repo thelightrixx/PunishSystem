@@ -11,4 +11,4 @@ $arguments = @((Join-Path $PSScriptRoot 'set-version.py'))
 if ($Version) { $arguments += @('--version', $Version) }
 if ($Increment) { $arguments += @('--increment', $Increment) }
 & $python.Source @arguments
-if ($LASTEXITCODE -ne 0) { throw 'Version update failed.' }
+if ($LASTEXITCODE -ne 0) { throw 'Die Versionsänderung ist fehlgeschlagen.' }

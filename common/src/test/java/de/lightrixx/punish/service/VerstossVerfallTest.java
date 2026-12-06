@@ -186,6 +186,58 @@ class VerstossVerfallTest {
     }
 
     @Test
+    void pardonNeubewertungIgnoriertAbgelaufeneVerstoesse(@TempDir File datenOrdner) throws Exception {
+        UUID uuid = UUID.randomUUID();
+        long jetzt = System.currentTimeMillis();
+        legeDateiAn(datenOrdner, uuid);
+
+        YamlSpeicher speicher = mock(YamlSpeicher.class);
+        when(speicher.laden(any(File.class))).thenReturn(Map.of("verstoesse", List.of(
+                eintrag(1, "Steve", "Alt", "Admin", 1000L, "low"),
+                eintrag(2, "Steve", "Aktuell", "Admin", jetzt, "low"))));
+
+        Konfiguration config = configMitStufen(2, Map.of(
+                VerstossStufe.LOW, 60_000L,
+                VerstossStufe.MEDIUM, 86_400_000L,
+                VerstossStufe.HIGH, 31_536_000_000L));
+        var umgebung = umgebung(datenOrdner, speicher, config);
+        umgebung.repository().laden();
+        assertEquals(2, umgebung.repository().anzahl(uuid));
+
+        umgebung.service().autoBannErneutPruefen(uuid, "Steve", "System");
+
+        assertEquals(1, umgebung.service().anzahl(uuid),
+                "Der abgelaufene Verstoß muss vor der Neubewertung entfernt werden.");
+        verify(umgebung.autoBann(), never()).autoBann(any(), any(), any(), anyInt(), anyInt(),
+                org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    @Test
+    void bearbeitenNeubewertungIgnoriertAbgelaufeneVerstoesse(@TempDir File datenOrdner) throws Exception {
+        UUID uuid = UUID.randomUUID();
+        long jetzt = System.currentTimeMillis();
+        legeDateiAn(datenOrdner, uuid);
+
+        YamlSpeicher speicher = mock(YamlSpeicher.class);
+        when(speicher.laden(any(File.class))).thenReturn(Map.of("verstoesse", List.of(
+                eintrag(1, "Steve", "Alt", "Admin", 1000L, "low"),
+                eintrag(2, "Steve", "Aktuell", "Admin", jetzt, "low"))));
+
+        Konfiguration config = configMitStufen(2, Map.of(
+                VerstossStufe.LOW, 60_000L,
+                VerstossStufe.MEDIUM, 86_400_000L,
+                VerstossStufe.HIGH, 31_536_000_000L));
+        var umgebung = umgebung(datenOrdner, speicher, config);
+        umgebung.repository().laden();
+
+        assertTrue(umgebung.service().bearbeiten(uuid, "Steve", 2, "Aktuell", null, "Admin"));
+
+        assertEquals(1, umgebung.service().anzahl(uuid));
+        verify(umgebung.autoBann(), never()).autoBann(any(), any(), any(), anyInt(), anyInt(),
+                org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    @Test
     void punkteSchwelleLoestAutoBannAus(@TempDir File datenOrdner) throws Exception {
         UUID uuid = UUID.randomUUID();
         long jetzt = System.currentTimeMillis();

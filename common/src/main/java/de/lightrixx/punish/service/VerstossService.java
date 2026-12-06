@@ -302,6 +302,8 @@ public final class VerstossService {
                 "Nummer: " + nummer + ", Stufe: " + bearbeitet.get().stufe().schluessel()
                         + ", Neuer Grund: " + neuerGrund);
         try {
+            // Abgelaufene Verstöße dürfen eine Neubewertung nicht mehr auslösen.
+            bereinigeVerfallene(zielUuid, zielName);
             Konfiguration.LimitSnapshot snapshot = configManager.limitSnapshot();
             int maximum = snapshot.maxPunkte();
             int punkte = punkteOhneCleanup(zielUuid);
@@ -336,6 +338,8 @@ public final class VerstossService {
             return;
         }
         try {
+            // Nach einem Pardon zählt nur noch der gültige Verstoßbestand.
+            bereinigeVerfallene(zielUuid, zielName);
             Konfiguration.LimitSnapshot snapshot = configManager.limitSnapshot();
             int maximum = snapshot.maxPunkte();
             int punkte = punkteOhneCleanup(zielUuid);
@@ -377,7 +381,9 @@ public final class VerstossService {
             }
             UUID zielUuid = eintrag.getKey();
             try {
-                if (punkteOhneCleanup(zielUuid) < maximum) {
+                bereinigeVerfallene(zielUuid);
+                int punkte = punkteOhneCleanup(zielUuid);
+                if (punkte < maximum) {
                     continue;
                 }
                 String zielName = "";
@@ -393,7 +399,7 @@ public final class VerstossService {
                     LOG.debug("Verstoß-Name für Re-Evaluierung unlesbar.", e);
                 }
                 if (autoBannService.autoBann(zielUuid, zielName, ausfuehrer,
-                        punkteOhneCleanup(zielUuid), maximum, false)) {
+                        punkte, maximum, false)) {
                     ausgeloest++;
                 }
             } catch (Exception e) {

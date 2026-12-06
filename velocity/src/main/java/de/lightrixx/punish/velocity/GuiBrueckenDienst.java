@@ -32,6 +32,8 @@ import java.util.UUID;
 public final class GuiBrueckenDienst {
 
     private static final int SEITEN_GROESSE = 45;
+    /** Reserve für Sequenzrahmen, Signatur und GCM-Header im Plugin-Kanal. */
+    static final int PAKET_RESERVE = 256;
 
     private final ProxyServer proxy;
     private volatile ModerationsDienst moderation;
@@ -474,7 +476,9 @@ public final class GuiBrueckenDienst {
             for (var registered : proxy.getAllServers()) {
                 try {
                     String name = registered.getServerInfo().getName();
-                    if (name != null && !name.isBlank() && !server.contains(name)) {
+                    boolean bekannt = name != null && server.stream()
+                            .anyMatch(vorhanden -> vorhanden.equalsIgnoreCase(name));
+                    if (name != null && !name.isBlank() && !bekannt) {
                         server.add(name);
                     }
                 } catch (Exception e) {
@@ -707,6 +711,7 @@ public final class GuiBrueckenDienst {
         try {
             int kopfBytes = Protokoll.guiAntwort(new Protokoll.GuiAntwort(
                     anfrage.requestId(), true, kopf, 1, 1, alle.size(), List.of())).length;
+            int budget = Math.max(1, Protokoll.MAX_PLUGIN_PAKET - PAKET_RESERVE);
             int bytes = kopfBytes;
             int zeilen = 0;
             var puffer = new java.io.ByteArrayOutputStream();
@@ -715,8 +720,9 @@ public final class GuiBrueckenDienst {
                     puffer.reset();
                     Protokoll.schreibeGuiZeile(ausgabe, alle.get(i));
                     int groesse = puffer.size();
-                    // Lange Gründe und mehrbyteige Zeichen müssen auch im Plugin-Kanal passen.
-                    if (zeilen >= proSeite || bytes + groesse > Protokoll.MAX_PLUGIN_PAKET) {
+                    // Lange Gründe und mehrbyteige Zeichen müssen auch nach dem
+                    // Tunnelrahmen (Sequenz, Signatur, GCM) in den Kanal passen.
+                    if (zeilen >= proSeite || bytes + groesse > budget) {
                         anfaenge.add(i);
                         bytes = kopfBytes;
                         zeilen = 0;
