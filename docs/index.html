@@ -80,7 +80,7 @@ SOFTWARE.
 
   --mc-bg:#0b0e13;
 
-  --sidebar-w:272px; --toc-w:236px; --header-h:60px;
+  --sidebar-w:272px; --toc-w:252px; --header-h:60px;
   --font:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI',Roboto,'Helvetica Neue','Noto Sans','Liberation Sans',Arial,sans-serif;
   --display:'Poppins','Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;
   --mono:'JetBrains Mono',ui-monospace,'SF Mono',SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace;
@@ -165,8 +165,8 @@ main:focus-visible{outline:none}
 .nav-group a[aria-current="page"]::before{opacity:1;transform:none}
 
 /* Inhaltsverzeichnis */
-.toc{position:sticky;top:var(--header-h);height:calc(100vh - var(--header-h));overflow-y:auto;padding:56px 24px 40px 4px;font-size:13.5px;scrollbar-width:thin}
-.toc h2{font:500 13px/1.4 var(--display);margin:0 0 10px;color:var(--text-3)}
+.toc{position:sticky;top:var(--header-h);height:calc(100vh - var(--header-h));overflow-y:auto;padding:0 24px 40px 4px;font-size:13.5px;scrollbar-width:thin}
+.toc h2{font:500 13px/1.4 var(--display);margin:0 0 10px;padding-top:56px;color:var(--text-3)}
 .toc-links{position:relative}
 .toc-marker{position:absolute;inset:0 auto auto 0;width:2px;height:var(--marker-height,0px);transform:translateY(var(--marker-top,0px));background:var(--accent);border-radius:2px;opacity:0;pointer-events:none}
 .toc-marker.on{opacity:1}
@@ -178,6 +178,40 @@ main:focus-visible{outline:none}
 .page-toc a{display:block;padding:5px 0;font-size:14.5px;line-height:1.5}
 .page-toc a.l3{padding-left:16px}
 .page-toc a.cmd{font-family:var(--mono)}
+.toc-cats-label{margin:0 0 7px;color:var(--text-3);font:500 11px/1.4 var(--display);letter-spacing:.04em;text-transform:uppercase}
+.toc-cats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:0 0 18px}
+.toc>.toc-filter{position:sticky;top:0;z-index:2;margin:0 0 14px;padding:4px 0 8px;background:var(--bg);box-shadow:0 1px 0 var(--line)}
+.toc>.toc-filter .toc-cats{margin-bottom:0}
+.toc-cat{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--text-3);font:500 11.5px/1.3 var(--font);text-align:left}
+.toc-cat:hover{border-color:var(--line-2);color:var(--text)}
+.toc-cat[aria-pressed="true"]{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 32%,transparent);color:var(--accent-ink)}
+.toc-cat b{flex:none;font:500 10px/1 var(--mono)}
+.toc-series{margin:0 0 10px}
+.toc-series-label{display:block;margin:0 0 3px 14px;color:var(--text-3);font:500 10.5px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase}
+.toc a.cl-toc{padding-top:3px;padding-bottom:5px}
+.cl-toc-ver{display:block;color:var(--accent-ink);font:500 11.5px/1.4 var(--mono)}
+.cl-toc-sum{display:block;margin-top:1px;color:var(--text-3);font-size:12.5px;line-height:1.35}
+.toc a.cl-toc:hover .cl-toc-sum,.toc a.cl-toc[aria-current="location"] .cl-toc-sum{color:var(--text)}
+.toc a.cl-toc-sub{padding-top:0;padding-bottom:7px}
+.cl-toc-subt{display:block;color:var(--text-3);font-size:12px;line-height:1.35}
+.toc a.cl-toc-sub:hover .cl-toc-subt,.toc a.cl-toc-sub[aria-current="location"] .cl-toc-subt{color:var(--text)}
+
+/* Changelog */
+.page h2.cl-entry{display:flex;flex-direction:column;gap:2px;margin-top:54px;padding-top:26px;border-top:1px solid var(--line);font-size:23px}
+.page h2.cl-entry:first-of-type{margin-top:36px;padding-top:0;border-top:0}
+.cl-ver{color:var(--accent-ink);font:500 12px/1.4 var(--mono);letter-spacing:.06em}
+.cl-title{font:500 23px/1.25 var(--display);letter-spacing:-.02em}
+.cl-highlights{display:grid;gap:7px;margin:0 0 10px;padding:0;list-style:none}
+.cl-highlights li{position:relative;margin:0;padding:11px 14px 11px 37px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-m);line-height:1.55;break-inside:avoid}
+.cl-highlights li::before{content:"";position:absolute;left:14px;top:18px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.cl-highlights strong{font-weight:600}
+.cl-details{background:transparent;border:0;border-left:2px solid var(--line);border-radius:0;margin:4px 0 22px}
+.cl-details summary{justify-content:flex-start;gap:8px;padding:6px 12px;color:var(--text-3);font-size:14px}
+.cl-details summary::after{order:-1;width:6px;height:6px;border-width:0 1.5px 1.5px 0;margin:0}
+.cl-details summary:hover{background:transparent;color:var(--text)}
+.cl-details[open] summary{border-bottom:0}
+.cl-details>ul{margin:0 12px 8px;padding:2px 0 2px 28px}
+.cl-details li{color:var(--text-2);font-size:14.5px}
 
 /* ---------- Seitenkopf ---------- */
 .crumb{font-size:14px;color:var(--text-3);margin-bottom:12px}
@@ -513,7 +547,8 @@ details>div{padding:14px 18px 2px}
   .lead,.crumb,.foot{color:#333!important}
   .page code{background:#eee;color:#111}
   .page a>code{color:#000}
-  .page{display:block!important;max-width:none;break-after:page}
+  .page a{color:#000!important;text-decoration-color:#000!important}
+  .page{display:block!important;max-width:none;break-after:page;color:#000!important}
   .code,.wk-out,.mc{background:#fff!important;color:#000!important;border:1px solid #999}
   .code pre,.code code{color:#000!important}
   .code pre span,.mc span{color:#000!important}
@@ -522,6 +557,10 @@ details>div{padding:14px 18px 2px}
   .tbl table{min-width:0}
   .tbl :is(th,td) code{white-space:normal;overflow-wrap:anywhere}
   .tbl,.tbl th,.tbl td,details,details summary,.cmd-card,.callout{background:#fff!important;color:#000!important;border-color:#999!important}
+  .cl-highlights li,.cl-details{background:#fff!important;color:#000!important;border-color:#999!important}
+  .cl-ver,.cl-title,.cl-details summary,.cl-details li{color:#000!important}
+  .cl-details li::marker{color:#444!important}
+  .cl-highlights li::before{background:#444!important}
   details::details-content{block-size:auto;opacity:1;content-visibility:visible;overflow:visible}
   .tbl tr,.cmd-card,.callout,details{break-inside:avoid}
 }
@@ -3758,10 +3797,18 @@ Verstöße: %punish_verstoss_punkte%</pre>
 
 <section class="page" id="changelogVersions" data-id="changelog" data-group="Betrieb" data-title="Changelog">
   <h1>Changelog</h1>
+<p class="lead">Die wichtigsten Änderungen je Version, nach Kategorien filterbar. Technische Einzelheiten stehen unter „Alle Änderungen im Detail“.</p>
 <div class="command-tools" role="search" aria-label="Versionen filtern"><label for="changelogFilter">Versionen filtern</label><div class="command-filter-row"><input id="changelogFilter" type="search" placeholder="Name, Stichwort oder Version" autocomplete="off" spellcheck="false" aria-controls="changelogVersions" aria-describedby="changelogFilterHint"><button type="button" id="changelogReset">Zurücksetzen</button></div><p id="changelogFilterHint">Mehrere Wörter grenzen die Treffer ein.</p><p id="changelogCount" role="status"></p></div><p id="changelogEmpty" class="empty" hidden>Keine passenden Treffer. Filter zurücksetzen.</p>
-<p class="callout note">Eine frühere Veröffentlichung mit der Nummer v4.5.2 wurde zurückgezogen, weil sie nur Werkzeuge und Dokumentation änderte. Die aktuelle Ausgabe v4.5.2 enthält den neuen Vorlagenalias. Bereits installierte JARs der früheren Ausgabe müssen manuell durch die aktuellen Dateien ersetzt werden; der Updater erkennt bei gleicher Versionsnummer kein Update.</p>
-<h2 data-anchor="v4-6-0">v4.6.0</h2>
+<p class="callout note">Die frühere v4.5.2 wurde zurückgezogen, weil sie nur Werkzeuge und Dokumentation änderte. Die aktuelle v4.5.2 enthält den Vorlagenalias. Bereits installierte JARs der alten Ausgabe manuell ersetzen; der Updater erkennt bei gleicher Versionsnummer kein Update.</p>
+<h2 class="cl-entry" data-anchor="v4-6-0" data-cats="speicher netzwerk bedienung"><span class="cl-ver">v4.6.0</span> <span class="cl-title">Verlässliche Speicherung und Tunnel v8</span></h2>
 <p><time datetime="2026-12-05">05.12.2026</time> · Stabile Version</p>
+<ul class="cl-highlights">
+  <li><strong>Speicherung bestätigt:</strong> Änderungen gelten erst nach erfolgreichem Schreiben. Teilfehler nehmen die betroffenen Änderungen zurück; History und Rückmeldungen folgen ihnen.</li>
+  <li><strong>Tunnel v8:</strong> Frische Sitzungen schützen vor Replay. Der optionale TCP-Direkttunnel synchronisiert auch ohne Spieler; Plugin-Messages bleiben Rückfallweg.</li>
+  <li><strong>Straflogik:</strong> Massen-Mutes und -Timeouts, Undo sowie serverbezogene Timeouts beachten den aktuellen Stand. Alte Auto-Bann-Aufträge greifen nicht in neuere Abläufe ein.</li>
+  <li><strong>Bedienung:</strong> GUI, LuckPerms-Kontexte, Chatfilter-Rückmeldungen und TAB-Vorschläge wurden korrigiert.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-6-0-details"><summary>Alle Änderungen zu v4.6.0 im Detail</summary>
 <ul>
   <li><strong>Bestätigte Speicherung:</strong> Straf- und Moderationsänderungen werden erst nach erfolgreichem Schreiben bestätigt. Bei Teilfehlern werden betroffene Zustände unter einer gemeinsamen Sperre zurückgenommen; History, Rückmeldungen, Cache-Beobachter und verzögerte Kicks folgen dem bestätigten Stand. Katalogstrafen und ihre Falldokumentation sowie Chatfilter-Folgeaktionen und Korrekturen gehören jeweils zur gemeinsamen Speicheraktion. IP-Anonymisierung erhält den tatsächlichen letzten Besuch. Fehlgeschlagene History-Schreibvorgänge rotieren keine alten Archive. Ein unlesbarer Report-Zähler verwirft den unvollständigen SQL-Ladevorgang und erhält beim Reload den bisherigen Bestand.</li>
   <li><strong>Straflogik:</strong> Massen-Mutes und -Timeouts werden beim Bearbeiten und bei Undo korrekt berücksichtigt. Undo verwendet die historische UUID und prüft zwischenzeitliche Änderungen erneut. Serverspezifische Timeout-Änderungen trennen keine Spieler auf anderen Backends. Alte Auto-Bann-Aufträge können neuere Ablaufaufträge nicht mehr entfernen oder abbrechen.</li>
@@ -3771,135 +3818,225 @@ Verstöße: %punish_verstoss_punkte%</pre>
   <li><strong>Weitere Korrekturen:</strong> Große ẞ werden in Wortlisten korrekt normalisiert. Leere IP-Suchindexmengen werden entfernt. Datenbankverbindungen sowie GitHub- und Modelldownloads haben begrenzte Wartezeiten. TAB für zeitbegrenzte Massenstrafen bietet keine permanenten Dauern mehr an. Das Einzelrecht <code>punish.verstoss.edit</code> macht die vorhandene Bearbeitung auch am Proxy zugänglich. IP-Löschbestätigung, Kommentare und Handbuch nennen den tatsächlichen Umfang. Setup-Dateien erhalten Sonderzeichen in manuell konfigurierten Secrets. Übergroße Nummern in beschädigten Notizdaten bleiben unverändert in Quarantäne. Zahlen außerhalb des Integer-Bereichs werden vor Strafberechnung und Verbindungsaufbau geprüft. Fehlgeschlagene Legacy-Migrationen erhalten ihre Quelle und können wiederholt werden. Lösch- und TAB-Vorschauen beachten die bestehenden Schutzregeln für Moderationsinhalte. Statusanzeigen berücksichtigen abgelaufene Warnungen und Verstöße; sehr lange Warn-Dauern laufen nicht mehr über. Abfrage-TAB beachtet Einzelrechte und Freeze-Filter; leere Spielerlisten brechen TAB nicht mehr ab.</li>
   <li><strong>Chatfilter und Anzeigen:</strong> Fehlgeschlagene Staffelaktionen werden beim nächsten Treffer erneut versucht. Beschädigte Chatfilter-Konfigurationen werden durch Laufzeitschalter nicht überschrieben. Abgelaufene Authentifizierungszähler werden freigegeben, aktive Sperren bleiben erhalten. Die Teamstatistik zählt IP-Banns. Hilfe und TAB beachten Einzelrechte; Befehlsbeschreibungen zeigen gültige Scope- und Report-Syntax. Chatfilter-Rückmeldungen unterscheiden gesendete Steuerung und wirksamen Backend-Zustand und nennen die tatsächlich gespeicherten Schalter.</li>
 </ul>
-<h3>Kompatibilität und Update-Schritte</h3>
+</details>
+<h3 class="cl-toc-sub">Kompatibilität und Update-Schritte</h3>
 <p>Proxy und alle Bridges gemeinsam aktualisieren und regulär neu starten: Ältere Protokolle können mit v8 keine Aktionen austauschen. Zuerst Sicherungen und passende JARs für alle Plattformen vorbereiten. Laufende Bridges ab v4.5.3 können ihre neue JAR bereits selbst per HTTPS von GitHub vormerken. Ein Download oder eine Transferquittung aktiviert keine neue Version. Bei Paper/Purpur 1.21.x die Variante <code>bridge-1.21</code> und Java 21 beibehalten; Paper/Purpur 26.1 verwendet <code>bridge</code> und Java 25. Velocity ab 3.4.0 benötigt Java 21. Folia bleibt ausgeschlossen.</p>
 <p>Connector/J wurde wegen der vom Hersteller behobenen Sicherheits- und Validierungsfehler auf 26.10.0 aktualisiert. MySQL 8.4 oder neuer ist erforderlich. Bestehende MySQL-8.0-Installationen vor dem Plugin-Update mit einer eigenen Datenbanksicherung und nach der Herstelleranleitung migrieren; PunishSystem aktualisiert keine Datenbankserver.</p>
 <p>Befehle, Rechte und bestehende Datenformate bleiben erhalten. Der Direkttunnel ist zunächst deaktiviert; Host/Port, Servername und Backend-Secret nach der <a href="#/config-general/direkttunnel">Einrichtungsanleitung</a> setzen. Eigene Konfigurationswerte erhalten. Bei einem gemeldeten Speicher-Rollbackfehler den betroffenen Datenbestand prüfen und aus einer zusammengehörigen Sicherung wiederherstellen. Der <a href="audit-v4.6.0.md">Auditbericht</a> nennt die Einzelbefunde und tatsächlich ausgeführten Prüfungen einschließlich ihrer Grenzen.</p>
-<h2 data-anchor="v4-5-3">v4.5.3</h2>
+<h2 class="cl-entry" data-anchor="v4-5-3" data-cats="netzwerk update"><span class="cl-ver">v4.5.3</span> <span class="cl-title">Backend-Updates ohne Spieler</span></h2>
 <p><time datetime="2026-12-03">03.12.2026</time> · Stabile Version</p>
+<ul class="cl-highlights">
+  <li>Bridges laden ihre passende JAR selbst per HTTPS, prüfen SHA-256 und übernehmen sie beim nächsten regulären Start.</li>
+  <li>Paper 1.21 hält ungeprüfte Transferdateien außerhalb der Update-Suche; Dateien für die falsche Plattform werden abgewiesen.</li>
+  <li>Leere Backends erzeugen keine wiederholten HELLO-Warnungen mehr; echte Fehler bleiben begrenzt sichtbar.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-5-3-details"><summary>Alle Änderungen zu v4.5.3 im Detail</summary>
 <ul>
   <li><strong>Backend-Updates ohne Spieler:</strong> Jede laufende Bridge lädt beim Start und regelmäßig ihre passende Plattformvariante direkt per HTTPS aus stabilen GitHub Releases. SHA-256 wird geprüft; die Übernahme erfolgt beim nächsten regulären Start. Die lokalen Einstellungen unter <code>backend-update</code> bleiben beim Proxy-Text-Sync erhalten.</li>
   <li><strong>Backend-Updates wiederholen:</strong> <code>/punish-update apply confirm</code> verteilt Bridge-Dateien auch bei bereits aktuellem Proxy erneut. Bereits aktuelle oder neuere gemeldete Bridges erhalten keinen unnötigen Update-Push. Ein neueres vorgemerktes Backend-Update wird nicht durch ein älteres ersetzt.</li>
   <li><strong>Paper 1.21:</strong> Ungeprüfte Transferdateien liegen in einem Unterverzeichnis außerhalb der Paper-Update-Suche. Erst der vollständig geprüfte Abschluss gibt die JAR zur Installation frei. Der Empfänger weist Dateien für die falsche Bridge-Plattform ab.</li>
   <li><strong>HELLO und Logs:</strong> Leere Backends erzeugen auch bei fehlendem Tunnel-Secret keine wiederholten HELLO-Sendewarnungen. Erfolgreiche HELLO-Sendungen stehen nur im Debug-Log; wiederholte Sendefehler werden begrenzt gemeldet. HELLO und die übrige Synchronisierung verwenden weiterhin Plugin Messaging.</li>
 </ul>
+</details>
 <h3>Update-Hinweise</h3>
 <p>Proxy und alle Bridges einmalig bei gestoppten Servern manuell auf v4.5.3 aktualisieren, die Variante <code>bridge-1.21</code> für Paper/Purpur 1.21.x beibehalten und regulär neu starten. Danach benötigen Backend-Downloads keine Spieler mehr. Standardmäßig ist <code>backend-update.auto-download: true</code> aktiv; mit <code>false</code> lassen sich eigene Downloads je Backend abschalten. Der Proxy wird weiterhin über den bestätigten Update-Befehl und seinen eingerichteten Start-Hook aktualisiert. Der Backend-Download läuft unabhängig von dieser Freigabe. Datenbankschema und bestehende Einstellungen bleiben kompatibel.</p>
-<h2 data-anchor="v4-5-2">v4.5.2</h2>
+<h2 class="cl-entry" data-anchor="v4-5-2" data-cats="bedienung"><span class="cl-ver">v4.5.2</span> <span class="cl-title">Kurzbefehl /ps</span></h2>
 <p><time datetime="2026-12-01">01.12.2026</time> · Stabile Version</p>
+<ul class="cl-highlights">
+  <li><code>/ps</code> ergänzt <code>/punish</code> auf Velocity und beiden Paper-Bridges, inklusive Rechten und TAB-Vorschlägen.</li>
+  <li>Konfiguration und Strafdaten bleiben unverändert.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-5-2-details"><summary>Alle Änderungen zu v4.5.2 im Detail</summary>
 <ul><li><code>/ps</code> ergänzt den Vorlagenbefehl <code>/punish</code> auf Velocity sowie beiden Paper-Bridges. Spieler, Vorlagenname und Zusatztext können identisch übergeben werden; Rechte und TAB-Vorschläge werden gemeinsam verwendet.</li></ul>
+</details>
 <h3>Update-Hinweise</h3>
 <p>Proxy und alle Bridges bei gestoppten Servern gemeinsam auf v4.5.2 aktualisieren und die passende Plattformvariante beibehalten. Konfiguration und Strafdaten müssen für den Alias nicht geändert werden. Falls bereits die frühere, zurückgezogene v4.5.2 installiert ist, ihre JARs manuell durch die Dateien dieses Releases ersetzen. Der Updater erkennt bei gleicher Versionsnummer kein Update.</p>
-<h2 data-anchor="v4-5-1">v4.5.1</h2>
+<h2 class="cl-entry" data-anchor="v4-5-1" data-cats="update bedienung"><span class="cl-ver">v4.5.1</span> <span class="cl-title">Versionen gezielt prüfen</span></h2>
   <p><time datetime="2026-11-25">25.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.1" target="_blank" rel="noopener">Release und Downloads</a></p>
-  <ul>
+  <ul class="cl-highlights">
+  <li><code>/punish-version</code> zeigt Proxy- und gemeldete Backend-Versionen, wahlweise nur eine Seite.</li>
+  <li><code>/punish-update check</code> vergleicht jetzt auch die Backend-Versionen.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-5-1-details"><summary>Alle Änderungen zu v4.5.1 im Detail</summary>
+<ul>
     <li><strong>Versionen gezielt abfragen:</strong> <code>/punish-version</code> zeigt ohne Argument die Proxy-Version und zusätzlich die von den Bridges gemeldeten Versionen der Backends. Mit <code>/punish-version proxy</code> oder <code>/punish-version server</code> lässt sich die Ausgabe auf eine Seite beschränken; beide Angaben werden per Tab vervollständigt. Ohne Bridge-Meldung nennt <code>server</code> den möglichen Grund (Bridge installiert? Spieler online?).</li>
     <li><strong>Update-Prüfung für alle Module:</strong> <code>/punish-update check</code> vergleicht nicht mehr nur die Proxy-Version, sondern auch die gemeldeten Server-Versionen. Weicht ein Backend ab, nennt die Ausgabe Server und Version; <code>apply</code> verteilt die Bridge-Jars wie bisher.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Proxy und alle Bridges gemeinsam auf v4.5.1 aktualisieren und regulär neu starten. Es gibt keine neuen Pflichtschlüssel und kein neues Datenbankschema. Die drei neuen Nachrichten <code>punish-version-server</code>, <code>punish-version-server-leer</code> und <code>punish-version-verwendung</code> werden beim Config-Abgleich in <code>messages.yml</code> ergänzt, falls sie fehlen; eigene Texte bleiben erhalten.</p>
 
-  <h2 data-anchor="v4-5-0">v4.5.0</h2>
+  <h2 class="cl-entry" data-anchor="v4-5-0" data-cats="bedienung chatfilter sicherheit"><span class="cl-ver">v4.5.0</span> <span class="cl-title">Moderationsfälle, Strafkatalog und Discord</span></h2>
   <p><time datetime="2026-11-25">25.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.0" target="_blank" rel="noopener">Release und Downloads</a></p>
-  <ul>
+  <ul class="cl-highlights">
+  <li>Reports erhalten Fälle mit Notizen, Beweisen und History; der Strafkatalog schlägt Regeln vor und verlangt eine Bestätigung.</li>
+  <li>Chatfilter-Prüfung und Beobachtungsmodus ergänzen die Staffel; optionale Discord-Meldungen lassen sich einzeln auswählen.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-5-0-details"><summary>Alle Änderungen zu v4.5.0 im Detail</summary>
+<ul>
     <li><strong>Moderationsfälle:</strong> Neue Reports erhalten einen Fall. Fallnotizen, HTTPS-Beweislinks und History-Verweise lassen sich gemeinsam ansehen, ergänzen und im Dossier öffnen.</li>
     <li><strong>Strafkatalog:</strong> Regeln mit stabiler ID, Zeitfenster und Wiederholungsstufen schlagen die nächste Strafe vor. Jede Ausführung braucht eine persönliche Bestätigung; Rechte, Schutz, Limits und Änderungen seit dem Vorschlag werden geprüft.</li>
     <li><strong>Chatfilter-Prüfung:</strong> Befristeter Verlauf nur für Treffer, Bewertung durch das Team, Entfernung von Fehlalarmen aus der Staffel und bestätigte Korrektur unveränderter automatischer Warns/Mutes. Folgeaktionen werden zur gesonderten Prüfung verknüpft.</li>
     <li><strong>Beobachtungsmodus:</strong> Wortliste und KI melden Treffer ohne Filterblockade oder Staffel-Strafe. Das Beobachtungskennzeichen wird von der Bridge zum Proxy übertragen.</li>
     <li><strong>Discord:</strong> Optionale, einzeln auswählbare Ereignisgruppen über einen eingehenden Webhook. Geheime Adressen bleiben auf dem Proxy; der Hintergrundversand begrenzt Wiederholungen und Warteschlange. Stille Aktionen mit <code>-s</code> bleiben auch in Discord stumm, einschließlich zugehöriger Auto-Bann-Folgen.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Proxy und alle Bridges gemeinsam auf v4.5.0 aktualisieren und regulär neu starten. Vorher Daten sichern. Neue Moderationsdaten liegen in zwei zusätzlichen YAML-Dateien oder der automatisch angelegten MySQL-Tabelle <code>punish_moderation</code>; vorhandene Strafdaten bleiben lesbar. Neue Rechte sind <code>punish.fall</code>, <code>punish.fall.bearbeiten</code>, <code>punish.katalog</code>, <code>punish.chatfilter.pruefung</code> und <code>punish.chatfilter.pruefung.bearbeiten</code>. Die Standardbündel enthalten sie ab Moderator; eigene bestehende Bündel gezielt ergänzen. Der Chatfilter-Prüfverlauf bewahrt Treffer standardmäßig sieben Tage auf und beachtet den Klartextschalter. Discord und Beobachtungsmodus sind zunächst aus. Die Beispielregel <code>spam</code> greift nur bei ausdrücklich bestätigter Katalog-Ausführung.</p>
 
-  <h2 data-anchor="v4-4-3">v4.4.3</h2>
+  <h2 class="cl-entry" data-anchor="v4-4-3" data-cats="chatfilter stabilitaet"><span class="cl-ver">v4.4.3</span> <span class="cl-title">Weniger KI-Fehlalarme</span></h2>
   <p><time datetime="2026-11-23">23.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.4.3" target="_blank" rel="noopener">Release und Downloads</a></p>
   <p><strong>Versionskorrektur:</strong> Die Chatfilter-Korrektur wurde zunächst irrtümlich als <code>v4.5.0</code> veröffentlicht. Diese Veröffentlichung wird durch den Patch <code>v4.4.3</code> ersetzt; die Chatfilter-Funktionen bleiben unverändert. Wer <code>v4.5.0</code> bereits installiert hat, muss Proxy und alle Bridges einmalig manuell auf <code>v4.4.3</code> umstellen und regulär neu starten. Der automatische Updater bietet niedrigere Versionsnummern nicht an.</p>
-  <ul>
+  <ul class="cl-highlights">
+  <li>31 Minecraft-Freigaben schützen harmlose Begriffe; zusätzlicher Text bleibt vollständig KI-geprüft.</li>
+  <li>Textaufbereitung und ungültige KI-Werte wurden korrigiert; die Sperrwortliste hat weiter Vorrang.</li>
+  <li>Korrekturrelease zur irrtümlich veröffentlichten v4.5.0.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-4-3-details"><summary>Alle Änderungen zu v4.4.3 im Detail</summary>
+<ul>
     <li><strong>Minecraft-Freigaben:</strong> Die neue Proxy-Option <code>chatfilter.ki-freigaben</code> schützt vollständige harmlose Begriffe wie <code>xpfarm</code>, <code>XP-Farm</code> und <code>redstone</code> vor KI-Fehlalarmen. Die Vorgabe enthält 31 Einträge. Groß-/Kleinschreibung und Satzzeichen werden vereinheitlicht; <code>-xpfarm</code> und <code>xpfarm!</code> sind ebenfalls frei.</li>
     <li><strong>Begrenzte Ausnahmen:</strong> Zusätzlicher Text bleibt vollständig KI-pflichtig, die Sperrwortliste hat Vorrang. Freigaben erzeugen weder Meldungen noch Staffel-Treffer und gelten auch für die nachgelagerte Prüfung. Eigene Listen und <code>[]</code> bleiben beim Config-Abgleich erhalten; der Proxy-Stand hat per Text-Sync Vorrang.</li>
     <li><strong>Textaufbereitung korrigiert:</strong> Unicode-Leerzeichen, unsichtbare Steuerzeichen, zerlegte Umlaute und chinesische Erweiterungszeichen werden entsprechend der Modellreferenz verarbeitet. Japanisch und Koreanisch werden nicht mehr fälschlich wie chinesische Einzelzeichen getrennt.</li>
     <li><strong>Ungültige KI-Werte:</strong> NaN, Unendlich und Scores außerhalb von 0 bis 1 werden als Ausfall behandelt und weder als Treffer noch im Cache gespeichert. Modellfehler, Zeitüberschreitungen und Unterbrechungen werden unterschieden.</li>
     <li><strong>Regressionstests:</strong> Minecraft-Begriffe, zusätzliche Beleidigungen, Wortlisten-Vorrang, Proxy-Sync, leere Listen und ungültige Modellantworten sind in beiden Bridge-Varianten geprüft; die lokale Prüfung umfasst auch das vorhandene echte ONNX-Modell.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Proxy und alle Bridges gemeinsam auf v4.4.3 aktualisieren und regulär neu starten. Die neue Freigabeliste wird ergänzt, wenn der Schlüssel fehlt; eigene Listen werden nicht erweitert. Danach Änderungen zentral in der Proxy-<code>general.yml</code> pflegen und mit <code>/punish-reload</code> verteilen. Modell, Vokabular, Permissions und Datenbankschema bleiben kompatibel. Die KI kann bei anderen Nachrichten weiterhin Fehlalarme erzeugen; ein hoher Score ist keine verlässliche Wahrscheinlichkeit. Siehe <a href="#/chatfilter/minecraft-freigaben">Minecraft-Freigaben und Testfälle</a>.</p>
 
-  <h2 data-anchor="v4-4-2">v4.4.2</h2>
+  <h2 class="cl-entry" data-anchor="v4-4-2" data-cats="update stabilitaet"><span class="cl-ver">v4.4.2</span> <span class="cl-title">Configs vollständig, eigene Werte sicher</span></h2>
   <p><time datetime="2026-11-22">22.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.4.2" target="_blank" rel="noopener">Release und Downloads</a></p>
-  <ul>
+  <ul class="cl-highlights">
+  <li>Fehlende Schlüssel und aktuelle Standardkommentare werden in vorhandene Configs übernommen.</li>
+  <li>Eigene Werte, Listen und Verbindungsdaten bleiben; vorher wird das Original gesichert.</li>
+  <li>Fehlerhafte, leere oder doppelte Dateien werden nicht überschrieben.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-4-2-details"><summary>Alle Änderungen zu v4.4.2 im Detail</summary>
+<ul>
     <li><strong>Vollständige Config-Dateien nach Updates:</strong> Beim Start der neuen Version und beim Laden der Konfiguration werden fehlende Schlüssel und aktuelle Standardkommentare direkt in vorhandene Configs übernommen. Das betrifft die fünf YAML-Dateien des Proxys und zusätzlich die lokale Chatfilter-Konfiguration der Bridges.</li>
     <li><strong>Eigene Einstellungen bleiben erhalten:</strong> Bestehende Werte, Nachrichtentexte, Listen, Zusatzschlüssel, Verbindungsdaten und lokale Laufzeitschalter werden übernommen. Listen werden nicht automatisch erweitert. Strafdateien und Datenbankbestände bleiben unberührt.</li>
     <li><strong>Gesicherter Abgleich:</strong> Vor jeder tatsächlichen Dateianpassung wird das Original als <code>.vor-config-update.bak</code> gesichert. Fehlerhafte oder leere Dateien und Dateien mit doppelten Schlüsseln werden nicht überschrieben. Unveränderte Dateien werden nicht erneut geschrieben.</li>
     <li><strong>Regressionstests:</strong> Prüfen alle betroffenen Config-Dateien, neue Kommentare, eigene Werte und leere Listen, Null-Werte, mehrzeilige Texte, YAML-Merges, Sicherungsfehler und wiederholtes Laden in beiden Bridge-Varianten.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Proxy und alle Bridges gemeinsam auf v4.4.2 aktualisieren und regulär neu starten. Bei eingerichteter automatischer Installation genügt nach erfolgreichem <code>apply confirm</code> und geprüften Transferquittungen der Neustart. Es gibt keine neue Abhängigkeit, keine neuen Config-Schalter und keinen Datenbankschemawechsel. Standardkommentare werden aktualisiert; eigene Kommentare an denselben Stellen können ersetzt werden und bleiben im Original-Backup erhalten. Details unter <a href="#/config-uebersicht/config-abgleich">automatischer Config-Abgleich</a>.</p>
 
-  <h2 data-anchor="v4-4-1">v4.4.1</h2>
+  <h2 class="cl-entry" data-anchor="v4-4-1" data-cats="sicherheit"><span class="cl-ver">v4.4.1</span> <span class="cl-title">VPN-Ablehnungen nachvollziehen</span></h2>
   <p><time datetime="2026-11-22">22.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.4.1" target="_blank" rel="noopener">Release und Downloads</a></p>
-  <ul>
+  <ul class="cl-highlights">
+  <li>Jede VPN-Ablehnung wird mit Spieler, UUID, IP und Quelle protokolliert, auch bei Wiederholungen.</li>
+  <li>Team-Meldungen sind optional; Cooldown und globale Begrenzung verhindern Spam.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-4-1-details"><summary>Alle Änderungen zu v4.4.1 im Detail</summary>
+<ul>
     <li><strong>VPN-Loginversuche:</strong> Jeder vom VPN-Schutz abgelehnte Login wird mit Spielername, UUID, vollständiger IP und passenden Quellen/CIDRs im Proxy-Log erfasst, auch bei sofortigen Wiederholungen derselben IP.</li>
     <li><strong>Team-Meldungen:</strong> Bei aktiviertem <code>vpn-schutz.team-meldungen</code> wird jede VPN-Ablehnung ingame an Empfänger mit <code>punish.message.vpn</code> gemeldet. Der IP-Cooldown und die globale Meldungsbegrenzung unterdrücken diese Sperrmeldungen nicht mehr. Vollständige IPs/CIDRs benötigen weiterhin zusätzlich <code>punish.alts</code>.</li>
     <li><strong>Routing-Hinweise:</strong> Reine Routing-Treffer im ausgewogenen Modus bleiben in Logs und Team-Chat gedrosselt. Die gezielten Regressionstests prüfen beide Modi, VPN- und Routing-Quellen, wiederholte Logins, Meldungsgrenzen, Rechte, IP-Maskierung und abgeschaltete Team-Meldungen.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Proxy und alle Bridges gemeinsam auf v4.4.1 aktualisieren und neu starten. Bestehende Konfigurationsschlüssel, Nachrichten, Rechte und das Datenbankschema bleiben kompatibel. Für Ingame-Meldungen <code>vpn-schutz.team-meldungen: true</code> und <code>punish.message.vpn</code> prüfen; <code>false</code> unterdrückt nur den Team-Chat, nicht die Logs. Details unter <a href="#/config-general/vpn-schutz">VPN-Schutz</a>.</p>
 
-  <h2 data-anchor="v4-4-0">v4.4.0</h2>
+  <h2 class="cl-entry" data-anchor="v4-4-0" data-cats="sicherheit"><span class="cl-ver">v4.4.0</span> <span class="cl-title">VPN-Diagnose und zehn weitere Anbieter</span></h2>
   <p><time datetime="2026-11-21">21.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.4.0" target="_blank" rel="noopener">Release und Downloads</a></p>
-  <ul>
+  <ul class="cl-highlights">
+  <li><code>/punish-vpn check</code> und <code>status</code> zeigen Entscheidung, Quelle und Cache-Zeit.</li>
+  <li>Streng und ausgewogen lassen sich getrennt einstellen; zehn Anbieterlisten kommen hinzu.</li>
+  <li>VentureChat-Prüfung und neue Rechte wurden ergänzt.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-4-0-details"><summary>Alle Änderungen zu v4.4.0 im Detail</summary>
+<ul>
     <li><strong>VPN-Diagnose:</strong> <code>/punish-vpn check &lt;IP&gt;</code> zeigt Entscheidung, Freigabe, Quelle und Original-CIDR; <code>status</code> zeigt Quellen, Downloadzeiten, lokal beobachtete Inhaltsänderungen und Fehler. Alte Cache-Zeiten bleiben unbekannt; Downloadzeit wird nicht als Erzeugungszeit beim Anbieter ausgegeben.</li>
     <li><strong>VPN-Modi:</strong> Streng bleibt Standard und sperrt weiterhin auch breite Routing-Treffer. Optional meldet <code>ausgewogen</code> reine Routing-Treffer; Treffer aus VPN-Quellen sperren weiterhin. Eigene Routing-Quellen können gesondert eingestuft werden.</li>
     <li><strong>Weitere Anbieter:</strong> Zehn Serverlisten für AirVPN, IVPN, Mullvad, NordVPN, OVPN, Private Internet Access, ProtonVPN, RiseupVPN, Surfshark und Windscribe ergänzen die bisherigen vier Standardquellen. Fehlzuordnungen und Lücken bleiben möglich.</li>
     <li><strong>Team und Logs:</strong> VPN-Sperren und Routing-Hinweise mit Quellenangaben, IP-Cooldown und globaler Meldungsbegrenzung. Neue Rechte <code>punish.vpn</code> und <code>punish.message.vpn</code>; vollständige IPs/CIDRs im Team-Chat zusätzlich mit <code>punish.alts</code>. Die Sperre bleibt bei unterdrückten Meldungen wirksam.</li>
     <li><strong>VentureChat-Korrektur:</strong> Der Chatfilter prüft den Bukkit-Chat vor VentureChat v3.8.1. Wortliste und asynchrone KI-Prüfung greifen wieder; synchroner Chat nutzt eine sofortige Wortlistenprüfung und nachgelagerte KI. Regressionen laufen in beiden Bridge-Modulen.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Proxy und alle Bridges gemeinsam auf v4.4.0 aktualisieren und neu starten. Vorhandene explizite Quellenlisten und Rangbündel werden erhalten: gewünschte neue Quellen und Rechte selbst ergänzen. Fehlende neue Schlüssel verwenden die Standardwerte. Kein Datenbankschemawechsel und keine neue Abhängigkeit. Anschließend <code>/punish-vpn status</code>, die gewünschte IP mit <code>check</code> sowie den VentureChat-Chat mit einem Testeintrag und einem Account ohne Bypass prüfen. Details unter <a href="#/config-general/vpn-schutz">VPN-Schutz</a> und <a href="#/chatfilter">Chatfilter</a>.</p>
 
-  <h2 data-anchor="v4-3-1">v4.3.1</h2>
+  <h2 class="cl-entry" data-anchor="v4-3-1" data-cats="sicherheit"><span class="cl-ver">v4.3.1</span> <span class="cl-title">Proton-Abdeckung erweitert</span></h2>
   <p><time datetime="2026-11-21">21.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.3.1" target="_blank" rel="noopener">Release und Downloads</a></p>
-  <ul>
+  <ul class="cl-highlights">
+  <li>Zusätzliche Proton-Routing-Netze erfassen den gemeldeten Fall.</li>
+  <li>Allgemeine Rechenzentrumslisten bleiben außen vor; gezielte Freigaben sind weiter möglich.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-3-1-details"><summary>Alle Änderungen zu v4.3.1 im Detail</summary>
+<ul>
     <li><strong>Proton-VPN-Abdeckung:</strong> Eine zusätzliche Anbieterquelle mit Proton-bezogenen Routing-Netzen ergänzt die bisherigen VPN-Listen. Damit wird unter anderem der gemeldete Fall <code>190.2.154.240</code> über <code>190.2.128.0/19</code> erfasst.</li>
     <li><strong>Gezielte Erweiterung:</strong> Allgemeine Rechenzentrumslisten werden weiterhin nicht pauschal eingebunden. Auch Anbieter-Routing-Netze können fremdgenutzte Adressen enthalten; konkrete Ausnahmen bleiben über <code>vpn-schutz.freigaben</code> möglich.</li>
     <li><strong>Regressionstest:</strong> Prüft die gemeldete IP, die Grenzen des ergänzten Netzes und eine gezielte Freigabe innerhalb desselben Bereichs.</li>
     <li><strong>Bekannte Einschränkung der Quelle:</strong> Bei der Prüfung am 21.11.2026 waren die jüngsten Proton-Upstream-Builds fehlgeschlagen; der letzte erfolgreiche Build war am 17.11.2026. Der abrufbare Listenstand erfasst den gemeldeten Fall, eine laufend erfolgreiche Datenerzeugung ist derzeit nicht belegt.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Proxy und alle Bridges gemeinsam auf v4.3.1 aktualisieren und neu starten. Eine bereits ausdrücklich gesetzte <code>vpn-schutz.quellen</code>-Liste um <code>https://raw.githubusercontent.com/tn3w/ProtonVPN-IPs/master/protonvpn_entry_ip_ranges.txt</code> ergänzen und <code>/punish-reload</code> ausführen. Ohne diesen Schlüssel gelten die vier neuen Standardquellen automatisch. Eigene Quellen und Freigaben bleiben erhalten; Datenbankschema, Befehle und Permissions bleiben kompatibel.</p>
 
-  <h2 data-anchor="v4-3-0">v4.3.0</h2>
+  <h2 class="cl-entry" data-anchor="v4-3-0" data-cats="sicherheit"><span class="cl-ver">v4.3.0</span> <span class="cl-title">Lokaler VPN-Schutz</span></h2>
   <p><time datetime="2026-11-21">21.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.3.0" target="_blank" rel="noopener">Release und Downloads</a></p>
-  <ul>
+  <ul class="cl-highlights">
+  <li>Der Proxy gleicht Logins lokal mit X4BNet- und aaronburt-Listen ab, ohne Spieler-IPs zu übermitteln.</li>
+  <li>Downloads laufen automatisch und nutzen einen dauerhaften Cache; defekte Downloads ersetzen nichts.</li>
+  <li>Schalter, Intervall, Quellen und Freigaben stehen in <code>vpn-schutz</code>.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-3-0-details"><summary>Alle Änderungen zu v4.3.0 im Detail</summary>
+<ul>
     <li><strong>Lokaler VPN-Schutz:</strong> Der Velocity-Proxy gleicht bei jedem Login IPv4- und IPv6-Adressen mit den VPN-Kategorien von X4BNet und aaronburt ab und lehnt Treffer ab. Die Suche erfolgt lokal ohne Übermittlung von Spieler-IPs und ohne zusätzliche Strafe.</li>
     <li><strong>Automatische Aktualisierung:</strong> Downloads laufen beim Start und standardmäßig alle sechs Stunden im Hintergrund. Jede Quelle erhält einen dauerhaften lokalen Cache; fehlerhafte, leere oder zu große Downloads ersetzen keinen gültigen Stand. Ohne gültige Listen bleiben Logins erlaubt, bei Teilausfällen wirken die verfügbaren Quellen weiter.</li>
     <li><strong>Konfiguration:</strong> <code>vpn-schutz</code> bietet Schalter, Intervall, Quellen und IP-/CIDR-Freigaben. Änderungen gelten nach <code>/punish-reload</code>; die Login-Meldung ist über <code>messages.vpn-gesperrt</code> anpassbar.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Proxy und alle Bridges gemeinsam auf v4.3.0 aktualisieren und neu starten. Der VPN-Filter ist auch mit vorhandener Konfiguration standardmäßig aktiv. Bei Bedarf <code>vpn-schutz.aktiv: false</code> setzen oder einzelne IPs freigeben. Datenbankschema und bisherige Befehle bleiben kompatibel; neue Permissions sind nicht erforderlich. Siehe <a href="#/config-general/vpn-schutz">VPN-Schutz einrichten</a>.</p>
 
-  <h2 data-anchor="v4-2-1">v4.2.1</h2>
+  <h2 class="cl-entry" data-anchor="v4-2-1" data-cats="bedienung"><span class="cl-ver">v4.2.1</span> <span class="cl-title">Beta-Kennzeichnungen entfernt</span></h2>
   <p><time datetime="2026-11-21">21.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.2.1" target="_blank" rel="noopener">Release und Downloads</a></p>
-  <ul>
+  <ul class="cl-highlights">
+  <li>GUI, Hilfe und Meldungen nennen Chatfilter, KI und Alt-Accounts ohne Beta-Zusatz.</li>
+  <li>Bestehende Texte werden bei der Ausgabe bereinigt; die Dateien bleiben unverändert.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-2-1-details"><summary>Alle Änderungen zu v4.2.1 im Detail</summary>
+<ul>
     <li><strong>Anzeigen ohne Beta-Kennzeichnung:</strong> Der GUI-Titel, die Befehlshilfe sowie die Meldungen für Chatfilter, Chatfilter-KI und Alt-Accounts zeigen interne Funktionen ohne Beta-Zusätze an.</li>
     <li><strong>Bestehende Konfigurationen:</strong> Bisherige Beta-Zusätze in den betroffenen Nachrichtentexten werden auch ohne Austausch der <code>messages.yml</code> bei der Ausgabe bereinigt. Die Dateien werden dabei nicht überschrieben.</li>
     <li><strong>Alt-Accounts:</strong> Der Hinweis <code>IP-Heuristik, kein Beweis</code> bleibt in der GUI und in <code>/alts</code> erhalten.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Proxy und alle Bridges gemeinsam auf v4.2.1 aktualisieren und neu starten. Konfiguration, Permissions und Datenbankschema bleiben kompatibel; neue Einstellungen sind nicht erforderlich.</p>
 
-  <h2 data-anchor="v4-2-0">v4.2.0</h2>
+  <h2 class="cl-entry" data-anchor="v4-2-0" data-cats="update netzwerk"><span class="cl-ver">v4.2.0</span> <span class="cl-title">Backend- und Proxy-Updates automatisieren</span></h2>
   <p><time datetime="2026-11-18">18.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.2.0" target="_blank" rel="noopener">Release und Downloads</a></p>
-  <ul>
+  <ul class="cl-highlights">
+  <li>Beide Bridges legen die geprüfte JAR im Update-Ordner ab; der Server übernimmt sie beim nächsten Start.</li>
+  <li>Der Proxy-Start-Hook prüft SHA-256, sichert die alte JAR und ersetzt sie vor dem Java-Start.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-2-0-details"><summary>Alle Änderungen zu v4.2.0 im Detail</summary>
+<ul>
     <li><strong>Automatische Backend-Updates:</strong> Beide Bridge-Varianten legen die geprüfte JAR unter dem bisherigen Dateinamen im konfigurierten Server-Update-Ordner ab. Der Server übernimmt sie beim nächsten Start.</li>
     <li><strong>Proxy-Start-Hook:</strong> Auf Linux und unter Pelican/Docker kann die Startzeile einmalig den erzeugten Hook aufrufen. Dieser prüft SHA-256 erneut, sichert die bisherige Proxy-JAR und ersetzt sie vor dem Java-Start. Bei einem Fehler bleibt der Start gestoppt.</li>
     <li><strong>Status und Hinweise:</strong> Der Update-Status zeigt den aktiven Start-Hook. Ohne eingerichteten Hook meldet <code>apply</code>, dass die Proxy-Datei noch vorgemerkt ist. Auch bestehende Konfigurationen zeigen die aktualisierten Update-Hinweise.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Für den Einstieg alle Module einmalig manuell auf v4.2.0 aktualisieren und neu starten. Danach den Proxy-Start-Hook wie unter <a href="#/betrieb/start-hook-fuer-linux-und-pelican-einrichten">Updates und Sicherungen</a> einrichten. Für künftige Updates nach <code>apply</code> alle Transferquittungen prüfen und Backends sowie Proxy neu starten. Konfiguration und Datenbankschema bleiben kompatibel.</p>
 
-  <h2 data-anchor="v4-1-1">v4.1.1</h2>
+  <h2 class="cl-entry" data-anchor="v4-1-1" data-cats="netzwerk stabilitaet"><span class="cl-ver">v4.1.1</span> <span class="cl-title">Leere Backends ohne Verbindungswarnungen</span></h2>
   <p><time datetime="2026-11-18">18.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.1.1" target="_blank" rel="noopener">Release und Downloads</a></p>
-  <ul>
+  <ul class="cl-highlights">
+  <li>Ohne Spieler entstehen keine wiederkehrenden Verbindungswarnungen; der Sync startet beim nächsten Beitritt.</li>
+  <li>Tatsächliche Versand- und Konfigurationsfehler bleiben sichtbar.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-1-1-details"><summary>Alle Änderungen zu v4.1.1 im Detail</summary>
+<ul>
     <li><strong>Leere Backends:</strong> Beide Bridge-Varianten erzeugen keine wiederkehrenden Verbindungswarnungen mehr, solange kein Spieler auf dem Backend verbunden ist. Das gilt auch bei aktiver Whitelist.</li>
     <li><strong>Wiederaufnahme und Diagnose:</strong> Sobald wieder ein Spieler beitritt, werden Verbindung und Synchronisierung automatisch fortgesetzt. Tatsächliche Versand- und Konfigurationsfehler bleiben sichtbar.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Proxy und alle Bridges gemeinsam auf v4.1.1 aktualisieren und neu starten. Konfiguration und Datenbankschema bleiben kompatibel; neue Einstellungen sind nicht erforderlich.</p>
 
-  <h2 data-anchor="v4-1-0">v4.1.0</h2>
+  <h2 class="cl-entry" data-anchor="v4-1-0" data-cats="speicher netzwerk stabilitaet"><span class="cl-ver">v4.1.0</span> <span class="cl-title">Strafverlauf, Sync und Platzhalter korrigiert</span></h2>
   <p><time datetime="2026-11-18">18.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.1.0" target="_blank" rel="noopener">Release und Downloads</a></p>
   <p>Fehlerbehebungen und Optimierungen bestehender Funktionen.</p>
-  <ul>
+  <ul class="cl-highlights">
+  <li>Parallele Änderungen und ablaufende Strafen erzeugen keine falschen Aufhebungen im Verlauf.</li>
+  <li>Warn-Eskalationen prüfen den aktuellen Stand; Bridge-Sync entfernt keine anderen Strafen.</li>
+  <li>Weniger Wartungslast, gezieltere Rechteabfragen und korrigierte Buch- sowie PlaceholderAPI-Prüfungen.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-1-0-details"><summary>Alle Änderungen zu v4.1.0 im Detail</summary>
+<ul>
     <li><strong>Strafverlauf:</strong> Gleichzeitige Änderungen und das Ablaufen einer Strafe erzeugen keine falschen Aufhebungen im Verlauf mehr. Gilt für Banns, Mutes, Timeouts, Freezes, IP-Mutes und IP-Timeouts.</li>
     <li><strong>Warn-Eskalation:</strong> Gelöschte oder abgelaufene Warns sowie geänderte Schwellen und Stufen werden vor einer vorgemerkten Eskalation erneut berücksichtigt. Dieselbe Eskalation wird nicht mehrfach ausgeführt.</li>
     <li><strong>Bridge-Sync:</strong> Mutes werden auch bei gleichzeitigen Änderungen vollständig übertragen. Die Synchronisierung einer Strafart entfernt keine anderen Strafen mehr von der Bridge.</li>
@@ -3909,30 +4046,48 @@ Verstöße: %punish_verstoss_punkte%</pre>
     <li><strong>Buchfilter:</strong> Auch Buchtitel werden zusammen mit den Seiten geprüft; leere Seitenlisten umgehen die Titelprüfung nicht.</li>
     <li><strong>PlaceholderAPI:</strong> Bestehende Werte bleiben während einer Aktualisierung verfügbar. Abgelaufene Zeitstrafen werden sofort aus Status, Aktiv-Zähler und Strafdetails ausgeblendet, ohne auf den nächsten Cache-Refresh zu warten.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Proxy und alle Bridges gemeinsam auf v4.1.0 aktualisieren und neu starten. Konfiguration und Datenbankschema bleiben kompatibel; neue Einstellungen sind nicht erforderlich.</p>
 
-  <h2 data-anchor="v4-0-2">v4.0.2</h2>
+  <h2 class="cl-entry" data-anchor="v4-0-2" data-cats="bedienung stabilitaet"><span class="cl-ver">v4.0.2</span> <span class="cl-title">Bridge-Diagnose korrigiert</span></h2>
   <p><time datetime="2026-11-17">17.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.0.2" target="_blank" rel="noopener">Release und Downloads</a></p>
-  <ul>
+  <ul class="cl-highlights">
+  <li><code>/psdiagnostics</code> zählt gemeldete Bridges richtig, auch bei großgeschriebenen Velocity-Servernamen.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-0-2-details"><summary>Alle Änderungen zu v4.0.2 im Detail</summary>
+<ul>
     <li><strong>Bridge-Diagnose:</strong> <code>/psdiagnostics</code> zeigt die Anzahl der beim Proxy gemeldeten Bridges korrekt an. Auch großgeschriebene Velocity-Servernamen werden erkannt.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Alle drei Jars auf v4.0.2 aktualisieren. Die Zählung umfasst Bridges, die sich seit dem Start des Proxy-Plugins gemeldet haben. Ein Backend ohne verbundenen Spieler kann keine Plugin-Nachricht senden; dort erscheint die Bridge erst nach dem nächsten Beitritt in der Diagnose.</p>
 
-  <h2 data-anchor="v4-0-1">v4.0.1</h2>
+  <h2 class="cl-entry" data-anchor="v4-0-1" data-cats="update stabilitaet"><span class="cl-ver">v4.0.1</span> <span class="cl-title">Einheitliche Versionsangaben</span></h2>
   <p><time datetime="2026-11-17">17.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.0.1" target="_blank" rel="noopener">Release und Downloads</a></p>
-  <ul>
+  <ul class="cl-highlights">
+  <li>Anzeigen und Update-Meldungen verwenden durchgehend die vollständige Version mit kleinem v.</li>
+  <li>Der Updater erkennt alte und neue Dateinamen weiter.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-0-1-details"><summary>Alle Änderungen zu v4.0.1 im Detail</summary>
+<ul>
     <li><strong>Versionsangaben:</strong> Versionsanzeigen und Update-Meldungen verwenden durchgehend die vollständige Version einschließlich des kleinen <code>v</code>, zum Beispiel <code>v4.0.1</code>.</li>
     <li><strong>Updater:</strong> Die Erkennung der Release-Dateinamen ist an die vollständige Versionsbezeichnung angepasst. Ältere Versionen mit und ohne <code>v</code> sowie bisherige Dateinamen werden weiterhin erkannt.</li>
   </ul>
+</details>
   <p><strong>Update-Hinweis:</strong> Alle drei Jar-Varianten tragen dieselbe vollständige Version. Installiere auf dem Proxy die Velocity-Jar und auf jedem Backend genau eine zur Paper-Version passende Bridge.</p>
 
-  <h2 data-anchor="v4-0-0">v4.0.0</h2>
+  <h2 class="cl-entry" data-anchor="v4-0-0" data-cats="update netzwerk"><span class="cl-ver">v4.0.0</span> <span class="cl-title">Drei Plattform-JARs und Konsolen-Diagnose</span></h2>
   <p><time datetime="2026-11-17">17.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.0.0" target="_blank" rel="noopener">Release und Downloads</a></p>
   <p>Erste stabile Veröffentlichung der v4-Reihe und Ausgangspunkt dieses Changelogs. Enthalten sind netzwerkweite Strafen mit globalem oder serverbezogenem Scope, PunishGUI, Verlauf, Suche, Export, MySQL mit YAML-Migration und der optionale lokale Chatfilter.</p>
-  <ul>
+  <ul class="cl-highlights">
+  <li>Eigene JARs für Velocity, Paper/Purpur 1.21.x und Paper/Purpur 26.1+ plus SHA-256-Prüfsummen.</li>
+  <li><code>/punish-diagnostics</code> läuft auch in der Serverkonsole; das Recht bleibt erforderlich.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-0-0-details"><summary>Alle Änderungen zu v4.0.0 im Detail</summary>
+<ul>
     <li><strong>Backend-Diagnose:</strong> <code>/punish-diagnostics</code> lässt sich auch in der Serverkonsole ausführen. Spieler benötigen weiterhin das Recht <code>punish.diagnostics</code>.</li>
     <li><strong>Downloads:</strong> Separate Jars für Velocity, Paper/Purpur 1.21.x und Paper/Purpur 26.1+; dazu SHA-256-Prüfsummen für die Downloads.</li>
   </ul>
+</details>
   <div class="callout">
     <div><span class="ttl">Vergleich zur v3-Reihe</span>
     <p>Für diese Version liegt kein vollständiger Änderungsvergleich zur v3-Reihe vor.</p></div>
@@ -4748,8 +4903,39 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   var toc = $('#toc');
   var tocItems = [];
   var tocLinks = null, tocMarker = null, tocActive = null;
+  var CHANGELOG_CATS = [
+    { id: 'alle', label: 'Alle' },
+    { id: 'speicher', label: 'Speicher' },
+    { id: 'netzwerk', label: 'Tunnel & Sync' },
+    { id: 'sicherheit', label: 'Schutz' },
+    { id: 'chatfilter', label: 'Chatfilter' },
+    { id: 'bedienung', label: 'Bedienung' },
+    { id: 'update', label: 'Updates' },
+    { id: 'stabilitaet', label: 'Stabilität' }
+  ];
+  var changelogCat = 'alle';
+  function changelogCatLabel(id) {
+    for (var i = 0; i < CHANGELOG_CATS.length; i++) {
+      if (CHANGELOG_CATS[i].id === id) return CHANGELOG_CATS[i].label;
+    }
+    return id;
+  }
+  function changelogCatCount(id) {
+    if (typeof changelogEntries === 'undefined' || !changelogEntries) return 0;
+    if (id === 'alle') return changelogEntries.length;
+    return changelogEntries.filter(function (entry) { return entry.cats.indexOf(id) >= 0; }).length;
+  }
+  function changelogControls() {
+    var html = '<div class="toc-filter"><div class="toc-cats-label">Kategorien</div><div class="toc-cats" role="group" aria-label="Changelog nach Kategorie filtern">';
+    CHANGELOG_CATS.forEach(function (cat) {
+      html += '<button type="button" class="toc-cat" data-cl-cat="' + cat.id + '" aria-controls="changelogVersions" aria-pressed="' +
+        (changelogCat === cat.id) + '">' + esc(cat.label) + ' <b>' + changelogCatCount(cat.id) + '</b></button>';
+    });
+    return html + '</div></div>';
+  }
   function buildToc(p) {
     tocItems = [];
+    var isChangelog = p.id === 'changelog';
     var html = '';
     $$('[data-anchor]', p.el).forEach(function (el) {
       if (el.hidden) return;
@@ -4758,25 +4944,76 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       var isDetail = tag === 'DETAILS';
       if (tag !== 'H2' && tag !== 'H3' && !isCard && !isDetail) return;
       if (tag === 'H3' && el.closest('.cmd-card')) return;
+      if (isChangelog && (isDetail || (tag === 'H3' && !el.classList.contains('cl-toc-sub')))) return;
       var text = isCard ? el.getAttribute('data-cmd') : isDetail ? $('summary', el).textContent.trim() : h2Title(el);
       var a = el.getAttribute('data-anchor');
-      tocItems.push({ el: el, a: a });
-      html += '<a href="#/' + p.id + '/' + escAttr(a) + '" data-a="' + escAttr(a) + '" class="' + (tag === 'H2' ? '' : 'l3') + (isCard ? ' cmd' : '') + '">' + esc(text) + '</a>';
+      if (isChangelog) {
+        if (tag === 'H3') {
+          var parent = el.previousElementSibling;
+          while (parent && parent.tagName !== 'H2') parent = parent.previousElementSibling;
+          var parentText = parent ? h2Title(parent) : '';
+          var parentVer = parentText.match(/^v\d+\.\d+\.\d+/);
+          var parentTitle = parent ? $('.cl-title', parent) : null;
+          tocItems.push({
+            el: el,
+            a: a,
+            ver: parentVer ? parentVer[0] : '',
+            summary: parentTitle ? parentTitle.textContent.trim() : '',
+            sub: true,
+            text: text
+          });
+        } else {
+          var version = text.match(/^v\d+\.\d+\.\d+/);
+          var summaryEl = $('.cl-title', el);
+          tocItems.push({
+            el: el,
+            a: a,
+            ver: version ? version[0] : '',
+            summary: summaryEl ? summaryEl.textContent.trim() : text,
+            text: text
+          });
+        }
+      } else {
+        tocItems.push({ el: el, a: a });
+        html += '<a href="#/' + p.id + '/' + escAttr(a) + '" data-a="' + escAttr(a) + '" class="' + (tag === 'H2' ? '' : 'l3') + (isCard ? ' cmd' : '') + '">' + esc(text) + '</a>';
+      }
     });
-    toc.innerHTML = tocItems.length > 1
-      ? '<h2>Auf dieser Seite</h2><div class="toc-links">' + html + '<span class="toc-marker" aria-hidden="true"></span></div>'
+    var tocHtml = html;
+    if (isChangelog) {
+      var series = {}, order = [];
+      tocItems.forEach(function (item) {
+        var match = item.ver.match(/^v(\d+\.\d+)/);
+        var key = match ? match[1] : 'Weitere';
+        if (!series[key]) { series[key] = []; order.push(key); }
+        var href = '#/' + p.id + '/' + escAttr(item.a);
+        series[key].push(item.sub
+          ? '<a href="' + href + '" data-a="' + escAttr(item.a) + '" class="cl-toc cl-toc-sub"><span class="cl-toc-subt">' + esc(item.text) + '</span></a>'
+          : '<a href="' + href + '" data-a="' + escAttr(item.a) +
+            '" class="cl-toc"><span class="cl-toc-ver">' + esc(item.ver || 'Version') + '</span>' +
+            '<span class="cl-toc-sum">' + esc(item.summary) + '</span></a>');
+      });
+      tocHtml = order.map(function (key) {
+        return '<div class="toc-series"><span class="toc-series-label">' + esc(key) + '</span>' + series[key].join('') + '</div>';
+      }).join('');
+    }
+    var controls = isChangelog ? changelogControls() : '';
+    toc.innerHTML = (isChangelog || tocItems.length > 1)
+      ? '<h2>' + (isChangelog ? 'Changelog' : 'Auf dieser Seite') + '</h2>' + controls +
+        '<div class="toc-links">' + tocHtml + '<span class="toc-marker" aria-hidden="true"></span></div>'
       : '';
     var localToc = $('.page-toc', p.el);
-    if (!localToc && tocItems.length > 1) {
+    if (!localToc && (isChangelog || tocItems.length > 1)) {
       localToc = document.createElement('details');
       localToc.className = 'page-toc';
-      localToc.innerHTML = '<summary>Auf dieser Seite</summary><div><nav aria-label="Abschnitte dieser Seite">' + html + '</nav></div>';
+      localToc.innerHTML = '<summary>Auf dieser Seite</summary><div><div class="page-toc-controls"></div><nav aria-label="Abschnitte dieser Seite"></nav></div>';
       var intro = $('.hero', p.el) || $('.lead', p.el) || $('h1', p.el);
       intro.insertAdjacentElement('afterend', localToc);
     }
     if (localToc) {
-      localToc.hidden = tocItems.length < 2;
-      $('nav', localToc).innerHTML = html;
+      localToc.hidden = isChangelog ? false : tocItems.length < 2;
+      $('summary', localToc).textContent = isChangelog ? 'Changelog filtern und springen' : 'Auf dieser Seite';
+      $('.page-toc-controls', localToc).innerHTML = controls;
+      $('nav', localToc).innerHTML = tocHtml;
     }
     tocLinks = $('.toc-links', toc);
     tocMarker = $('.toc-marker', toc);
@@ -4815,8 +5052,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     tocMarker.style.setProperty('--marker-top', offset + 'px');
     tocMarker.style.setProperty('--marker-height', height + 'px');
     var t = tocLinks.offsetTop + offset, top = toc.scrollTop, h = toc.clientHeight;
-    if (changed && (t < top + 40 || t + height > top + h - 40)) {
-      toc.scrollTo({ top: Math.max(0, t - h / 3), behavior: motion.matches ? 'smooth' : 'auto' });
+    var sticky = ($('.toc-filter', toc) || { offsetHeight: 0 }).offsetHeight;
+    if (changed && (t < top + sticky + 40 || t + height > top + h - 40)) {
+      toc.scrollTo({ top: Math.max(0, sticky ? t - sticky - 40 : t - h / 3), behavior: motion.matches ? 'smooth' : 'auto' });
     }
   }
   var requestSpy = onScrollRaf(spy);
@@ -4849,6 +5087,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     lockAnchor = null;
     if (target) {
       if (p.id === 'changelog' && target.hidden) {
+        changelogCat = 'alle';
         $('#changelogFilter').value = '';
         $('#changelogFilter').dispatchEvent(new Event('input'));
       }
@@ -4989,21 +5228,28 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   function buildIndex() {
     if (index.length) return index;
     pages.forEach(function (p) {
-      var intro = { kind: 'page', page: p, anchor: '', title: p.title, text: '' };
+      var intro = { kind: 'page', page: p, anchor: '', title: p.title, text: '', headText: '' };
       var sec = intro;
       index.push(intro);
       Array.prototype.forEach.call(p.el.children, function (ch) {
         if (ch.classList.contains('crumb') || ch.classList.contains('pager') || ch.classList.contains('page-toc') || ch.classList.contains('command-tools') || ch.id === 'commandEmpty' || ch.id === 'changelogEmpty') return;
         if (ch.tagName === 'H2') {
-          sec = { kind: 'sec', page: p, anchor: ch.getAttribute('data-anchor'), title: h2Title(ch), text: '' };
+          sec = { kind: 'sec', page: p, anchor: ch.getAttribute('data-anchor'), title: h2Title(ch), text: '', headText: '' };
           index.push(sec);
         } else if (ch.classList.contains('cmd-card')) {
           index.push({ kind: 'cmd', page: p, anchor: ch.getAttribute('data-anchor'), title: ch.getAttribute('data-cmd') + ' ' + (ch.getAttribute('data-alias') || ''), text: (ch.getAttribute('data-perm') || '') + ' ' + plain(ch) });
         } else if (ch.tagName === 'DETAILS') {
+          if (ch.classList.contains('cl-details')) {
+            sec.text += ' ' + plain(ch);
+            if (ch.getAttribute('data-anchor')) sec.detailAnchor = ch.getAttribute('data-anchor');
+            return;
+          }
           var sm = $('summary', ch);
           index.push({ kind: 'faq', page: p, anchor: ch.getAttribute('data-anchor'), title: sm ? sm.textContent.trim() : '', text: plain(ch) });
         } else {
-          sec.text += ' ' + plain(ch);
+          var chunk = plain(ch);
+          sec.text += ' ' + chunk;
+          sec.headText += ' ' + chunk;
         }
       });
     });
@@ -5011,6 +5257,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       e.text = e.text.replace(/#\s/g, ' ').trim();
       e.titleL = searchText(e.title);
       e.textL = searchText(e.text);
+      e.headL = searchText(e.title + ' ' + (e.headText || ''));
     });
     return index;
   }
@@ -5081,7 +5328,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           var start = Math.max(0, pos - 50);
           snip = (start > 0 ? '… ' : '') + e.text.slice(start, start + 150) + (start + 150 < e.text.length ? ' …' : '');
         }
-        var href = '#/' + e.page.id + (e.anchor ? '/' + e.anchor : '');
+        var anchor = e.anchor;
+        if (e.detailAnchor && toks.some(function (k) { return e.headL.indexOf(k) < 0; })) anchor = e.detailAnchor;
+        var href = '#/' + e.page.id + (anchor ? '/' + anchor : '');
         var top = e.kind === 'page' ? e.page.group : e.page.title;
         html += '<a href="' + href + '" role="option"><small>' + esc(top) + '</small>' + hl(e.title, toks) +
           (snip ? '<span class="sn">' + hl(snip, toks) + '</span>' : '') + '</a>';
@@ -5191,34 +5440,94 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     for (var node = heading.nextElementSibling; node && node.tagName !== 'H2' && !node.classList.contains('pager'); node = node.nextElementSibling) {
       nodes.push(node);
     }
-    return { nodes: nodes, text: searchText(nodes.map(plain).join(' '), true) };
+    var details = nodes.filter(function (node) { return node.classList.contains('cl-details'); });
+    var summaryText = searchText(nodes.map(function (node) {
+      if (!node.classList.contains('cl-details')) return plain(node);
+      var summary = $('summary', node);
+      return summary ? summary.textContent : '';
+    }).join(' '), true);
+    return {
+      nodes: nodes,
+      details: details,
+      cats: (heading.getAttribute('data-cats') || '').split(/\s+/).filter(Boolean),
+      text: searchText(nodes.map(plain).join(' '), true),
+      summaryText: summaryText
+    };
   });
   (function () {
     var field = $('#changelogFilter');
     if (!field) return;
-    function filterChangelog() {
+    function filterChangelog(scrollToResults) {
+      var focusedCat = document.activeElement && document.activeElement.getAttribute('data-cl-cat');
       var tokens = searchText(field.value, true).split(/\s+/).filter(Boolean);
-      var count = 0;
+      var count = 0, autoDetail = null;
       changelogEntries.forEach(function (entry) {
-        var matches = tokens.every(function (token) { return entry.text.indexOf(token) >= 0; });
+        var inCategory = changelogCat === 'alle' || entry.cats.indexOf(changelogCat) >= 0;
+        var matches = inCategory && tokens.every(function (token) { return entry.text.indexOf(token) >= 0; });
         entry.nodes.forEach(function (node) { node.hidden = !matches; });
+        var onlyDetails = matches && tokens.length > 0 && tokens.some(function (token) {
+          return entry.summaryText.indexOf(token) < 0;
+        });
+        if (onlyDetails && !autoDetail) autoDetail = entry.details[0] || null;
         if (matches) count++;
       });
-      $('#changelogCount').textContent = count + ' von ' + changelogEntries.length + ' Versionen';
+      changelogEntries.forEach(function (entry) {
+        entry.details.forEach(function (detail) {
+          if (detail === autoDetail) {
+            if (!detail.open) {
+              detail.open = true;
+              detail.setAttribute('data-search-opened', '1');
+            }
+          } else if (detail.hasAttribute('data-search-opened')) {
+            detail.open = false;
+            detail.removeAttribute('data-search-opened');
+          }
+        });
+      });
+      var catNote = changelogCat === 'alle' ? '' : ' · ' + changelogCatLabel(changelogCat);
+      $('#changelogCount').textContent = count + ' von ' + changelogEntries.length + ' Versionen' + catNote;
       $('#changelogEmpty').hidden = count !== 0;
       if (current && current.id === 'changelog') {
         lockAnchor = null;
         buildToc(current);
         requestSpy();
+        if (focusedCat) {
+          var target = $$('[data-cl-cat="' + focusedCat + '"]').filter(function (button) {
+            return button.offsetParent !== null;
+          })[0];
+          if (target) target.focus();
+        }
+        if (scrollToResults) {
+          var first = null;
+          for (var i = 0; i < changelogEntries.length; i++) {
+            if (!changelogEntries[i].nodes[0].hidden) { first = changelogEntries[i].nodes[0]; break; }
+          }
+          var anchorTarget = first || $('#changelogFilter');
+          if (anchorTarget) {
+            var rect = anchorTarget.getBoundingClientRect();
+            var above = count ? rect.top < 80 : rect.top < 60;
+            var below = rect.top > window.innerHeight - (count ? 140 : 80);
+            if (above || below) {
+              anchorTarget.scrollIntoView({ block: count ? 'start' : 'center', behavior: 'auto' });
+            }
+          }
+        }
       }
     }
-    field.addEventListener('input', filterChangelog);
+    field.addEventListener('input', function () { filterChangelog(false); });
     $('#changelogReset').addEventListener('click', function () {
+      changelogCat = 'alle';
       field.value = '';
-      filterChangelog();
       field.focus();
+      filterChangelog(true);
     });
-    filterChangelog();
+    document.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-cl-cat]');
+      if (!button) return;
+      changelogCat = button.getAttribute('data-cl-cat');
+      filterChangelog(true);
+    });
+    filterChangelog(false);
   })();
 
   var printState = null;

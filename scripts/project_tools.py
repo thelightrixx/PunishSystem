@@ -202,6 +202,25 @@ def check_docs(root: Path = ROOT) -> int:
         parser.errors.append("Das Suchfeld im Handbuch fehlt.")
     if name + " Handbuch" not in source:
         parser.errors.append("Der Handbuchtitel passt nicht zum Projekt.")
+    changelog_categories = set(re.findall(r"\{ id: '([a-z]+)', label: '[^']+' \}", source))
+    changelog_categories.discard("alle")
+    if len(changelog_categories) < 2:
+        parser.errors.append("Changelog-Kategorien fehlen im Handbuch.")
+    for header in re.findall(r'<h2 class="cl-entry"[^>]*>', source):
+        anchor = re.search(r'data-anchor="([^"]*)"', header)
+        version = anchor.group(1) if anchor else "ohne Anker"
+        match = re.search(r'data-cats="([^"]*)"', header)
+        if not match or not match.group(1).strip():
+            parser.errors.append("Changelog-Version " + version + " ohne Kategorie.")
+            continue
+        cats = match.group(1).split()
+        if len(set(cats)) != len(cats):
+            parser.errors.append("Changelog-Version " + version + " nennt eine Kategorie mehrfach: " + " ".join(cats))
+        if "alle" in cats:
+            parser.errors.append("Changelog-Version " + version + " nutzt die Pseudo-Kategorie 'alle'.")
+        unknown = [cat for cat in cats if cat not in changelog_categories and cat != "alle"]
+        if unknown:
+            parser.errors.append("Unbekannte Changelog-Kategorie in " + version + ": " + ", ".join(unknown))
     if re.search(r"@(?:VERSION|PAGES|STYLE|SCRIPT|YAML:[a-z]+)@", source):
         parser.errors.append("Nicht ersetzter Platzhalter im Handbuch.")
     if re.search(r"url\(\s*['\"]?https?://", source, re.IGNORECASE):
