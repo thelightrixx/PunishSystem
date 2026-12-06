@@ -33,12 +33,12 @@
   "handbookBoot": "fb715aea6db8b85cd11d0dd3519be566cacaed820ce455f44d1799b771e75a76",
   "handbookEngine": "60358824c15b0ae1ba88477ef4cfe14aa9fdee2985f5fdf687ca67c97c99055a",
   "handbookFragments": {
-    "overview-cards": "125da10eb10313393f2ebd48f7d3a5d7c98fb904faa1a04ae02d062c3963c866",
+    "overview-cards": "5486675d0547d748b5f33598df34b9b3d00bc4f5e33397fa79beba22ee97a252",
     "navigation-help": "ffa2e5ba76d0b2588a26684eca01962eec8f793095333451be64e228885bf816",
-    "wayfinder": "aac47dcecc71972f7465d52deac0b37ce769db105094a06f2ddc64a0646ebf96",
-    "offline-help": "78010fc80678d001eaf43075705b0bbe78c5f4ed321d427cb3ac990083195268",
+    "wayfinder": "f79fee21d43677d1a520d3fe54f5b257d0c7ac6510a090bc12f233090bc46002",
+    "offline-help": "30b19159ba6b8e01aef5b577ff07dd01541bc3a2ca65fffa0d871daf1c203310",
     "command-syntax": "68598363cc26d334da83d94e9fb164b676c450df532518ea3406da535d7a5958",
-    "development-guide": "2fdf4c21466fdf7e84e08e1cb5733faaec5b9ab78cbf14b41798ac33561e8e37",
+    "development-guide": "c6e94fff860c40dd57fa3c00b01fb290de71ac9e3702c5709bf41f5e08db1d79",
     "interface-license": "33ea71e12e8e5e29652d50eb714d045ce8b9190f89896111839edba0e3e2fe55",
     "font-licenses": "1793e256073db3479c676b0c113d8a91a773b7fee8bf9f600130f5d2dc106515"
   },

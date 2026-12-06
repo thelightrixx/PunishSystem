@@ -1,8 +1,8 @@
 # PunishSystem v4.6.2
 
-PunishSystem verwaltet die Moderation eines Minecraft-Netzwerks mit Velocity und Paper/Purpur. Auf dem Proxy liegen Befehle, Konfiguration und Strafdaten. Eine Bridge auf jedem Backend setzt die Strafen durch und ergänzt Menüs, Chatfilter und PlaceholderAPI.
+PunishSystem moderiert ein Minecraft-Netzwerk mit Velocity und Paper oder Purpur. Der Proxy verwaltet Befehle, Konfiguration und Strafdaten; je eine Bridge auf den Backends setzt die Strafen durch und ergänzt Menüs, Chatfilter und PlaceholderAPI.
 
-Du kannst Bans, Mutes, Timeouts und weitere Strafen global oder für einzelne Server vergeben. Reports, Fallnotizen und Beweise lassen sich in Moderationsfällen zusammenführen. Ein Strafkatalog hilft bei wiederholten Verstößen; VPN-Schutz, Chatfilter und Discord-Meldungen sind ebenfalls enthalten.
+Bans, Mutes, Timeouts und weitere Strafen gelten global oder für einzelne Server. Reports, Fallnotizen und Beweise lassen sich in Moderationsfällen zusammenführen. Ein Strafkatalog hilft bei wiederholten Verstößen; VPN-Schutz, Chatfilter und Discord-Meldungen sind ebenfalls enthalten.
 
 ## Einrichten
 
@@ -12,11 +12,11 @@ Du kannst Bans, Mutes, Timeouts und weitere Strafen global oder für einzelne Se
 | Backend | Paper/Purpur 1.21.x, Java 21 | `bridge-1.21.jar` |
 | Backend | Paper/Purpur 26.1, Java 25 | `bridge.jar` |
 
-Installiere die Proxy-JAR und je Backend genau eine Bridge, jeweils in derselben Version. Die Bridge ist kein eigenständiges Moderationsplugin. Folia wird nicht unterstützt.
+Installiere die Proxy-JAR und auf jedem Backend genau eine Bridge, alle in derselben Version. Die Bridge ist kein eigenständiges Moderationsplugin. Folia wird nicht unterstützt.
 
 Die 1.21-Bridge behält ihre bisherige API-Kennung `1.21` und wird gegen Paper 1.21.8 gebaut.
 
-Richte zuerst den Speicher auf dem Proxy ein: MySQL ab 8.4 ist die Vorgabe, YAML eine Alternative. Danach braucht jede Bridge ein eigenes Tunnel-Secret, das auf Proxy und Backend übereinstimmt. Die [Installation](docs/index.html#/installation) enthält alle Dateipfade und Beispiele. Mit `/punish-setup check` und `/punish-diagnostics` prüfst du die Einrichtung.
+Richte zuerst den Speicher auf dem Proxy ein: MySQL ab 8.4 ist die Vorgabe, YAML die Alternative. Jede Bridge braucht ein eigenes Tunnel-Secret, das auf Proxy und Backend übereinstimmt. Die [Installation](docs/index.html#/installation) enthält alle Dateipfade und Beispiele. Mit `/punish-setup check` und `/punish-diagnostics` prüfst du die Einrichtung.
 
 ## Benutzen
 
@@ -26,11 +26,13 @@ Der [Schnellstart](docs/index.html#/schnellstart) führt durch einen Moderations
 
 ## Betrieb und Updates
 
-v4.6.2 schließt den Review ab: Falsch aufgebaute YAML-Abschnitte leeren den Bestand nicht mehr, Report-Zeile und Zähler werden gemeinsam gespeichert, abgelaufene Verstöße lösen nach Pardon oder Bearbeitung keinen neuen Auto-Bann aus, und die GUI überspringt bei Aktionen ohne Serverbezug die wirkungslose Scope-Auswahl. TAB findet aktive Strafen auch hinter dem alten Listenlimit; Chatfilter-Schalter überstehen einen Neustart. Handbuch und Changelog sind gestrafft. Proxy und alle Bridges gemeinsam aktualisieren: Protokoll v8, Befehle, Konfiguration und Datenformate bleiben gegenüber v4.6.1 kompatibel. Die vollständigen Änderungen stehen im [Changelog](docs/index.html#/changelog/v4-6-2).
+v4.6.2 schließt den Review ab. Falsch aufgebaute YAML-Abschnitte leeren den Bestand nicht mehr; Report-Zeile und Zähler werden gemeinsam gespeichert. Abgelaufene Verstöße lösen nach Pardon oder Bearbeitung keinen neuen Auto-Bann aus, und die GUI überspringt bei Aktionen ohne Serverbezug die wirkungslose Scope-Auswahl. TAB findet aktive Strafen auch hinter dem alten Listenlimit; Chatfilter-Schalter überstehen einen Neustart. Handbuch und Changelog sind gestrafft.
 
-Der optionale verschlüsselte Direkttunnel verbindet jede Bridge dauerhaft mit dem Proxy. Damit funktionieren HELLO, Straf-, Text- und Modell-Sync sowie die zusätzliche Update-Verteilung auch auf leeren Backends. Aktiviere `netzwerk.direkt` auf beiden Seiten, setze Host/Port und auf der Bridge den kanonischen Servernamen; siehe [Einrichtung](docs/index.html#/config-general/direkttunnel). Standardmäßig bleibt er ausgeschaltet. Der Rückfallweg über Plugin-Messages benötigt weiterhin einen Spieler. Reguläre HELLO-Refreshs erscheinen nur im Debug-Log.
+Aktualisiere Proxy und alle Bridges gemeinsam: Protokoll v8, Befehle, Konfiguration und Datenformate bleiben gegenüber v4.6.1 kompatibel. Die vollständigen Änderungen stehen im [Changelog](docs/index.html#/changelog/v4-6-2).
 
-Backends laden stabile Updates unabhängig davon selbst per HTTPS von GitHub und bereiten ihre passende JAR für den nächsten Neustart vor. Die lokalen Schalter stehen unter `backend-update`; `auto-download: false` schaltet eigene Downloads ab. Der Proxy verwendet `/punish-update apply confirm` und einen eingerichteten Start-Hook. Download und Transferquittung bestätigen die bereitgestellte Datei; aktiv wird die neue Version erst nach einem regulären Neustart. Lies dafür [Betrieb und Updates](docs/index.html#/betrieb).
+Der optionale verschlüsselte Direkttunnel hält jede Bridge mit dem Proxy verbunden. HELLO, Straf-, Text- und Modell-Sync sowie die zusätzliche Update-Verteilung funktionieren damit auch auf leeren Backends. Aktiviere `netzwerk.direkt` auf beiden Seiten, setze Host und Port und auf der Bridge den kanonischen Servernamen; siehe [Einrichtung](docs/index.html#/config-general/direkttunnel). Standardmäßig ist er aus. Der Rückfallweg über Plugin-Messages braucht weiterhin einen Spieler. Reguläre HELLO-Refreshs erscheinen nur im Debug-Log.
+
+Backends laden stabile Updates selbst per HTTPS von GitHub und legen ihre passende JAR für den nächsten Neustart bereit. Die lokalen Schalter stehen unter `backend-update`; `auto-download: false` schaltet eigene Downloads ab. Der Proxy nutzt `/punish-update apply confirm` und einen eingerichteten Start-Hook. Download und Transferquittung bestätigen nur die bereitgestellte Datei; aktiv wird die neue Version erst nach einem regulären Neustart. Lies dafür [Betrieb und Updates](docs/index.html#/betrieb).
 
 <!-- SHARED:readme-update-note -->
 Lies vor einem Update den [Changelog](docs/index.html#/changelog). [Speicherung und Sicherungen](docs/index.html#/speicher) nennt die zusammengehörigen Daten; [Betrieb und Updates](docs/index.html#/betrieb) beschreibt Vorbereitung, Neustart und Wiederherstellung.
