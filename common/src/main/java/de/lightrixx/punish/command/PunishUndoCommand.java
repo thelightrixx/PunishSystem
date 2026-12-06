@@ -99,7 +99,7 @@ public final class PunishUndoCommand extends PunishCommand {
             return;
         }
         var vorher = historyService.findeSpielerHistory(schluessel.get(), Integer.MAX_VALUE);
-        Delegation delegation = delegationFuer(letzte, schluessel.get());
+        Delegation delegation = delegationFuer(letzte, schluessel.get(), vorher);
         if (delegation == null) {
             messageService.senden(sender, MessageKeys.PUNISH_UNDO_NICHT,
                     Map.of("typ", letzte.typ().anzeigename(), "ziel", letzte.ziel()));
@@ -153,7 +153,8 @@ public final class PunishUndoCommand extends PunishCommand {
                 .orElse(null);
     }
 
-    private Delegation delegationFuer(HistoryEntry eintrag, java.util.UUID uuid) {
+    private Delegation delegationFuer(HistoryEntry eintrag, java.util.UUID uuid,
+                                    List<HistoryEntry> verlauf) {
         String ziel = eintrag.ziel();
         if (ziel == null || ziel.isBlank()) {
             return null;
@@ -167,35 +168,43 @@ public final class PunishUndoCommand extends PunishCommand {
             case BAN_IP -> new Delegation("unban-ip", new String[]{ziel, scope});
             case IP_MUTE -> new Delegation("unmute-ip", new String[]{ziel, scope});
             case IP_TIMEOUT -> new Delegation("untimeout-ip", new String[]{ziel, scope});
-            case WARN_ADD -> warnDelegation(eintrag, uuid);
+            case WARN_ADD -> warnDelegation(eintrag, uuid, verlauf);
             default -> null;
         };
     }
 
-    private Delegation warnDelegation(HistoryEntry eintrag, java.util.UUID uuid) {
+    private Delegation warnDelegation(HistoryEntry eintrag, java.util.UUID uuid,
+                                     List<HistoryEntry> verlauf) {
         Optional<CachedPlayer> ziel = zielAufloesen(uuid.toString());
         if (ziel.isEmpty()) {
             return null;
         }
+        // Die History speichert keine Warn-Nummer. Ein älterer, gleichlautender
+        // Warn darf deshalb nicht als Ersatz für einen bereits gelöschten gelten.
+        long vorherigeWarnZeit = verlauf.stream()
+                .filter(alt -> alt.typ() == HistoryType.WARN_ADD
+                        && NEUESTE_ZUERST.compare(alt, eintrag) > 0)
+                .mapToLong(HistoryEntry::zeitstempel).max().orElse(Long.MIN_VALUE);
         WarnRecord treffer = null;
-        long besteAbweichung = Long.MAX_VALUE;
         try {
             for (WarnRecord warn : warnService.findeWarns(ziel.get().uuid())) {
                 if (warn == null || !warn.grund().equals(eintrag.grund())
                         || !warn.ausfuehrer().equalsIgnoreCase(eintrag.ausfuehrer())) {
                     continue;
                 }
-                long abweichung = Math.abs(warn.erstelltAm() - eintrag.zeitstempel());
-                if (abweichung < besteAbweichung) {
-                    besteAbweichung = abweichung;
-                    treffer = warn;
+                long abweichung = eintrag.zeitstempel() - warn.erstelltAm();
+                if (warn.erstelltAm() <= vorherigeWarnZeit || abweichung < 0
+                        || abweichung > WARN_ZEITFENSTER_MILLIS) {
+                    continue;
                 }
+                if (treffer != null) { return null; }
+                treffer = warn;
             }
         } catch (Exception e) {
             LOG.warn("Warns für /punish-undo konnten nicht geladen werden.", e);
             return null;
         }
-        if (treffer == null || besteAbweichung > WARN_ZEITFENSTER_MILLIS) {
+        if (treffer == null) {
             return null;
         }
         return new Delegation("warn", new String[]{

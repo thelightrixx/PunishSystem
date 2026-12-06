@@ -151,7 +151,8 @@ public final class YamlUtil {
 
         FileConfiguration geladen;
         try {
-            geladen = YamlConfiguration.loadConfiguration(datei);
+            geladen = new YamlConfiguration();
+            geladen.load(datei);
         } catch (Exception e) {
             LOG.error("Die Datei {} konnte nicht als YAML geladen werden. Ein Backup wird erstellt.",
                     datei.getAbsolutePath(), e);
@@ -299,7 +300,8 @@ public final class YamlUtil {
             if (!Files.exists(bak1) || Files.size(bak1) == 0) {
                 return null;
             }
-            FileConfiguration kandidat = YamlConfiguration.loadConfiguration(bak1.toFile());
+            FileConfiguration kandidat = new YamlConfiguration();
+            kandidat.load(bak1.toFile());
             if (kandidat.getKeys(false).isEmpty()) {
                 return null;
             }

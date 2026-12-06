@@ -44,4 +44,8 @@ def check(root=ROOT):
 
 
 if __name__ == "__main__":
-    print(f"PunishSystem-Vorlage geprüft: {check()} gemeinsame Dateien, Handbuchoberfläche und Dokumentationsbausteine.")
+    try:
+        print(f"PunishSystem-Vorlage geprüft: {check()} gemeinsame Dateien, "
+              "Handbuchoberfläche und Dokumentationsbausteine.")
+    except (ValueError, OSError) as error:
+        raise SystemExit(str(error))

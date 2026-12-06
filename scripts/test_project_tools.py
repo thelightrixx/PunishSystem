@@ -92,10 +92,10 @@ class ReleaseContractTest(unittest.TestCase):
         self.write("scripts/project.json", json.dumps({"name": "Test", "repository": "example/Test", "artifacts": [{"module": "paper", "metadata": "plugin.yml", "apiVersion": "1.21.8"}]}))
         self.write("README.md", "# Test v1.2.3\nhttps://github.com/example/Test/releases/tag/v1.2.3\n")
         self.write(".gitignore", "AGENTS.md\n.tools/\n**/target/\ndocs/private.yml\n")
-        self.docs = '<title>Test Handbuch</title><main id="main"><span class="ver">v1.2.3</span><button id="searchBtn"></button><button id="themeBtn"></button><nav id="sidebar"></nav><script>var input = \'id="q"\';</script>'
+        self.docs = '<title>Test Handbuch</title><main id="main"><span class="ver">v1.2.3</span><button id="searchBtn"></button><button id="themeBtn"></button><nav id="sidebar"></nav><script>var input = \'id="q"\'; var categories = [{ id: \'stabilitaet\', label: \'Stabilität\' }, { id: \'update\', label: \'Updates\' }];</script>'
         for page in ("ueberblick", "installation", "schnellstart", "befehle", "betrieb"):
             self.docs += f'<section class="page" data-id="{page}"><h1>{page}</h1></section>'
-        self.docs += '<section class="page" data-id="changelog"><h1>Changelog</h1><h2 data-anchor="v1-2-3">v1.2.3</h2><p><time datetime="2026-11-28">28.11.2026</time></p><ul><li>Eine Korrektur.</li></ul><h2>v1.2.2</h2><p>Alte Änderung.</p></section></main>'
+        self.docs += '<section class="page" data-id="changelog"><h1>Changelog</h1><h2 class="cl-entry" data-anchor="v1-2-3" data-cats="stabilitaet">v1.2.3</h2><p><time datetime="2026-11-28">28.11.2026</time></p><ul><li>Eine Korrektur.</li></ul><h2 class="cl-entry" data-anchor="v1-2-2" data-cats="update">v1.2.2</h2><p>Alte Änderung.</p></section></main>'
         self.write("docs/index.html", self.docs)
         path = self.root / "paper/target/Test-v1.2.3-paper.jar"
         path.parent.mkdir(parents=True)
@@ -118,9 +118,48 @@ class ReleaseContractTest(unittest.TestCase):
             tools.check_versions(self.root)
 
     def test_current_changelog_must_be_first(self):
-        self.write("docs/index.html", self.docs.replace('<h2 data-anchor=', '<h2>v1.2.2</h2><h2 data-anchor=', 1))
+        self.write("docs/index.html", self.docs.replace('<h2 class="cl-entry" data-anchor=', '<h2>v1.2.2</h2><h2 class="cl-entry" data-anchor=', 1))
         with self.assertRaises(ValueError):
             tools.check_versions(self.root)
+
+    def test_decorated_changelog_heading_keeps_version_and_release_notes(self):
+        heading = '<h2 class="cl-entry" data-anchor="v1-2-3" data-cats="stabilitaet"><span class="cl-ver">v1.2.3</span> <span class="cl-title">Speicherung korrigiert</span></h2>'
+        self.write("docs/index.html", self.docs.replace(
+            '<h2 class="cl-entry" data-anchor="v1-2-3" data-cats="stabilitaet">v1.2.3</h2>', heading))
+        self.assertEqual("v1.2.3", tools.check_versions(self.root, "v1.2.3"))
+        tools.prepare_release(self.root, "v1.2.3")
+        notes = (self.root / "dist/RELEASE_NOTES.md").read_text(encoding="utf-8")
+        self.assertIn("Eine Korrektur.", notes)
+        self.assertNotIn("Alte Änderung.", notes)
+        self.assertNotIn("Speicherung korrigiert", notes)
+
+    def test_decorated_changelog_cannot_hide_an_older_first_entry(self):
+        heading = '<h2 class="cl-entry"><span class="cl-ver">v1.2.2</span> <span class="cl-title">Älter</span></h2>'
+        self.write("docs/index.html", self.docs.replace('<h1>Changelog</h1>', '<h1>Changelog</h1>' + heading))
+        with self.assertRaisesRegex(ValueError, "neuester Changelog-Eintrag"):
+            tools.check_versions(self.root)
+        with self.assertRaises(ValueError):
+            tools.release_notes(self.root, "Test", "v1.2.3")
+
+    def test_changelog_categories_are_validated(self):
+        for cats in ('', 'unbekannt', 'alle', 'update update'):
+            heading = '<h2 class="cl-entry" data-cats="' + cats + '">v1.2.3</h2>'
+            self.write("docs/index.html", self.docs.replace(
+                '<h2 class="cl-entry" data-anchor="v1-2-3" data-cats="stabilitaet">v1.2.3</h2>', heading))
+            with self.subTest(cats=cats), self.assertRaises(ValueError):
+                tools.check_docs(self.root)
+        self.write("docs/index.html", self.docs.replace(
+            '<h2 class="cl-entry" data-anchor="v1-2-3" data-cats="stabilitaet">v1.2.3</h2>',
+            '<h2 class="cl-entry" data-cats="update stabilitaet" data-anchor="v1-2-3">v1.2.3</h2>'))
+        tools.check_docs(self.root)
+
+    def test_changelog_entry_without_class_or_anchor_is_rejected(self):
+        for replacement in ('<h2 data-anchor="v1-2-3" data-cats="stabilitaet">v1.2.3</h2>',
+                            '<h2 class="cl-entry" data-cats="stabilitaet">v1.2.3</h2>'):
+            self.write("docs/index.html", self.docs.replace(
+                '<h2 class="cl-entry" data-anchor="v1-2-3" data-cats="stabilitaet">v1.2.3</h2>', replacement))
+            with self.subTest(replacement=replacement), self.assertRaisesRegex(ValueError, "cl-entry"):
+                tools.check_docs(self.root)
 
     def test_release_requires_real_calendar_date(self):
         for date in ("", "2026-02-30", "2026-13-01"):

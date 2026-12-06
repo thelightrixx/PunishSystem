@@ -86,6 +86,36 @@ class PunishUndoSicherheitTest {
         verify(entmuten).ausfuehren(any(), org.mockito.AdditionalMatchers.aryEq(new String[]{uuid.toString(), "--global"}));
     }
 
+    @Test void geloeschterWarnDarfKeinenAelterenGleichlautendenWarnZuruecknehmen() {
+        start(HistoryType.WARN_ADD);
+        long alteZeit = history.findeAlle().getFirst().zeitstempel();
+        history.hinzufuegen(HistoryType.WARN_ADD, "Mod", uuid, "AlterName", "Grund", null);
+        history.hinzufuegen(HistoryType.WARN_REMOVE, "AndereMod", uuid, "AlterName", "Entfernt", null);
+        when(warns.findeWarns(uuid)).thenReturn(List.of(new WarnRecord(1, "AlterName", "Grund", "Mod", alteZeit)));
+        var loeschen = mock(PunishCommand.class);
+        when(loeschen.hatRecht(any(), any())).thenReturn(true);
+
+        befehl(Map.of("warn", loeschen)).ausfuehren(sender, new String[0]);
+
+        verify(loeschen, never()).ausfuehren(any(), any());
+        verify(nachrichten).senden(eq(sender), eq(MessageKeys.PUNISH_UNDO_NICHT), anyMap());
+    }
+
+    @Test void mehrdeutigeWarnZuordnungDarfKeineWarnungLoeschen() {
+        start(HistoryType.WARN_ADD);
+        long zeit = history.findeAlle().getFirst().zeitstempel();
+        when(warns.findeWarns(uuid)).thenReturn(List.of(
+                new WarnRecord(1, "AlterName", "Grund", "Mod", zeit),
+                new WarnRecord(2, "AlterName", "Grund", "Mod", zeit)));
+        var loeschen = mock(PunishCommand.class);
+        when(loeschen.hatRecht(any(), any())).thenReturn(true);
+
+        befehl(Map.of("warn", loeschen)).ausfuehren(sender, new String[0]);
+
+        verify(loeschen, never()).ausfuehren(any(), any());
+        verify(nachrichten).senden(eq(sender), eq(MessageKeys.PUNISH_UNDO_NICHT), anyMap());
+    }
+
     @Test void verspaeteteSchutzAntwortDarfKeineInzwischenGeaenderteWarnungLoeschen() {
         start(HistoryType.WARN_ADD);
         long zeit = history.findeAlle().getFirst().zeitstempel();

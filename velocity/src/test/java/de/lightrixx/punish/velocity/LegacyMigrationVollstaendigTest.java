@@ -51,6 +51,31 @@ class LegacyMigrationVollstaendigTest {
     }
 
     @Test
+    void migrationErhaeltStrafkatalogUndDiscord() throws Exception {
+        String legacy = """
+                strafkatalog:
+                  regeln:
+                    spam:
+                      grund: Wiederholter Spam
+                      stufen:
+                        - befehl: warn
+                discord:
+                  aktiv: true
+                  ereignisse: [report]
+                """;
+        Files.writeString(temp.resolve("config.yml"), legacy, StandardCharsets.UTF_8);
+        var config = new VelocityKonfiguration(mock(ProxyServer.class), temp.toFile());
+
+        config.migriereLegacyFallsNoetig();
+
+        Map<?, ?> erwartet = new Yaml().load(legacy);
+        Map<?, ?> migriert = new Yaml().load(Files.readString(temp.resolve("config/general.yml"), StandardCharsets.UTF_8));
+        assertEquals(erwartet.get("strafkatalog"), migriert.get("strafkatalog"));
+        assertEquals(erwartet.get("discord"), migriert.get("discord"));
+        assertTrue(Files.isRegularFile(temp.resolve("config.yml.vor-config-split.bak")));
+    }
+
+    @Test
     void migrationErhaeltDatenschutzUndRangGewicht() throws Exception {
         Path daten = temp.resolve("daten");
         Files.createDirectories(daten);

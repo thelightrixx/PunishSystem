@@ -58,13 +58,13 @@ public final class OnnxToxicityService implements ToxizitaetsModell, AutoCloseab
         OrtEnvironment umgebung;
         try {
             umgebung = OrtEnvironment.getEnvironment();
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
             throw new ChatfilterAusfall("ONNX-Laufzeit konnte nicht gestartet werden.", e);
         }
         OrtSession sitzung;
         try (var optionen = new OrtSession.SessionOptions()) {
             sitzung = umgebung.createSession(modellDatei.getAbsolutePath(), optionen);
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
             throw new ChatfilterAusfall("Modell konnte nicht geladen werden: " + modellDatei.getName(), e);
         }
         LOG.info("KI-Modell geladen: {} ({} MB, {} ms).",

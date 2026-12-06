@@ -35,7 +35,7 @@ final class KonfigurationsDateien {
             "prefix", "netzwerk", "befehle", "anzeige-zone", "schutz", "offline-resolution",
             "speicher", "datenschutz", "verstoesse", "warns", "limits", "bestaetigungen", "history", "mute", "tab",
             "vorschlaege", "defaults", "reports", "chatfilter", "alt-wache", "vpn-schutz", "bann-unban-antrag",
-            "rang-buendel", "rang-gewicht", "update", "config-version");
+            "rang-buendel", "rang-gewicht", "update", "config-version", "strafkatalog", "discord");
 
     private final File datenOrdner;
     private final File configOrdner;

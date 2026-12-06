@@ -22,7 +22,16 @@ public final class GuiMenues {
         REPORT_DETAIL, DOSSIER, FAELLE, FALL, STRAFKATALOG, PRUEFUNG
     }
 
-    public record GuiHolder(Menue menue) implements InventoryHolder {
+    public record GuiHolder(Menue menue, java.util.Map<Integer, String> aktionen) implements InventoryHolder {
+        public GuiHolder(Menue menue) {
+            this(menue, java.util.Map.of());
+        }
+
+        public GuiHolder {
+            java.util.Objects.requireNonNull(menue, "Das Menü darf nicht null sein.");
+            aktionen = java.util.Map.copyOf(aktionen);
+        }
+
         @Override
         public Inventory getInventory() {
             return null;
@@ -294,7 +303,18 @@ public final class GuiMenues {
     public static Inventory liste(Menue menue, String kopf, Protokoll.GuiAntwort antwort) {
         int seiten = antwort == null ? 1 : Math.max(1, antwort.seiten());
         int seite = antwort == null ? 1 : Math.max(1, antwort.seite());
-        Inventory inv = Bukkit.createInventory(new GuiHolder(menue), 54, titel(kopf + "  •  " + seite + "/" + seiten));
+        java.util.Map<Integer, String> aktionen = new java.util.LinkedHashMap<>();
+        if (antwort != null && antwort.erfolg()) {
+            int slot = 0;
+            for (Protokoll.GuiZeile zeile : antwort.eintraege()) {
+                if (slot >= 45) { break; }
+                if (zeile == null) { continue; }
+                if (!zeile.aktion().isBlank()) { aktionen.put(slot, zeile.aktion()); }
+                slot++;
+            }
+        }
+        Inventory inv = Bukkit.createInventory(new GuiHolder(menue, aktionen), 54,
+                titel(kopf + "  •  " + seite + "/" + seiten));
         if (antwort == null || !antwort.erfolg()) {
             String titelText = antwort == null
                     ? "<red>Proxy antwortet nicht"
@@ -353,17 +373,9 @@ public final class GuiMenues {
     }
 
     public static Inventory reportDetail(Protokoll.GuiAntwort antwort, long id) {
-        Inventory inv = Bukkit.createInventory(new GuiHolder(Menue.REPORT_DETAIL), 27,
-                titel("Report #" + id));
-        if (antwort == null || !antwort.erfolg()) {
-            inv.setItem(13, item(Material.RED_CONCRETE, "<red>Report nicht verfügbar",
-                    List.of("<gray>" + escape(antwort == null ? "Timeout (4s)." : antwort.nachricht()))));
-            inv.setItem(22, item(Material.ARROW, "<gray>Zurück zur Liste", List.of()));
-            return inv;
-        }
         Protokoll.GuiZeile kopf = null;
         List<Protokoll.GuiZeile> aktionen = new ArrayList<>();
-        if (antwort.eintraege() != null) {
+        if (antwort != null && antwort.erfolg()) {
             for (Protokoll.GuiZeile zeile : antwort.eintraege()) {
                 if (zeile == null) {
                     continue;
@@ -375,6 +387,20 @@ public final class GuiMenues {
                 }
             }
         }
+        int[] slots = {11, 13, 15};
+        java.util.Map<Integer, String> slotAktionen = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < aktionen.size() && i < slots.length; i++) {
+            String aktion = aktionen.get(i).aktion();
+            if (!aktion.isBlank()) { slotAktionen.put(slots[i], aktion); }
+        }
+        Inventory inv = Bukkit.createInventory(new GuiHolder(Menue.REPORT_DETAIL, slotAktionen), 27,
+                titel("Report #" + id));
+        if (antwort == null || !antwort.erfolg()) {
+            inv.setItem(13, item(Material.RED_CONCRETE, "<red>Report nicht verfügbar",
+                    List.of("<gray>" + escape(antwort == null ? "Timeout (4s)." : antwort.nachricht()))));
+            inv.setItem(22, item(Material.ARROW, "<gray>Zurück zur Liste", List.of()));
+            return inv;
+        }
         if (kopf != null) {
             List<String> lore = new ArrayList<>();
             if (!kopf.details().isBlank()) {
@@ -385,7 +411,6 @@ public final class GuiMenues {
             inv.setItem(4, item(Material.WRITABLE_BOOK, "<white>" + escape(kopf.titel()), lore));
         }
         Material[] icons = {Material.LIME_CONCRETE, Material.RED_CONCRETE, Material.GRAY_CONCRETE};
-        int[] slots = {11, 13, 15};
         for (int i = 0; i < aktionen.size() && i < slots.length; i++) {
             Protokoll.GuiZeile zeile = aktionen.get(i);
             List<String> lore = new ArrayList<>();

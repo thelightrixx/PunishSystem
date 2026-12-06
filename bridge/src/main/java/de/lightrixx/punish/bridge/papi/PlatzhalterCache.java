@@ -27,10 +27,21 @@ public final class PlatzhalterCache {
     private record Eintrag(Protokoll.PlatzhalterAntwort antwort, long zeit) {
     }
 
+    private record Schluessel(UUID betrachter, String ziel) {
+    }
+
+    private static final class Refresh {
+        private final long beginn;
+
+        private Refresh(long beginn) {
+            this.beginn = beginn;
+        }
+    }
+
     private final Plugin plugin;
     private final KanalClient kanal;
-    private final ConcurrentHashMap<UUID, Eintrag> cache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<UUID, Long> laufendeRefreshs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Schluessel, Eintrag> cache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Schluessel, Refresh> laufendeRefreshs = new ConcurrentHashMap<>();
 
     public PlatzhalterCache(Plugin plugin, KanalClient kanal) {
         this.plugin = Objects.requireNonNull(plugin, "Das Plugin darf nicht null sein.");
@@ -38,7 +49,7 @@ public final class PlatzhalterCache {
     }
 
     public Protokoll.PlatzhalterAntwort aktuelle(Player betrachter, String zielName) {
-        UUID schluessel = schluesselFuer(betrachter, zielName);
+        Schluessel schluessel = schluesselFuer(betrachter, zielName);
         if (schluessel == null) {
             return null;
         }
@@ -58,7 +69,7 @@ public final class PlatzhalterCache {
         }
         raeumeAbgelaufene(jetzt);
         while (cache.size() > MAX_EINTRAEGE) {
-            UUID aeltester = null;
+            Schluessel aeltester = null;
             long aelteste = Long.MAX_VALUE;
             for (var eintrag : cache.entrySet()) {
                 long zeit = eintrag.getValue() == null ? 0L : eintrag.getValue().zeit();
@@ -84,12 +95,22 @@ public final class PlatzhalterCache {
     }
 
     public void aktualisierenAsync(Player betrachter, String zielName, UUID schluessel) {
+        // Der bisherige öffentliche Einstieg bleibt erhalten; ein fremder
+        // Cache-Schlüssel darf die Bindung an den Betrachter nicht aufheben.
+        Schluessel gebunden = schluesselFuer(betrachter, zielName);
+        if (gebunden != null) {
+            aktualisierenAsync(betrachter, zielName, gebunden);
+        }
+    }
+
+    private void aktualisierenAsync(Player betrachter, String zielName, Schluessel schluessel) {
         long jetzt = System.currentTimeMillis();
-        Long letzter = laufendeRefreshs.get(schluessel);
-        if (letzter != null && jetzt - letzter < 5000L) {
+        Refresh neu = new Refresh(jetzt);
+        Refresh geplant = laufendeRefreshs.compute(schluessel, (key, vorher) ->
+                vorher != null && jetzt - vorher.beginn < 5000L ? vorher : neu);
+        if (geplant != neu) {
             return;
         }
-        laufendeRefreshs.put(schluessel, jetzt);
         String ziel = zielName == null || zielName.isBlank()
                 ? (betrachter == null ? "" : betrachter.getName())
                 : zielName.trim();
@@ -100,35 +121,46 @@ public final class PlatzhalterCache {
                     UUID als = betrachter == null ? null : betrachter.getUniqueId();
                     var antwort = kanal.fragePlatzhalterAn(
                             new Protokoll.PlatzhalterAnfrage(id, als, ziel), TIMEOUT_MILLIS);
-                    if (antwort != null && antwort.erfolg()) {
-                        long jetztPut = System.currentTimeMillis();
-                        begrenze(jetztPut);
-                        cache.put(schluessel, new Eintrag(antwort, jetztPut));
+                    if (antwort != null) {
+                        laufendeRefreshs.computeIfPresent(schluessel, (key, aktiv) -> {
+                            if (aktiv != neu) { return aktiv; }
+                            if (antwort.erfolg()) {
+                                long jetztPut = System.currentTimeMillis();
+                                begrenze(jetztPut);
+                                cache.put(schluessel, new Eintrag(antwort, jetztPut));
+                            } else {
+                                cache.remove(schluessel);
+                            }
+                            return null;
+                        });
                     }
                 } catch (Exception e) {
                     LOG.debug("Platzhalter-Refresh fehlgeschlagen.", e);
                 } finally {
-                    laufendeRefreshs.remove(schluessel);
+                    laufendeRefreshs.remove(schluessel, neu);
                 }
             });
         } catch (Exception e) {
-            laufendeRefreshs.remove(schluessel);
+            laufendeRefreshs.remove(schluessel, neu);
             LOG.debug("Platzhalter-Refresh konnte nicht geplant werden.", e);
         }
     }
 
     public void vergessen(UUID spielerUuid) {
         if (spielerUuid != null) {
-            cache.remove(spielerUuid);
+            laufendeRefreshs.keySet().removeIf(key -> key.betrachter().equals(spielerUuid));
+            cache.keySet().removeIf(key -> key.betrachter().equals(spielerUuid));
         }
     }
 
-    private static UUID schluesselFuer(Player betrachter, String zielName) {
-        if (zielName != null && !zielName.isBlank()) {
-            return UUID.nameUUIDFromBytes(
-                    ("punish-papi:" + zielName.trim().toLowerCase(Locale.ROOT))
-                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    private static Schluessel schluesselFuer(Player betrachter, String zielName) {
+        if (betrachter == null || betrachter.getUniqueId() == null) {
+            return null;
         }
-        return betrachter == null ? null : betrachter.getUniqueId();
+        String ziel = zielName == null || zielName.isBlank() ? betrachter.getName() : zielName;
+        if (ziel == null || ziel.isBlank()) {
+            return null;
+        }
+        return new Schluessel(betrachter.getUniqueId(), ziel.trim().toLowerCase(Locale.ROOT));
     }
 }

@@ -206,9 +206,17 @@ def check_docs(root: Path = ROOT) -> int:
     changelog_categories.discard("alle")
     if len(changelog_categories) < 2:
         parser.errors.append("Changelog-Kategorien fehlen im Handbuch.")
-    for header in re.findall(r'<h2 class="cl-entry"[^>]*>', source):
+    # Der Filter im Handbuch liest alle direkten h2-Einträge; ein Eintrag ohne
+    # cl-entry oder Anker wäre dort nicht zuverlässig erreichbar.
+    changelog = re.search(r'<section\b[^>]*data-id="changelog"[^>]*>(.*?)</section>', source, re.S)
+    headers = re.findall(r'<h2\b[^>]*>', changelog[1]) if changelog else []
+    for header in headers:
         anchor = re.search(r'data-anchor="([^"]*)"', header)
         version = anchor.group(1) if anchor else "ohne Anker"
+        if 'class="cl-entry"' not in header or version == "ohne Anker" or not version.strip():
+            parser.errors.append("Changelog-Eintrag " + version
+                                 + " braucht class=\"cl-entry\" und data-anchor.")
+            continue
         match = re.search(r'data-cats="([^"]*)"', header)
         if not match or not match.group(1).strip():
             parser.errors.append("Changelog-Version " + version + " ohne Kategorie.")
@@ -242,6 +250,19 @@ def check_docs(root: Path = ROOT) -> int:
     return len(parser.pages)
 
 
+def latest_changelog_entry(source: str) -> tuple[str, str]:
+    changelog = re.search(r'<section\b[^>]*data-id="changelog"[^>]*>(.*?)</section>', source, re.S)
+    if changelog is None:
+        raise ValueError("Der Changelog fehlt.")
+    first = re.search(r'<h2\b[^>]*>(.*?)</h2>(.*?)(?=<h2\b|$)', changelog[1], re.S)
+    if first is None:
+        raise ValueError("Der aktuelle Release-Eintrag fehlt.")
+    # Die Versionsmarke bleibt bei Überschriften mit zusätzlichem Titel eindeutig.
+    label = re.search(r'<span\b[^>]*class="cl-ver"[^>]*>(.*?)</span>', first[1], re.S)
+    heading = label[1] if label else first[1]
+    return html.unescape(re.sub(r'<[^>]+>', '', heading)).strip(), first[2]
+
+
 def check_versions(root: Path = ROOT, tag: str | None = None) -> str:
     settings = config(root)
     name = settings["name"]
@@ -263,19 +284,18 @@ def check_versions(root: Path = ROOT, tag: str | None = None) -> str:
             raise ValueError("Unbekanntes Release-Modul: " + item["module"])
     readme = (root / "README.md").read_text(encoding="utf-8-sig")
     docs = (root / "docs/index.html").read_text(encoding="utf-8-sig")
-    changelog = re.search(r'<section\b[^>]*data-id="changelog"[^>]*>(.*?)</section>', docs, re.S)
-    first = re.search(r'<h2\b[^>]*>([^<]+)</h2>(.*?)(?=<h2\b|$)', changelog[1], re.S) if changelog else None
+    entry_version, entry_body = latest_changelog_entry(docs)
     required = {
         "README heading": f"# {name} {current}" in readme.splitlines(),
         "README release link": f"https://github.com/{settings['repository']}/releases/tag/{current}" in readme,
         "handbook version": f'<span class="ver">{current}</span>' in docs,
-        "neuester Changelog-Eintrag": first is not None and first[1].strip() == current,
+        "neuester Changelog-Eintrag": entry_version == current,
         "local agent rules excluded": "AGENTS.md" in (root / ".gitignore").read_text(encoding="utf-8").splitlines(),
     }
     failures = [key for key, valid in required.items() if not valid]
     if failures:
         raise ValueError("Widersprüchliche Projektangaben: " + ", ".join(failures))
-    date = re.search(r'<time\s+datetime="(\d{4}-\d{2}-\d{2})"', first[2])
+    date = re.search(r'<time\s+datetime="(\d{4}-\d{2}-\d{2})"', entry_body)
     if tag:
         from datetime import date as calendar_date
         if not date:
@@ -456,14 +476,11 @@ def prepare_release(root: Path = ROOT, tag: str | None = None) -> list[dict]:
 
 def release_notes(root: Path, name: str, current: str) -> str:
     docs = (root / "docs/index.html").read_text(encoding="utf-8-sig")
-    changelog = re.search(r'<section\b[^>]*data-id="changelog"[^>]*>(.*?)</section>', docs, re.S)
-    if changelog is None:
-        raise ValueError("Der Changelog fehlt.")
-    entries = re.split(r"<h2\b[^>]*>[^<]*</h2>", changelog.group(1))
-    if len(entries) < 2:
-        raise ValueError("Der aktuelle Release-Eintrag fehlt.")
+    entry_version, entry_body = latest_changelog_entry(docs)
+    if entry_version != current:
+        raise ValueError("Der neueste Changelog-Eintrag passt nicht zur Release-Version.")
     parser = ReleaseText()
-    parser.feed(entries[1])
+    parser.feed(entry_body)
     notes = re.sub(r"\n[ \t]+", "\n", "".join(parser.parts).strip())
     notes = re.sub(r"\n{3,}", "\n\n", notes)
     return f"# {name} {current}\n\n{notes}\n"

@@ -1,4 +1,4 @@
-# PunishSystem v4.6.0
+# PunishSystem v4.6.1
 
 PunishSystem verwaltet die Moderation eines Minecraft-Netzwerks mit Velocity und Paper/Purpur. Auf dem Proxy liegen Befehle, Konfiguration und Strafdaten. Eine Bridge auf jedem Backend setzt die Strafen durch und ergänzt Menüs, Chatfilter und PlaceholderAPI.
 
@@ -26,7 +26,7 @@ Der [Schnellstart](docs/index.html#/schnellstart) führt durch einen Moderations
 
 ## Betrieb und Updates
 
-v4.6.0 bestätigt Straf- und Moderationsänderungen erst nach erfolgreicher Speicherung, korrigiert Rollback-, History-, Undo- und LuckPerms-Fehler und schützt den Tunnel durch neue Sitzungen vor erneut eingespielten Nachrichten. Proxy und alle Bridges gemeinsam aktualisieren: Protokoll v8 tauscht keine Aktionen mit älteren Versionen aus. Datenformate, Befehle und Plattformvarianten bleiben kompatibel. Der aktualisierte Datenbanktreiber setzt MySQL ab 8.4 voraus; bestehende MySQL-8.0-Installationen vor dem Plugin-Update gesondert migrieren. Die vollständigen Änderungen stehen im [Changelog](docs/index.html#/changelog/v4-6-0).
+v4.6.1 setzt die Audit-Korrekturen um: GUI-Aktionen stammen ausschließlich aus dem Menü, Platzhalter bleiben je Betrachter getrennt, beschädigte YAML-Dateien gehen in den Sicherungspfad, Strafschreibungen innerhalb einer Transaktion bestätigt der Commit oder nimmt sie zurück, sehr hohe Verstoß-Punkte sättigen statt negativ zu werden, und Tunnel- sowie GUI-Pakete beachten die Grenze des Plugin-Kanals. Proxy und alle Bridges gemeinsam aktualisieren: Protokoll v8, Befehle und Datenformate bleiben gegenüber v4.6.0 unverändert. Wer seit v4.5.0 von einer einteiligen `config.yml` migriert hat, prüft `strafkatalog` und `discord` in `config/general.yml` und holt fehlende Abschnitte aus `config.yml.vor-config-split.bak` zurück. Die vollständigen Änderungen stehen im [Changelog](docs/index.html#/changelog/v4-6-1).
 
 Der optionale verschlüsselte Direkttunnel verbindet jede Bridge dauerhaft mit dem Proxy. Damit funktionieren HELLO, Straf-, Text- und Modell-Sync sowie die zusätzliche Update-Verteilung auch auf leeren Backends. Aktiviere `netzwerk.direkt` auf beiden Seiten, setze Host/Port und auf der Bridge den kanonischen Servernamen; siehe [Einrichtung](docs/index.html#/config-general/direkttunnel). Standardmäßig bleibt er ausgeschaltet. Der Rückfallweg über Plugin-Messages benötigt weiterhin einen Spieler. Reguläre HELLO-Refreshs erscheinen nur im Debug-Log.
 
@@ -48,7 +48,7 @@ Direkt zu [Installation](docs/index.html#/installation), [Schnellstart](docs/ind
 
 ## Download und eigener Build
 
-Im [Release v4.6.0](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.0) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation. Der [Auditbericht](docs/audit-v4.6.0.md) enthält Befunde, Nachweise und Grenzen der Prüfung.
+Im [Release v4.6.1](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.1) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation. Der [Auditbericht](docs/audit-v4.6.1.md) enthält Befunde, Nachweise und Grenzen der Prüfung.
 
 <!-- SHARED:readme-build -->
 Zum Bauen brauchst du JDK 25 oder neuer und Python ab 3.10. Unter Windows führt `build_all_jars.bat nobump ci` alle Prüfungen aus und stellt die Ergebnisse in `dist/` bereit. Maven wird gefunden oder als Version 3.9.11 heruntergeladen. Die [Entwicklungsanleitung](docs/index.html#/projektstandard) beschreibt auch den Build unter Linux und macOS. Ein Build erhöht keine Versionsnummer.

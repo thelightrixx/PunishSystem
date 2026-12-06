@@ -137,17 +137,20 @@ class PunishExpansionTest {
         when(kanal.fragePlatzhalterAn(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong()))
                 .thenReturn(antwort);
         var cache = new PlatzhalterCache(plugin, kanal);
-        cache.aktuelle(null, "Steve");
+        var spieler = mock(org.bukkit.entity.Player.class);
+        when(spieler.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
+        when(spieler.getName()).thenReturn("Team");
+        cache.aktuelle(spieler, "Steve");
         aufgaben.getFirst().run();
         var feld = PlatzhalterCache.class.getDeclaredField("cache");
         feld.setAccessible(true);
-        var eintraege = (java.util.Map<java.util.UUID, Object>) feld.get(cache);
+        var eintraege = (java.util.Map<Object, Object>) feld.get(cache);
         var schluessel = eintraege.keySet().iterator().next();
         var konstruktor = eintraege.get(schluessel).getClass().getDeclaredConstructors()[0];
         konstruktor.setAccessible(true);
         eintraege.put(schluessel, konstruktor.newInstance(antwort, System.currentTimeMillis() - 31_000L));
-        assertEquals(antwort, cache.aktuelle(null, "Steve"));
-        assertEquals(antwort, cache.aktuelle(null, "Steve"));
+        assertEquals(antwort, cache.aktuelle(spieler, "Steve"));
+        assertEquals(antwort, cache.aktuelle(spieler, "Steve"));
         assertEquals(2, aufgaben.size());
     }
 }

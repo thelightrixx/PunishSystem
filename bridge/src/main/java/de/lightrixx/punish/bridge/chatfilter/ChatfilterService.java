@@ -426,7 +426,7 @@ public final class ChatfilterService implements AutoCloseable {
             bewertung = modell.bewerte(text);
         } catch (ChatfilterAusfall e) {
             throw e;
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             throw new ChatfilterAusfall("KI-Bewertung fehlgeschlagen (Fail-Open).", e);
         }
         if (!Double.isFinite(bewertung) || bewertung < 0.0d || bewertung > 1.0d) {

@@ -142,18 +142,28 @@ public final class VerstossService {
         VerstossRecord record = verstossRepository.hinzufuegen(zielUuid, zielName, grund, ausfuehrer,
                 effektiveStufe);
         int anzahl = -1;
-        int punkte = -1;
         try {
             anzahl = verstossRepository.anzahl(zielUuid);
+        } catch (Exception e) {
+            LOG.error("Verstoß-Anzahl für {} nach dem Speichern nicht lesbar.", zielUuid, e);
+        }
+        int punkte = -1;
+        try {
             punkte = punkteOhneCleanup(zielUuid);
         } catch (Exception e) {
-            LOG.error("Verstoß-Zähler für {} nach dem Speichern nicht lesbar – "
-                    + "Anzeige ohne Zähler, Auto-Bann-Prüfung mit Vorher-Stand.", zielUuid, e);
-            if (punkteVorher >= 0) {
+            LOG.error("Verstoß-Punkte für {} nach dem Speichern nicht lesbar – "
+                    + "Auto-Bann-Prüfung mit Vorher-Stand.", zielUuid, e);
+        }
+        if (punkte < 0 && punkteVorher >= 0) {
+            try {
                 int stufenPunkte = configManager.verstossStufenPunkte(effektiveStufe);
-                punkte = punkteVorher + stufenPunkte;
+                punkte = (int) Math.min(Integer.MAX_VALUE,
+                        (long) punkteVorher + Math.max(0, stufenPunkte));
                 LOG.warn("Auto-Bann-Prüfung für {} nutzt den Vorher-Stand ({} + {}).",
                         zielUuid, punkteVorher, stufenPunkte);
+            } catch (Exception e) {
+                LOG.warn("Vorher-Stand für die Auto-Bann-Prüfung von {} nicht ergänzbar.",
+                        zielUuid, e);
             }
         }
 
@@ -244,7 +254,7 @@ public final class VerstossService {
                 "Nummer: " + nummer + ", Stufe: " + entfernt.get().stufe().schluessel()
                         + ", Grund war: " + entfernt.get().grund());
 
-        if (punkte < maximum && istAutoBannAktiv(zielUuid)) {
+        if (punkte >= 0 && punkte < maximum && istAutoBannAktiv(zielUuid)) {
             autoBannService.autoPardonAufheben(zielUuid, zielName, ausfuehrer, silent);
         }
         return true;
@@ -455,7 +465,10 @@ public final class VerstossService {
                 continue;
             }
             try {
-                summe = Math.addExact(summe, Math.max(0, configManager.verstossStufenPunkte(record.stufe())));
+                // Auch bei sehr hohen Stufenwerten muss eine überschrittene
+                // Auto-Bann-Schwelle überschritten bleiben.
+                summe = (int) Math.min(Integer.MAX_VALUE,
+                        (long) summe + Math.max(0, configManager.verstossStufenPunkte(record.stufe())));
             } catch (Exception e) {
                 LOG.warn("Punkte für Verstoß #{} konnten nicht bestimmt werden, zähle 0.",
                         record.nummer(), e);

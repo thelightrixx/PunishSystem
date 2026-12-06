@@ -35,6 +35,28 @@ import static org.mockito.Mockito.when;
 class PlatzhalterDienstKonfigPunkteTest {
 
     @Test
+    void grossePunktsummeBleibtAnDerIntObergrenzeStattAufNullZuFallen() {
+        Konfiguration config = mock(Konfiguration.class);
+        when(config.verstossStufenPunkte(VerstossStufe.MEDIUM)).thenReturn(1_500_000_000);
+        PlayerCache cache = mock(PlayerCache.class);
+        UUID uuid = UUID.randomUUID();
+        when(cache.findenNachName("Spieler"))
+                .thenReturn(Optional.of(new CachedPlayer(uuid, "Spieler", "127.0.0.1", 1000L)));
+        VerstossRepository verstoesse = mock(VerstossRepository.class);
+        when(verstoesse.finden(uuid)).thenReturn(List.of(
+                new VerstossRecord(1, "Spieler", "Grund", "Team", 1000L, VerstossStufe.MEDIUM),
+                new VerstossRecord(2, "Spieler", "Grund", "Team", 1001L, VerstossStufe.MEDIUM)));
+        PlatzhalterDienst dienst = new PlatzhalterDienst(mock(Logger.class), config, cache,
+                mock(BanRepository.class), mock(MuteRepository.class), mock(TimeoutRepository.class),
+                verstoesse, mock(WarnRepository.class), mock(ReportService.class));
+
+        var antwort = dienst.beantworte(new Protokoll.PlatzhalterAnfrage(1L, uuid, "Spieler"));
+
+        assertEquals(2, antwort.verstossAnzahl());
+        assertEquals(Integer.MAX_VALUE, antwort.verstossPunkte());
+    }
+
+    @Test
     void verstossPunkteNutzenKonfigurierteStufenPunkte() {
         Logger logger = mock(Logger.class);
         Konfiguration config = mock(Konfiguration.class);

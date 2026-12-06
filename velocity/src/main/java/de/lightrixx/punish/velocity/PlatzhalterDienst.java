@@ -177,7 +177,7 @@ public final class PlatzhalterDienst {
                     int maxPunkte = -1;
                     for (var verstoss : wirksam) {
                         int punkte = punkteFuer(verstoss);
-                        verstossPunkte += punkte;
+                        verstossPunkte = (int) Math.min(Integer.MAX_VALUE, (long) verstossPunkte + punkte);
                         if (punkte > maxPunkte && verstoss.stufe() != null) {
                             maxPunkte = punkte;
                             verstossStufe = verstoss.stufe().schluessel();

@@ -601,7 +601,7 @@ details>div{padding:14px 18px 2px}
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
   </button>
   <button class="brand" id="brand" aria-label="Zur Startseite des Handbuchs"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="#d62a1d"/><g fill="none" stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><g fill="white" transform="rotate(45 14 14)"><rect x="10" y="5" width="11" height="7" rx="1.4"/><rect x="14" y="11" width="3" height="12" rx="1.2"/></g><path d="M5.5 24h13"/></g></svg>PunishSystem <small>Handbuch</small></button>
-  <span class="ver">v4.6.0</span>
+  <span class="ver">v4.6.1</span>
   <div class="grow"></div>
   <button class="search-btn" id="searchBtn" aria-label="Handbuch durchsuchen">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -648,7 +648,7 @@ details>div{padding:14px 18px 2px}
       <div class="bs-chat"><em>Strafdaten auf dem Proxy.</em><br><b>Global oder je Server moderieren.</b></div>
     </div>
   </div>
-<p class="doc-meta">Handbuchstand: <time datetime="2026-12-05">05.12.2026</time> · v4.6.0 · Velocity und Paper/Purpur</p>
+<p class="doc-meta">Handbuchstand: <time datetime="2026-12-06">06.12.2026</time> · v4.6.1 · Velocity und Paper/Purpur</p>
 <!-- SHARED:overview-cards -->
 <h2 data-anchor="was-moechtest-du-tun">Was möchtest du tun?</h2>
 <div class="cards">
@@ -718,29 +718,29 @@ details>div{padding:14px 18px 2px}
   <p>Die Backends müssen bereits in der <code>velocity.toml</code> des Proxys registriert sein. Notiere dir ihre Namen: Jeder Name identifiziert später das passende Backend und sein Secret. Ein Backend ist ein Minecraft-Server hinter Velocity, etwa <code>lobby</code> oder <code>survival</code>.</p>
 
   <h2 data-anchor="schritt-1-jars-einspielen">Schritt 1: JARs einspielen</h2>
-  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.0">Release v4.6.0</a> herunter. Es enthält die drei Jars und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden Jars jeweils in deren <code>plugins/</code>-Ordner:</p>
+  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.1">Release v4.6.1</a> herunter. Es enthält die drei Jars und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden Jars jeweils in deren <code>plugins/</code>-Ordner:</p>
   <div class="tbl"><table>
     <thead><tr><th scope="col">JAR</th><th scope="col">Ziel</th><th scope="col">Server</th></tr></thead>
     <tbody>
-      <tr><td><code>PunishSystem-v4.6.0-velocity.jar</code></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
-      <tr><td><code>PunishSystem-v4.6.0-bridge.jar</code></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
-      <tr><td><code>PunishSystem-v4.6.0-bridge-1.21.jar</code></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
+      <tr><td><code>PunishSystem-v4.6.1-velocity.jar</code></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
+      <tr><td><code>PunishSystem-v4.6.1-bridge.jar</code></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
+      <tr><td><code>PunishSystem-v4.6.1-bridge-1.21.jar</code></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
     </tbody>
   </table></div>
   <p>Installiere auf jedem Backend <strong>genau eine</strong> der beiden Bridge-Varianten. Alle verwendeten JARs müssen aus demselben Release und Build stammen. Stabile Releases wie dieses tragen keine zusätzliche Buildnummer.</p>
 
 
   <h2 data-anchor="download-pruefen">Downloads mit SHA-256 prüfen</h2>
-<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.0/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
-<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.6.0-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
+<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.1/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
+<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.6.1-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
 <h3 data-anchor="windows-powershell">Windows PowerShell</h3>
-<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.6.0-velocity.jar
+<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.6.1-velocity.jar
 Get-Content -LiteralPath .\SHA256SUMS.txt</pre>
 <h3 data-anchor="linux">Linux</h3>
-<pre data-lang="shell">sha256sum PunishSystem-v4.6.0-velocity.jar
+<pre data-lang="shell">sha256sum PunishSystem-v4.6.1-velocity.jar
 cat SHA256SUMS.txt</pre>
 <h3 data-anchor="macos">macOS</h3>
-<pre data-lang="shell">shasum -a 256 PunishSystem-v4.6.0-velocity.jar
+<pre data-lang="shell">shasum -a 256 PunishSystem-v4.6.1-velocity.jar
 cat SHA256SUMS.txt</pre>
 <p>Installiere die Datei erst, wenn ihr Hash genau übereinstimmt. Prüfsummen erkennen abweichende Dateien; die Liste muss aus derselben vertrauenswürdigen Release-Quelle stammen.</p>
 <h2 data-anchor="schritt-2-einmal-starten-und-konfiguration-anlegen">Schritt 2: Einmal starten und Konfiguration anlegen</h2>
@@ -3749,7 +3749,7 @@ Verstöße: %punish_verstoss_punkte%</pre>
 
   <h2 data-anchor="updates-einspielen">Updates einspielen</h2>
   <p><code>/punish-update check</code> prüft GitHub Releases aus <code>update.github-repository</code> (Standard <code>thelightrixx/PunishSystem</code>). Für stabile Updates <code>update.channel</code> in der <code>general.yml</code> des Proxys auf <code>Release</code> setzen und mit <code>/punish-reload</code> neu laden. Die Kanäle <code>Beta</code> und <code>Snapshot</code> berücksichtigen auch Vorabversionen. Bei gleicher RC-Version entscheidet die Buildnummer. Ein Release muss alle drei Jars und <code>SHA256SUMS.txt</code> enthalten.</p>
-  <p>Proxy und alle Bridges gemeinsam auf <code>v4.6.0</code> aktualisieren und regulär neu starten. Protokoll v8 tauscht keine Aktionen mit älteren Versionen aus; den gemeinsamen Neustart deshalb planen. Laufende Backends ab v4.5.3 können die passende stabile Bridge-Version bereits ohne Spieler herunterladen. Im Backend-Log die Meldung <code>per HTTPS für den nächsten Neustart vorgemerkt</code> abwarten und das Backend anschließend regulär neu starten. Die lokalen Schalter stehen unter <a href="#/config-updates/backend-download">Backend-Download ohne Spieler</a>.</p>
+  <p>Proxy und alle Bridges gemeinsam auf <code>v4.6.1</code> aktualisieren und regulär neu starten. Protokoll v8 tauscht keine Aktionen mit älteren Versionen aus; den gemeinsamen Neustart deshalb planen. Laufende Backends ab v4.5.3 können die passende stabile Bridge-Version bereits ohne Spieler herunterladen. Im Backend-Log die Meldung <code>per HTTPS für den nächsten Neustart vorgemerkt</code> abwarten und das Backend anschließend regulär neu starten. Die lokalen Schalter stehen unter <a href="#/config-updates/backend-download">Backend-Download ohne Spieler</a>.</p>
   <ol class="steps">
     <li><strong>Update prüfen und bereitstellen</strong>
       <pre data-lang="cmd">/punish-update check
@@ -3800,6 +3800,30 @@ Verstöße: %punish_verstoss_punkte%</pre>
 <p class="lead">Die wichtigsten Änderungen je Version, nach Kategorien filterbar. Technische Einzelheiten stehen unter „Alle Änderungen im Detail“.</p>
 <div class="command-tools" role="search" aria-label="Versionen filtern"><label for="changelogFilter">Versionen filtern</label><div class="command-filter-row"><input id="changelogFilter" type="search" placeholder="Name, Stichwort oder Version" autocomplete="off" spellcheck="false" aria-controls="changelogVersions" aria-describedby="changelogFilterHint"><button type="button" id="changelogReset">Zurücksetzen</button></div><p id="changelogFilterHint">Mehrere Wörter grenzen die Treffer ein.</p><p id="changelogCount" role="status"></p></div><p id="changelogEmpty" class="empty" hidden>Keine passenden Treffer. Filter zurücksetzen.</p>
 <p class="callout note">Die frühere v4.5.2 wurde zurückgezogen, weil sie nur Werkzeuge und Dokumentation änderte. Die aktuelle v4.5.2 enthält den Vorlagenalias. Bereits installierte JARs der alten Ausgabe manuell ersetzen; der Updater erkennt bei gleicher Versionsnummer kein Update.</p>
+<h2 class="cl-entry" data-anchor="v4-6-1" data-cats="sicherheit speicher netzwerk stabilitaet bedienung"><span class="cl-ver">v4.6.1</span> <span class="cl-title">Audit-Korrekturen und gehärtete Grenzen</span></h2>
+<p><time datetime="2026-12-06">06.12.2026</time> · Stabile Version</p>
+<ul class="cl-highlights">
+  <li><strong>Menüs:</strong> Klicks führen nur noch Aktionen aus, die das Menü selbst hinterlegt. Anzeigetexte wie Gründe können keine Befehle mehr auslösen.</li>
+  <li><strong>Grenzen:</strong> Tunnel- und GUI-Pakete bleiben innerhalb des Plugin-Kanals; zu große Voll-Syncs wechseln auf den Einzel-Sync.</li>
+  <li><strong>Zahlen und Nebenläufigkeit:</strong> Sehr hohe Verstoß-Punkte sättigen statt negativ zu werden; gleichzeitige Änderungen an der Wortliste gehen nicht verloren.</li>
+  <li><strong>Speicherung:</strong> YAML-Ladefehler führen in den Sicherungs- und Quarantänepfad; Strafschreibungen innerhalb einer Transaktion bestätigt der Commit oder nimmt sie zurück.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-6-1-details"><summary>Alle Änderungen zu v4.6.1 im Detail</summary>
+<ul>
+  <li><strong>Bedienung und Schutz:</strong> GUI-Aktionen stammen ausschließlich aus dem Inventar-Holder, nicht mehr aus Lore-Zeilen. Damit kann kein Anzeigetext wie ein Grund oder eine Notiz einen Befehl auslösen. Verstöße ohne gespeicherte Stufe brechen die Statusliste nicht mehr ab. Der Katalog zeigt 45 Einträge je Seite, genau die sichtbaren Slots; zuvor gingen neun Einträge je Seite verloren.</li>
+  <li><strong>Platzhalter:</strong> Antworten werden je Betrachter und Ziel getrennt zwischengespeichert. Ein laufender Abruf wird je Schlüssel nur einmal gestartet; verspätete oder fremde Antworten überschreiben den Cache nicht mehr. Beim Verlassen verwirft die Bridge auch laufende Abrufe.</li>
+  <li><strong>Speicherung:</strong> Ban und Pardon innerhalb einer Transaktion werden als Schreibauftrag gesammelt und mit dem Commit bestätigt oder zurückgenommen; ein Teilfehler hinterlässt keinen halben Stand. Beschädigte YAML-Dateien werden nicht mehr als leere Konfiguration geladen, sondern gesichert und in Quarantäne geführt; eine Wiederherstellung nutzt nur eine nichtleere Sicherung.</li>
+  <li><strong>Zahlen:</strong> Verstoß-Punkte sättigen bei <code>Integer.MAX_VALUE</code>, statt durch Überlauf negativ zu werden. Das gilt auch für den Vorher-Stand, wenn der Zähler nach dem Speichern nicht lesbar ist. Eine überschrittene Auto-Bann-Schwelle bleibt damit überschritten.</li>
+  <li><strong>Undo:</strong> Beim Rücknehmen eines Warns berücksichtigt die Zuordnung ältere gleichlautende Warns, das Zeitfenster und mehrdeutige Treffer. Ein bereits gelöschter oder fremder Warn wird nicht ersetzt.</li>
+  <li><strong>Tunnel und Sync:</strong> Pakete werden gegen die tatsächlich gesendeten Bytes und die Grenze des Plugin-Kanals geprüft. Zu große Voll-Syncs wechseln auf den Einzel-Sync. GUI-Seiten beachten zusätzlich ein Byte-Budget, damit lange Gründe und mehrbyteige Zeichen passen.</li>
+  <li><strong>Migration:</strong> Die Legacy-Migration erhält die Abschnitte <code>strafkatalog</code> und <code>discord</code>. Bereits früher migrierte Installationen ergänzt sie nicht rückwirkend.</li>
+  <li><strong>Nebenläufigkeit:</strong> Hinzufügen, Entfernen und Neuladen der Wortliste laufen unter derselben Sperre; parallele Änderungen gehen nicht verloren. Kommentare in der Datei bleiben erhalten.</li>
+  <li><strong>Chatfilter:</strong> Fehlt die native ONNX-Bibliothek, wird das beim Laden und bei der Bewertung als behandelbarer Chatfilter-Ausfall gemeldet statt als unbehandelter Fehler.</li>
+  <li><strong>Werkzeuge:</strong> Der Changelog liest auch Überschriften mit zusätzlichem Titel korrekt. Einträge brauchen <code>class="cl-entry"</code> und einen Anker, damit der Filter sie findet. Die gemeinsame Vorlage <code>standard.json</code> ist wieder aktuell; <code>check-standard.py</code> meldet Abweichungen ohne Traceback.</li>
+</ul>
+</details>
+<h3 class="cl-toc-sub">Update-Schritte</h3>
+<p>Proxy und alle Bridges gemeinsam aktualisieren. Protokoll v8, Befehle und Datenformate bleiben gegenüber v4.6.0 unverändert. Wer seit v4.5.0 von einer einteiligen <code>config.yml</code> migriert hat, prüft nach dem Update die Abschnitte <code>strafkatalog</code> und <code>discord</code> in <code>config/general.yml</code>. Fehlen sie, aus <code>config.yml.vor-config-split.bak</code> übernehmen; die Migration ergänzt sie nicht rückwirkend. Der <a href="audit-v4.6.1.md">Auditbericht</a> nennt Umfang, Befunde und Grenzen der Prüfung.</p>
 <h2 class="cl-entry" data-anchor="v4-6-0" data-cats="speicher netzwerk bedienung"><span class="cl-ver">v4.6.0</span> <span class="cl-title">Verlässliche Speicherung und Tunnel v8</span></h2>
 <p><time datetime="2026-12-05">05.12.2026</time> · Stabile Version</p>
 <ul class="cl-highlights">

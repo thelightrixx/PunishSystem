@@ -59,7 +59,7 @@ public final class TextVerteilung {
         });
     }
 
-    public void laden() {
+    public synchronized void laden() {
         try {
             if (!chatfilterOrdner.exists()) {
                 chatfilterOrdner.mkdirs();
@@ -301,7 +301,7 @@ public final class TextVerteilung {
         }
     }
 
-    public boolean wortHinzufuegen(String wort) {
+    public synchronized boolean wortHinzufuegen(String wort) {
         Optional<String> gueltig = WortlistenFilter.gueltigerEintrag(wort);
         if (gueltig.isEmpty()) {
             return false;
@@ -345,7 +345,7 @@ public final class TextVerteilung {
         return List.copyOf(ergebnis);
     }
 
-    public boolean wortEntfernen(String wort) {
+    public synchronized boolean wortEntfernen(String wort) {
         Optional<String> gueltig = WortlistenFilter.gueltigerEintrag(wort);
         if (gueltig.isEmpty()) {
             return false;

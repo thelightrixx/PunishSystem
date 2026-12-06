@@ -23,6 +23,9 @@ public final class Protokoll {
 
     public static final int MAX_NUTZDATEN = 1024 * 1024;
 
+    /** Lässt unter Papers 32-KiB-Grenze Platz für Sequenz, Signatur und Sitzungsrahmen. */
+    public static final int MAX_PLUGIN_PAKET = 32000;
+
     /**
      * Seit v7 trägt jede Tunnel-Nachricht eine pro Richtung
      * und Absender streng monotone Sequenznummer. Kodierung: ein Byte

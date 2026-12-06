@@ -322,8 +322,14 @@ public final class BrueckenKanal {
                 return;
             }
             var sitzung = pluginSitzungen.get(name);
-            if (sitzung == null || !sitzung.istBereit()
-                    || !server.sendPluginMessage(kanalId, sitzung.senden(versand))) {
+            if (sitzung == null || !sitzung.istBereit()) {
+                throw new IllegalStateException("Keine Verbindung zur Bridge verfügbar.");
+            }
+            byte[] gesendet = sitzung.senden(versand);
+            if (gesendet.length > Protokoll.MAX_PLUGIN_PAKET) {
+                throw new IllegalStateException("Tunnel-Paket übersteigt die Größe des Plugin-Kanals.");
+            }
+            if (!server.sendPluginMessage(kanalId, gesendet)) {
                 throw new IllegalStateException("Keine Verbindung zur Bridge verfügbar.");
             }
         } catch (Exception e) {
@@ -741,6 +747,7 @@ public final class BrueckenKanal {
             try {
                 byte[] paket = Protokoll.muteSync(eintraege);
                 byte[] ipPaket = Protokoll.ipMuteSync(ipEintraege);
+                pruefeSyncGroesse(paket, ipPaket);
                 try {
                     sendeAn(server, paket);
                     sendeAn(server, ipPaket);
@@ -779,6 +786,7 @@ public final class BrueckenKanal {
                 byte[] banPaket = Protokoll.banSync(banns);
                 byte[] timeoutPaket = Protokoll.timeoutSync(timeouts);
                 byte[] freezePaket = Protokoll.freezeSync(freezes);
+                pruefeSyncGroesse(banPaket, timeoutPaket, freezePaket);
                 try {
                     sendeAn(server, banPaket);
                     sendeAn(server, timeoutPaket);
@@ -866,6 +874,14 @@ public final class BrueckenKanal {
                 server.getServerInfo().getName(), banns.size(), timeouts.size(), freezes.size(),
                 mutes.size(), ipMutes.size());
         return !abgebrochen;
+    }
+
+    private static void pruefeSyncGroesse(byte[]... pakete) throws java.io.IOException {
+        for (byte[] paket : pakete) {
+            if (paket.length > Protokoll.MAX_PLUGIN_PAKET) {
+                throw new java.io.IOException("Voll-Sync braucht Einzelpakete für den Plugin-Kanal.");
+            }
+        }
     }
 
     private List<Protokoll.BanEintrag> aktiveBanns() {

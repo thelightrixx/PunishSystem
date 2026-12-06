@@ -29,15 +29,16 @@ class KatalogSeiteTest {
         assertEquals(1, eins.seite());
         assertEquals(3, eins.seiten());
         assertEquals(120, eins.gesamt());
-        assertEquals(Protokoll.MAX_GUI_ZEILEN, eins.eintraege().size());
+        // Nur die Slots 0–44 der Inventur sind sichtbar.
+        assertEquals(45, eins.eintraege().size());
         assertEquals("server0", eins.eintraege().get(0).titel());
         var zwei = GuiBrueckenDienst.katalogSeite(anfrage(2), alle);
         assertEquals(2, zwei.seite());
-        assertEquals(Protokoll.MAX_GUI_ZEILEN, zwei.eintraege().size());
-        assertEquals("server54", zwei.eintraege().get(0).titel());
+        assertEquals(45, zwei.eintraege().size());
+        assertEquals("server45", zwei.eintraege().get(0).titel());
         var drei = GuiBrueckenDienst.katalogSeite(anfrage(3), alle);
-        assertEquals(12, drei.eintraege().size());
-        assertEquals("server119", drei.eintraege().get(11).titel());
+        assertEquals(30, drei.eintraege().size());
+        assertEquals("server119", drei.eintraege().get(29).titel());
     }
 
     @Test

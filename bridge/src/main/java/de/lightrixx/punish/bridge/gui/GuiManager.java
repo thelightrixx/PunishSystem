@@ -32,7 +32,6 @@ public final class GuiManager {
     private final Map<UUID, Long> letzteAnfrage = new ConcurrentHashMap<>();
     private final Map<UUID, Long> sitzungZeit = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> listenSeiten = new ConcurrentHashMap<>();
-    private final Map<UUID, List<String>> dossierAktionen = new ConcurrentHashMap<>();
     private final Map<UUID, Long> rechteAnfragen = new ConcurrentHashMap<>();
     private final Map<UUID, Long> reportIds = new ConcurrentHashMap<>();
     private final Map<UUID, Long> fallIds = new ConcurrentHashMap<>();
@@ -82,7 +81,6 @@ public final class GuiManager {
         sitzungZeit.remove(uuid);
         wartendeEingabeZeit.remove(uuid);
         listenSeiten.remove(uuid);
-        dossierAktionen.remove(uuid);
         reportIds.remove(uuid);
         fallIds.remove(uuid);
         rechteAnfragen.remove(uuid);
@@ -319,7 +317,6 @@ public final class GuiManager {
         String ziel = sitzung.ziel();
         UUID uuid = spieler.getUniqueId();
         String zielKopie = ziel;
-        dossierAktionen.remove(uuid);
         listenSeiten.remove(uuid);
         int seiteKopie = Math.max(1, seite);
         String extraKopie = extra == null ? "" : extra;
@@ -367,15 +364,6 @@ public final class GuiManager {
                     if (versand != null && versand.erfolg()) {
                         listenSeiten.put(uuid, Math.max(1, versand.seiten()));
                         sitzung.seite(versand.seite());
-                    }
-                    if (menue == GuiMenues.Menue.DOSSIER || istModerationsMenue(menue)) {
-                        List<String> aktionen = new ArrayList<>();
-                        if (versand != null) {
-                            for (Protokoll.GuiZeile zeile : versand.eintraege()) {
-                                aktionen.add(zeile == null ? "" : zeile.aktion());
-                            }
-                        }
-                        dossierAktionen.put(uuid, List.copyOf(aktionen));
                     }
                     Inventory inv = menue == GuiMenues.Menue.REPORT_DETAIL
                             ? GuiMenues.reportDetail(versand, detailIdKopie)
@@ -833,16 +821,7 @@ public final class GuiManager {
             return true;
         }
         if (slot >= 0 && slot < 45) {
-            String aktion = null;
-            if (menue == GuiMenues.Menue.DOSSIER || istModerationsMenue(menue)) {
-                List<String> zwischen = dossierAktionen.get(spieler.getUniqueId());
-                if (zwischen != null && slot < zwischen.size()) {
-                    aktion = zwischen.get(slot);
-                }
-            }
-            if ((aktion == null || aktion.isBlank()) && !istModerationsMenue(menue)) {
-                aktion = aktionAusLore(spieler, slot);
-            }
+            String aktion = aktionFuerSlot(spieler, slot);
             if (aktion != null && aktion.startsWith("gui:")
                     && (menue == GuiMenues.Menue.DOSSIER || istModerationsMenue(menue))) {
                 dossierAktion(spieler, sitzung, aktion);
@@ -953,7 +932,7 @@ public final class GuiManager {
             }
             return true;
         }
-        String aktion = aktionAusLore(spieler, slot);
+        String aktion = aktionFuerSlot(spieler, slot);
         if (aktion == null || aktion.isBlank()) {
             return true;
         }
@@ -970,23 +949,10 @@ public final class GuiManager {
         return true;
     }
 
-    private String aktionAusLore(Player spieler, int slot) {
+    private String aktionFuerSlot(Player spieler, int slot) {
         var inv = spieler.getOpenInventory().getTopInventory();
-        try {
-            var stack = inv.getItem(slot);
-            if (stack == null || stack.getItemMeta() == null || stack.getItemMeta().lore() == null) {
-                return null;
-            }
-            for (var zeile : stack.getItemMeta().lore()) {
-                String klar = klartext(zeile);
-                if (klar != null && klar.startsWith("Klick: /")) {
-                    return klar.substring("Klick: /".length()).trim();
-                }
-            }
-        } catch (Exception e) {
-            org.slf4j.LoggerFactory.getLogger(GuiManager.class).trace("Klick-Aktion konnte nicht gelesen werden.", e);
-        }
-        return null;
+        // Gründe und andere Anzeigetexte dürfen keine Befehle festlegen.
+        return inv.getHolder() instanceof GuiMenues.GuiHolder holder ? holder.aktionen().get(slot) : null;
     }
 
     private final Map<UUID, Long> wartendeEingabeZeit = new ConcurrentHashMap<>();

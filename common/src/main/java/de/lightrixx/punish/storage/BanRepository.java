@@ -278,12 +278,14 @@ public final class BanRepository {
     }
 
     public BannPersistenz bannenWennFreiDauerhaft(BanRecord bann) {
-        if (SpeicherTransaktion.istAktiv() && !SpeicherTransaktion.istGesichert(this)) {
-            return dauerhaft(() -> bannenWennFreiDauerhaft(bann));
+        if (SpeicherTransaktion.istAktiv()) {
+            // Der äußere Commit bestätigt den Schreibauftrag und kann ihn bei
+            // Teilfehlern zusammen mit dem übrigen Bestand zurücknehmen.
+            return bannenWennFrei(bann) ? BannPersistenz.ERFOLG : BannPersistenz.BEREITS_GEBANNT;
         }
         Objects.requireNonNull(bann, "Der Bann darf nicht null sein.");
-        // Die umschließende Transaktion hat die Schreibqueue bereits abgewartet und
-        // hält StoreLock. Ein zweites Warten könnte auf eigene I/O-Aufträge treffen.
+        // Ohne äußere Transaktion muss diese Methode selbst frühere Aufträge
+        // abwarten, bevor sie den Bestand synchron schreibt.
         boolean eigeneSperre = !SpeicherTransaktion.istAktiv();
         if (eigeneSperre && !sperreNachSchreibqueue()) {
             return BannPersistenz.FEHLER;
@@ -384,8 +386,9 @@ public final class BanRepository {
     }
 
     public boolean entbannenDauerhaft(UUID spielerUuid, ServerScope scope, BanRecord erwartet) {
-        if (SpeicherTransaktion.istAktiv() && !SpeicherTransaktion.istGesichert(this)) {
-            return dauerhaft(() -> entbannenDauerhaft(spielerUuid, scope, erwartet));
+        if (SpeicherTransaktion.istAktiv()) {
+            return entbannenWenn(spielerUuid, scope,
+                    bann -> erwartet == null || erwartet.equals(bann)).isPresent();
         }
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");

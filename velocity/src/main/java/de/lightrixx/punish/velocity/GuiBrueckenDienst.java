@@ -265,7 +265,9 @@ public final class GuiBrueckenDienst {
                 for (var verstoss : verstossRepository.finden(uuid)) {
                     if (verstoss != null) {
                         zeilen.add(new Protokoll.GuiZeile("VERSTOSS",
-                                "Verstoß #" + verstoss.nummer() + " [" + verstoss.stufe().schluessel() + "]",
+                                "Verstoß #" + verstoss.nummer()
+                                        + (verstoss.stufe() == null ? ""
+                                                : " [" + verstoss.stufe().schluessel() + "]"),
                                 "Grund: " + verstoss.grund() + "\nVon: " + verstoss.ausfuehrer()
                                         + "\nAm: " + formatZeitpunkt(verstoss.erstelltAm()),
                                 "verstoss remove " + name + " " + verstoss.nummer(), name));
@@ -492,16 +494,8 @@ public final class GuiBrueckenDienst {
     static Protokoll.GuiAntwort katalogSeite(Protokoll.GuiAnfrage anfrage,
                                              java.util.List<Protokoll.GuiZeile> alle) {
         java.util.List<Protokoll.GuiZeile> quelle = alle == null ? java.util.List.of() : alle;
-        int proSeite = Protokoll.MAX_GUI_ZEILEN;
-        int gesamt = quelle.size();
-        int seiten = Math.max(1, (gesamt + proSeite - 1) / proSeite);
-        int seite = Math.min(Math.max(1, anfrage.seite()), seiten);
-        int von = (seite - 1) * proSeite;
-        int bis = Math.min(von + proSeite, gesamt);
-        java.util.List<Protokoll.GuiZeile> ausschnitt =
-                gesamt == 0 ? java.util.List.of() : java.util.List.copyOf(quelle.subList(von, bis));
-        return new Protokoll.GuiAntwort(anfrage.requestId(), true, "Katalog",
-                seite, seiten, gesamt, ausschnitt);
+        // Die Bridge zeigt nur die Slots 0–44 einer 54er-Inventur.
+        return paginieren(anfrage, quelle, "Katalog", SEITEN_GROESSE);
     }
 
     private Protokoll.GuiAntwort dossier(Protokoll.GuiAnfrage anfrage) {
@@ -704,13 +698,42 @@ public final class GuiBrueckenDienst {
     }
 
     private Protokoll.GuiAntwort paginieren(Protokoll.GuiAnfrage anfrage, List<Protokoll.GuiZeile> alle, String kopf) {
-        int seite = Math.max(1, anfrage.seite());
-        int seiten = Math.max(1, (alle.size() + SEITEN_GROESSE - 1) / SEITEN_GROESSE);
-        seite = Math.min(seite, seiten);
-        int von = (seite - 1) * SEITEN_GROESSE;
-        int bis = Math.min(von + SEITEN_GROESSE, alle.size());
-        List<Protokoll.GuiZeile> teil = von < bis ? alle.subList(von, bis) : List.of();
-        return new Protokoll.GuiAntwort(anfrage.requestId(), true, kopf, seite, seiten, alle.size(), List.copyOf(teil));
+        return paginieren(anfrage, alle, kopf, SEITEN_GROESSE);
+    }
+
+    private static Protokoll.GuiAntwort paginieren(Protokoll.GuiAnfrage anfrage,
+                                                   List<Protokoll.GuiZeile> alle, String kopf, int proSeite) {
+        List<Integer> anfaenge = new ArrayList<>(List.of(0));
+        try {
+            int kopfBytes = Protokoll.guiAntwort(new Protokoll.GuiAntwort(
+                    anfrage.requestId(), true, kopf, 1, 1, alle.size(), List.of())).length;
+            int bytes = kopfBytes;
+            int zeilen = 0;
+            var puffer = new java.io.ByteArrayOutputStream();
+            try (var ausgabe = new java.io.DataOutputStream(puffer)) {
+                for (int i = 0; i < alle.size(); i++) {
+                    puffer.reset();
+                    Protokoll.schreibeGuiZeile(ausgabe, alle.get(i));
+                    int groesse = puffer.size();
+                    // Lange Gründe und mehrbyteige Zeichen müssen auch im Plugin-Kanal passen.
+                    if (zeilen >= proSeite || bytes + groesse > Protokoll.MAX_PLUGIN_PAKET) {
+                        anfaenge.add(i);
+                        bytes = kopfBytes;
+                        zeilen = 0;
+                    }
+                    bytes += groesse;
+                    zeilen++;
+                }
+            }
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("GUI-Seiten konnten nicht kodiert werden.", e);
+        }
+        int seiten = anfaenge.size();
+        int seite = Math.min(Math.max(1, anfrage.seite()), seiten);
+        int von = anfaenge.get(seite - 1);
+        int bis = seite < seiten ? anfaenge.get(seite) : alle.size();
+        return new Protokoll.GuiAntwort(anfrage.requestId(), true, kopf, seite, seiten, alle.size(),
+                List.copyOf(alle.subList(von, bis)));
     }
 
     private Protokoll.GuiAntwort moderation(Protokoll.GuiAnfrage anfrage) {
