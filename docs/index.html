@@ -28,7 +28,7 @@ SOFTWARE.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PunishSystem Handbuch</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2028%2028%22%3E%3Crect%20width%3D%2228%22%20height%3D%2228%22%20rx%3D%227%22%20fill%3D%22%23e32620%22%2F%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cg%20fill%3D%22white%22%20transform%3D%22rotate%2845%2014%2014%29%22%3E%3Crect%20x%3D%2210%22%20y%3D%225%22%20width%3D%2211%22%20height%3D%227%22%20rx%3D%221.4%22%2F%3E%3Crect%20x%3D%2214%22%20y%3D%2211%22%20width%3D%223%22%20height%3D%2212%22%20rx%3D%221.2%22%2F%3E%3C%2Fg%3E%3Cpath%20d%3D%22M5.5%2024h13%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2028%2028%22%3E%3Crect%20width%3D%2228%22%20height%3D%2228%22%20rx%3D%227%22%20fill%3D%22%23e60000%22%2F%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cg%20fill%3D%22white%22%20transform%3D%22rotate%2845%2014%2014%29%22%3E%3Crect%20x%3D%2210%22%20y%3D%225%22%20width%3D%2211%22%20height%3D%227%22%20rx%3D%221.4%22%2F%3E%3Crect%20x%3D%2214%22%20y%3D%2211%22%20width%3D%223%22%20height%3D%2212%22%20rx%3D%221.2%22%2F%3E%3C%2Fg%3E%3Cpath%20d%3D%22M5.5%2024h13%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
 <meta name="description" content="PunishSystem verbindet die Moderation auf dem Velocity-Proxy mit deinen Paper- oder Purpur-Servern. Hier findest du die Einrichtung, Beispiele für den Teamalltag und die vollständige Befehlsreferenz. Deutsches Offline-Handbuch.">
 <script>
 (function(){try{var t=localStorage.getItem(document.documentElement.getAttribute('data-project') + '-theme')||'system';var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');document.documentElement.setAttribute('data-pref',t);}catch(e){}})();
@@ -52,7 +52,8 @@ SOFTWARE.
   --bg:#f5f5f7; --surface:#ffffff; --surface-2:#f5f5f7; --hover:#ebebf0;
   --text:#1d1d1f; --text-2:#424245; --text-3:#6e6e73;
   --line:rgba(0,0,0,.08); --line-2:rgba(0,0,0,.16);
-  --accent:#e32620; --accent-ink:#d70015; --accent-soft:#ffedec;
+  --accent:#e60000; --accent-ink:#bd0000; --accent-soft:#ffe5e5;
+  --on-accent:var(--surface); --accent-hover:var(--accent-ink);
   --link:var(--accent-ink);
   --focus:var(--accent-ink);
 
@@ -92,7 +93,7 @@ SOFTWARE.
   --bg:#000000; --surface:#1c1c1e; --surface-2:#1c1c1e; --hover:#2c2c2e;
   --text:#f5f5f7; --text-2:#c7c7cc; --text-3:#8e8e93;
   --line:rgba(255,255,255,.1); --line-2:rgba(255,255,255,.2);
-  --accent:#ff584d; --accent-ink:#ff6961; --accent-soft:#3a1210;
+  --accent:#ff5252; --accent-ink:#ff7777; --accent-soft:#410808;
 
   --chrome:rgba(28,28,30,.72); --chrome-2:#1c1c1e; --chrome-line:rgba(255,255,255,.08);
   --chrome-text:#d0d0d0; --chrome-dim:#a0a0a0; --chrome-hi:#ffffff;
@@ -135,6 +136,8 @@ kbd{font:500 11.5px/1 var(--mono);border:1px solid var(--line-2);border-bottom-w
 .brand{display:flex;align-items:center;gap:11px;color:var(--chrome-hi);background:none;border:0;padding:4px 6px 4px 0;border-radius:var(--r-m);font:700 17px/1 var(--display);letter-spacing:-.02em}
 .brand .mark{display:block;width:28px;height:28px;flex:none}
 .brand .mark>rect:first-child{fill:var(--accent)}
+.brand .mark [stroke="white"]{stroke:var(--on-accent)}
+.brand .mark [fill="white"]{fill:var(--on-accent)}
 .brand small{font:400 14px/1 var(--font);letter-spacing:0;color:var(--chrome-dim);margin-left:1px}
 .ver{font:500 12px/1 var(--mono);color:var(--chrome-dim);border:1px solid var(--chrome-line);border-radius:var(--r-s);padding:5px 8px}
 .header .grow{flex:1}
@@ -350,8 +353,8 @@ details>div{padding:14px 18px 2px}
 .hero-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
 .hero-action{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border:1px solid transparent;border-radius:980px;padding:11px 22px;background:var(--surface);box-shadow:var(--shadow-1);color:var(--text);font-size:15px;font-weight:600;line-height:1.35}
 .hero-action:not(.primary):is(:hover,:focus-visible){background:var(--hover);color:var(--text)}
-.hero-action.primary{background:var(--accent);color:var(--surface)}
-.hero-action.primary:is(:hover,:focus-visible){background:var(--accent-ink)}
+.hero-action.primary{background:var(--accent);color:var(--on-accent)}
+.hero-action.primary:is(:hover,:focus-visible){background:var(--accent-hover)}
 .hero-action svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .hero-art{align-self:start;justify-self:center;width:100%;max-width:340px;border-radius:var(--r-l);background:var(--mc-bg);border:1px solid var(--code-line);padding:22px 20px 16px;font:400 13px/1.7 var(--mono);color:#aaa;text-align:center;box-shadow:0 1px 0 rgba(255,255,255,.04) inset}
 .hero-art .bs-title{color:#ff5555;font-weight:700;margin-bottom:12px}
@@ -584,10 +587,13 @@ details>div{padding:14px 18px 2px}
 .license-text{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 var(--mono)}
 
 /* Projektfarben. PunishSystem nutzt die Standardfarben. */
-:root[data-project="BetterJobs"]{--accent:#0066cc;--accent-ink:#0057b8;--accent-soft:#e5f1ff}
-:root[data-project="BetterJobs"][data-theme="dark"]{--accent:#64adff;--accent-ink:#85c1ff;--accent-soft:#102943}
-:root[data-project="EasySpawners"]{--accent:#99620a;--accent-ink:#805000;--accent-soft:#fff3d6}
-:root[data-project="EasySpawners"][data-theme="dark"]{--accent:#e9b74e;--accent-ink:#f5cd7a;--accent-soft:#302510}
+:root[data-project="BetterJobs"]{--accent:#004cff;--accent-ink:#003dce;--accent-soft:#e6edff}
+:root[data-project="BetterJobs"][data-theme="dark"]{--accent:#558cff;--accent-ink:#85adff;--accent-soft:#091d49}
+:root[data-project="EasySpawners"]{--accent:#ffe600;--accent-ink:#504900;--accent-soft:#fff8a6;--on-accent:#101010}
+:root[data-project="EasySpawners"][data-theme="light"]{--accent-hover:#ffda00}
+:root[data-project="EasySpawners"][data-theme="light"] .nav-group a[aria-current="page"]{background:var(--accent-soft)}
+:root[data-project="EasySpawners"][data-theme="light"] .nav-group a[aria-current="page"]:hover{background:var(--accent)}
+:root[data-project="EasySpawners"][data-theme="dark"]{--accent:#ffeb00;--accent-ink:#fff36b;--accent-soft:#383400}
 :root[data-project="FakeName"]{--accent:#7544bd;--accent-ink:#6630a6;--accent-soft:#f2eafd}
 :root[data-project="FakeName"][data-theme="dark"]{--accent:#ac8bed;--accent-ink:#c2a6f5;--accent-soft:#291d3b}
 :root[data-project="ItemLock"]{--accent:#2563b3;--accent-ink:#184e91;--accent-soft:#e8f1fd}
@@ -596,8 +602,9 @@ details>div{padding:14px 18px 2px}
 :root[data-project="RulesBook"][data-theme="dark"]{--accent:#ffab72;--accent-ink:#ffc49e;--accent-soft:#362216}
 :root[data-project="ServerMonitor"]{--accent:#087784;--accent-ink:#08616c;--accent-soft:#e5f6f8}
 :root[data-project="ServerMonitor"][data-theme="dark"]{--accent:#58d1df;--accent-ink:#88e1eb;--accent-soft:#102e33}
-:root[data-project="SimplePlots"]{--accent:#187850;--accent-ink:#12613f;--accent-soft:#e8f5ee}
-:root[data-project="SimplePlots"][data-theme="dark"]{--accent:#67d6a0;--accent-ink:#86e3b5;--accent-soft:#112a20}
+:root[data-project="SimplePlots"]{--accent:#00c421;--accent-ink:#006514;--accent-soft:#dcffe2;--on-accent:#101010}
+:root[data-project="SimplePlots"][data-theme="light"]{--accent-hover:#00ad1d}
+:root[data-project="SimplePlots"][data-theme="dark"]{--accent:#29e645;--accent-ink:#73fa85;--accent-soft:#083411}
 :root[data-project="AdvancedSVC"]{--accent:#b32a70;--accent-ink:#96205d;--accent-soft:#fce8f2}
 :root[data-project="AdvancedSVC"][data-theme="dark"]{--accent:#f68dbd;--accent-ink:#ffaed1;--accent-soft:#331a28}
 </style>
