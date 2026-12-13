@@ -29,9 +29,9 @@
     "scripts/templates/UpdateDatei.java.template": "bcf2ee8eb2b2d09e64b71304e26cd01de96d7deebe9e0db92a23e21bf0447c6e",
     "scripts/templates/UpdateReloadTest.java.template": "a846301e4702143fd051d6a7ebfce380f42ff286be173f01c1d631e5c6fd5f17"
   },
-  "handbookCss": "b7161894179447616e0792f4215f0ae896e24d11ec7f93b19446602ba53b6c0f",
+  "handbookCss": "a34e1062b736468f55b9d3dc26827a02dd07a8b4614faffa2e3857400154cb88",
   "handbookBoot": "fb715aea6db8b85cd11d0dd3519be566cacaed820ce455f44d1799b771e75a76",
-  "handbookEngine": "60358824c15b0ae1ba88477ef4cfe14aa9fdee2985f5fdf687ca67c97c99055a",
+  "handbookEngine": "b6f020f682bdcf1ac6f264d3c9ff4095b9eccfd2c8d305dc6b437a89e547c966",
   "handbookFragments": {
     "overview-cards": "5486675d0547d748b5f33598df34b9b3d00bc4f5e33397fa79beba22ee97a252",
     "navigation-help": "ffa2e5ba76d0b2588a26684eca01962eec8f793095333451be64e228885bf816",
@@ -40,7 +40,7 @@
     "command-syntax": "68598363cc26d334da83d94e9fb164b676c450df532518ea3406da535d7a5958",
     "development-guide": "c6e94fff860c40dd57fa3c00b01fb290de71ac9e3702c5709bf41f5e08db1d79",
     "interface-license": "33ea71e12e8e5e29652d50eb714d045ce8b9190f89896111839edba0e3e2fe55",
-    "font-licenses": "1793e256073db3479c676b0c113d8a91a773b7fee8bf9f600130f5d2dc106515"
+    "font-licenses": "1843ef64b8361a3a37eb1e158d202b95cd210ff4cbb0489c9680b8c3a978038a"
   },
   "readmeFragments": {
     "readme-update-note": "1e13a2359f10ba0db42c7b5cb06ca5c1f45520070e55971a0f4d300d365f3d7a",
