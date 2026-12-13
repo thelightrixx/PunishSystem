@@ -12,16 +12,16 @@
     "scripts/build.ps1": "48d9c98e8ac73cb8ea4d0002b89fd63ba1bfe898f347ebb2ff66ed788dcf37b0",
     "scripts/bump-build.ps1": "2d641a5337147a0c637ddd9b164ec89601da3124a05e3ce8f3c6a713806ce8aa",
     "scripts/project_tools.py": "5175a418da05c9d4954b43bf92878c77e2e5790240b298e7156486c1579c6474",
-    "scripts/test_project_tools.py": "4807f11882902fdd1255b9c6f4ba5e807ef02f12cccdc07c916b7ea406aa07c6",
+    "scripts/test_project_tools.py": "52a185065761ca3c2f1f62807bd3427e725b1a090a1c65729ea6723c74234c9f",
     "scripts/check-version.py": "ae131c3228ace7e46f5d3b9755223e0a5ec4ad375e08856a4a6480fec318c397",
     "scripts/check-docs.py": "e5591186e6ba6095b2eef013c8c3ad45e1e6552b42e187e31afd8ee9bf83f0a5",
     "scripts/prepare-release.py": "58d4f3a821f2215827a1d3290e127dbcf150a0ec47726b80cb3f20f5c7609cce",
     "scripts/set-version.py": "c32df5ed37a5133aa92b7d7e17514e09c87d7e237da18a64426d82976daa736c",
     "scripts/check-standard.py": "820b00971657c5d5acd4775390db947c26b6f080226a01cc46268b4333211f97",
     "scripts/sync-standard.py": "fcee00122bf2881359c20bcf8e5b14dd803fe9de44c18ad3c51dcbcfe8d329e3",
-    "scripts/documentation.py": "4fdebb44529895a3dee3358b5b3003d220c227a42e3ec2394924cf617e3d52c5",
+    "scripts/documentation.py": "7504f812dfd2185cc1f2eb64b460553e22dd06cff2b681c8594e0bc55e57908c",
     "scripts/test-tools.ps1": "c30b8c9a71f8b0f458cdd6128d622c73ae5544eeb04361f075432c1a7a5779e5",
-    "scripts/command_standard.py": "d66582fbecd751cd700d4b6306ae0d0564006b1aef3617ca3b4a5f494e74b773",
+    "scripts/command_standard.py": "45a7791c254ebad0afc1c615d14197506db156648edcb3e9d1f93b256f00c4a3",
     "scripts/templates/FamilienBefehle.java.template": "698ce401603f4a2f385337ce470e8ef5f5f7c02d97a86a973a02c5b4d53d10eb",
     "scripts/templates/FamilienBefehleTest.java.template": "d1e4d04f10f2557b3406177badc5b5490511640f675d22fc8a88dd16d61782bf",
     "scripts/templates/PluginUpdater.java.template": "176949f3aec2614ea366b23fc37a46493046556eb4e8f466c26f5f518498c480",
@@ -29,22 +29,19 @@
     "scripts/templates/UpdateDatei.java.template": "bcf2ee8eb2b2d09e64b71304e26cd01de96d7deebe9e0db92a23e21bf0447c6e",
     "scripts/templates/UpdateReloadTest.java.template": "a846301e4702143fd051d6a7ebfce380f42ff286be173f01c1d631e5c6fd5f17"
   },
-  "handbookCss": "00bc70c6f0ec5d0e103e90a8ef653413ec0c5b59572aa180db466e23c69f6109",
+  "handbookCss": "9740845f6cdd9ee994f86a76f972bbeb9e725002afef1cf45f2e9d3d9575b748",
   "handbookBoot": "fb715aea6db8b85cd11d0dd3519be566cacaed820ce455f44d1799b771e75a76",
-  "handbookEngine": "b6f020f682bdcf1ac6f264d3c9ff4095b9eccfd2c8d305dc6b437a89e547c966",
+  "handbookEngine": "a8d25c3d02dd3e747808483fc63153def4b24451ebc7485b2ff30b1d181b6dc5",
   "handbookFragments": {
-    "overview-cards": "5486675d0547d748b5f33598df34b9b3d00bc4f5e33397fa79beba22ee97a252",
-    "navigation-help": "ffa2e5ba76d0b2588a26684eca01962eec8f793095333451be64e228885bf816",
-    "wayfinder": "f79fee21d43677d1a520d3fe54f5b257d0c7ac6510a090bc12f233090bc46002",
-    "offline-help": "30b19159ba6b8e01aef5b577ff07dd01541bc3a2ca65fffa0d871daf1c203310",
-    "command-syntax": "68598363cc26d334da83d94e9fb164b676c450df532518ea3406da535d7a5958",
-    "development-guide": "c6e94fff860c40dd57fa3c00b01fb290de71ac9e3702c5709bf41f5e08db1d79",
+    "navigation-help": "b537f79c816a2c60c6f047983210b7ddc8e426a0f4be0e5394a518459990709d",
+    "offline-help": "d1821f9a41a9bdec55ed0d8a40fae20646f5b7b2c6c7ff30376d12a45f542050",
+    "command-syntax": "cd7c7e3eb2b3d608b685d135b7635e154342820bfa5149d25cb38f6f5fd9e6f4",
     "interface-license": "33ea71e12e8e5e29652d50eb714d045ce8b9190f89896111839edba0e3e2fe55",
     "font-licenses": "1843ef64b8361a3a37eb1e158d202b95cd210ff4cbb0489c9680b8c3a978038a"
   },
   "readmeFragments": {
     "readme-update-note": "1e13a2359f10ba0db42c7b5cb06ca5c1f45520070e55971a0f4d300d365f3d7a",
-    "readme-help": "d3579203bff756ac5df55e27921d4d4ae6bd759081582264e4f3439c07cc6ad3",
-    "readme-build": "4aa8df7d62576aba67e9e1d5fb5b2c136482cf4cd0fc1d7657f8a88ae7ff6d17"
+    "readme-help": "e02fa4d11ef9867f16e692ae449706078d1fc669ebb298f6188666e8829880ba",
+    "readme-build": "25ea87844fcd47c5fe7614148532810a7abe53aa2343a0a9e2c0a1fc5dfc619b"
   }
 }

@@ -140,15 +140,16 @@ def replace_permission_table(text, root, manifest):
 def command_table(settings):
     root = "/" + settings["root"]
     lines = ["<!-- COMMAND-STANDARD -->",
-             '<p><code>' + root + '</code> und <code>' + root + ' help [Seite]</code> zeigen die für deine Rechte verfügbaren Befehle, zehn pro Seite. TAB bietet nur erlaubte Befehle und passende Argumente an. Ein Aufruf ohne Unterbefehl führt keine Spielaktion aus.</p>',
-             '<p>Verwaltung: <code>' + root + ' version</code>, <code>' + root + ' reload</code>, <code>' + root + ' diagnostics</code> und <code>' + root + ' update</code>. Der Reload prüft auch die Update-Einstellungen. Ein Download braucht <code>update apply confirm</code>; übernommen wird die JAR beim nächsten normalen Serverstart.</p>',
+             '<p>Mit <code>' + root + '</code> siehst du die Befehle, die du verwenden darfst. Die Hilfe zeigt zehn Einträge pro Seite. Mit <code>' + root + ' help 2</code> öffnest du die zweite Seite, sofern es eine gibt. Mit <kbd>Tab</kbd> ergänzt du Befehle und Argumente.</p>',
              '<div class="tbl"><table data-command-index id="commandIndex"><thead><tr><th scope="col">Befehl</th><th scope="col">Wirkung</th><th scope="col">Recht</th><th scope="col">Ausführung</th></tr></thead><tbody>']
     for entry in settings["entries"]:
         rights = ['<code>' + escape(right) + '</code>' for right in entry["permissions"]]
         alternatives = ['<code>' + escape(right) + '</code>' for right in entry.get("anyPermissions", [])]
         if alternatives:
             rights.append('passendes <a href="#/rechte">Verwaltungsrecht</a>' if len(alternatives) > 3 else "(" + " oder ".join(alternatives) + ")")
-        lines.append('<tr><td><code>' + escape(root + " " + entry["syntax"]) + '</code></td><td>' +
+        aliases = ''.join('<br>Auch <code>' + escape(root + " " + alias) + '</code>'
+                          for alias in entry.get("aliases", []))
+        lines.append('<tr><td><code>' + escape(root + " " + entry["syntax"]) + '</code>' + aliases + '</td><td>' +
                      escape(entry["description"]) + '</td><td>' + (" und ".join(rights) or "öffentlich") +
                      '</td><td>' + ("Nur im Spiel" if entry.get("playerOnly") else "Spiel und Konsole") + '</td></tr>')
     return "\n".join(lines + ['</tbody></table></div>', '<!-- /COMMAND-STANDARD -->'])

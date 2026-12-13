@@ -45,7 +45,7 @@ Das [Online-Handbuch](https://thelightrixx.github.io/PunishSystem/) enthält die
 <!-- SHARED:readme-help -->
 Die lokale Datei [docs/index.html](docs/index.html) enthält Inhalte, Suche, Schriften und Beispiele. Sie funktioniert offline und lässt sich über den Browser drucken. Downloads und externe Referenzen brauchen eine Internetverbindung.
 
-Direkt zu [Installation](docs/index.html#/installation), [Schnellstart](docs/index.html#/schnellstart), [Befehlen](docs/index.html#/befehle), [Berechtigungen](docs/index.html#/rechte), [Konfiguration](docs/index.html#/config-uebersicht), [Fehlerbehebung](docs/index.html#/fehlerbehebung) und [Entwicklung](docs/index.html#/projektstandard).
+Direkt zu den [ersten Schritten](docs/index.html#/schnellstart), [Befehlen](docs/index.html#/befehle), [Berechtigungen](docs/index.html#/rechte), [Konfigurationsdateien](docs/index.html#/config-uebersicht) und [Downloads](docs/index.html#/projektstandard). Für den Serverstart helfen die [Installation](docs/index.html#/installation) und die [Fehlerbehebung](docs/index.html#/fehlerbehebung).
 <!-- /SHARED:readme-help -->
 
 ## Download und eigener Build
@@ -53,7 +53,7 @@ Direkt zu [Installation](docs/index.html#/installation), [Schnellstart](docs/ind
 Im [Release v4.6.2](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.2) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation. Der [Auditbericht](docs/audit-v4.6.2.md) enthält Befunde, Nachweise und Grenzen der Prüfung.
 
 <!-- SHARED:readme-build -->
-Zum Bauen brauchst du JDK 25 oder neuer und Python ab 3.10. Unter Windows führt `build_all_jars.bat nobump ci` alle Prüfungen aus und stellt die Ergebnisse in `dist/` bereit. Maven wird gefunden oder als Version 3.9.11 heruntergeladen. Die [Entwicklungsanleitung](docs/index.html#/projektstandard) beschreibt auch den Build unter Linux und macOS. Ein Build erhöht keine Versionsnummer.
+Zum Bauen brauchst du JDK 25 oder neuer und Python ab 3.10. Unter Windows führt `build_all_jars.bat nobump ci` alle Prüfungen aus und stellt die Ergebnisse in `dist/` bereit. Unter Linux und macOS kannst du mit Maven über `mvn clean verify` die Module bauen und testen. Ein Build erhöht keine Versionsnummer.
 <!-- /SHARED:readme-build -->
 
 ## Lizenz

@@ -9,12 +9,25 @@ import tempfile
 import unittest
 import zipfile
 import project_tools as tools
-from documentation import fragments, replace_fragments
+from documentation import check_navigation, fragments, replace_fragments
 
 from project_tools import Handbook, check_jar, field, source_files, VERSION
 
 
 class ProjectToolsTest(unittest.TestCase):
+    def test_navigation_keeps_extra_pages_in_reading_order(self):
+        def page(identifier, group, title):
+            return (f'<section data-id="{identifier}" data-title="{title}" data-group="{group}">'
+                    f'<h1>{title}</h1></section>')
+
+        with mock.patch("documentation.PAGES", {"hilfe": ("Hilfe", "Service")}):
+            handbook = page("start", "Spiel", "Start") + page("hilfe", "Service", "Hilfe")
+            check_navigation("Beispiel", handbook + page("faq", "Service", "FAQ"))
+            with self.assertRaisesRegex(ValueError, "Unterbrochene Navigationsgruppe"):
+                check_navigation("Beispiel", handbook + page("rollen", "Spiel", "Rollen"))
+            with self.assertRaisesRegex(ValueError, "Kapitelüberschrift"):
+                check_navigation("Beispiel", handbook.replace("<h1>Start", "<h1>Andere Seite"))
+
     def test_shared_text_replacement_keeps_project_content(self):
         original = '<p>ItemLock</p><!-- SHARED:help -->old<!-- /SHARED:help --><p>GPL-3.0</p>'
         updated = replace_fragments(original, {"help": "new"})

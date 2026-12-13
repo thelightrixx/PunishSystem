@@ -4,27 +4,27 @@ import re
 
 
 PAGES = {
-    "ueberblick": ("Überblick und Wegweiser", "Start"),
-    "installation": ("Installation", "Start"),
-    "schnellstart": ("Schnellstart", "Start"),
-    "befehle": ("Befehlsreferenz", "Befehlsreferenz"),
-    "config-uebersicht": ("Dateien und Zuständigkeiten", "Konfiguration und Rechte"),
-    "rechte": ("Berechtigungen", "Konfiguration und Rechte"),
-    "speicher": ("Speicherung und Sicherungen", "Betrieb"),
-    "betrieb": ("Betrieb und Updates", "Betrieb"),
+    "ueberblick": ("Überblick", "Einstieg"),
+    "schnellstart": ("Erste Schritte", "Einstieg"),
+    "befehle": ("Befehle", "Nachschlagen"),
+    "rechte": ("Berechtigungen", "Nachschlagen"),
+    "installation": ("Installation", "Einrichtung"),
+    "config-uebersicht": ("Konfigurationsdateien", "Einrichtung"),
+    "speicher": ("Daten und Backups", "Betrieb"),
+    "betrieb": ("Serverbetrieb", "Betrieb"),
     "changelog": ("Changelog", "Betrieb"),
-    "fehlerbehebung": ("Fehlerbehebung", "Hilfe"),
+    "fehlerbehebung": ("Fehler beheben", "Hilfe"),
     "faq": ("Häufige Fragen", "Hilfe"),
-    "projektstandard": ("Entwicklung", "Projekt"),
-    "lizenz": ("Lizenzen", "Projekt"),
+    "projektstandard": ("Downloads", "Hilfe"),
+    "lizenz": ("Lizenzen", "Hilfe"),
 }
 README_HEADINGS = (
     "Einrichten", "Benutzen", "Betrieb und Updates", "Nachlesen",
     "Download und eigener Build", "Lizenz",
 )
 HANDBOOK_FRAGMENTS = {
-    "overview-cards", "navigation-help", "wayfinder", "offline-help",
-    "command-syntax", "development-guide", "interface-license", "font-licenses",
+    "navigation-help", "offline-help",
+    "command-syntax", "interface-license", "font-licenses",
 }
 README_FRAGMENTS = {"readme-help", "readme-build", "readme-update-note"}
 FRAGMENT = re.compile(
@@ -52,31 +52,46 @@ def replace_fragments(text: str, source: dict[str, str]) -> str:
                         source[match[1]] + "<!-- /SHARED:" + match[1] + " -->", text)
 
 
-def check_structure(root: Path, handbook: str) -> None:
-    """Prüft die gemeinsamen Einstiege, ohne fachliche Zusatzkapitel vorzugeben."""
+def check_navigation(project: str, handbook: str) -> None:
+    """Seitenleiste und Blätternavigation müssen die gleiche Reihenfolge zeigen."""
     sections = {}
     errors = []
+    groups = []
     for match in re.finditer(r"<section\b([^>]*)>(.*?)</section>", handbook, re.S):
         attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', match[1]))
-        sections[attrs.get("data-id")] = (attrs, match[2])
-    for identifier, (title, group) in PAGES.items():
-        if identifier not in sections:
-            errors.append("Gemeinsames Handbuchkapitel fehlt: " + identifier)
-            continue
-        attrs, body = sections[identifier]
-        if attrs.get("data-title") != title or attrs.get("data-group") != group:
-            errors.append("Kapiteltitel oder Navigationsgruppe weicht ab: " + identifier)
-        headings = re.findall(r"<h1\b[^>]*>(.*?)</h1>", body, re.S)
-        expected = root.name + " Handbuch" if identifier == "ueberblick" else title
+        identifier = attrs.get("data-id", "")
+        title, group = attrs.get("data-title", ""), attrs.get("data-group", "")
+        if not identifier or not title.strip() or not group.strip() or identifier in sections:
+            errors.append("Fehlender oder doppelter Navigationseintrag: " + identifier)
+        if not groups or groups[-1] != group:
+            if group in groups:
+                errors.append("Unterbrochene Navigationsgruppe: " + group)
+            groups.append(group)
+        sections[identifier] = (title, group)
+        headings = re.findall(r"<h1\b[^>]*>(.*?)</h1>", match[2], re.S)
+        expected = project + " Handbuch" if identifier == "ueberblick" else title
         if headings != [expected]:
             errors.append("Kapitelüberschrift weicht ab: " + identifier)
+    for identifier, expected in PAGES.items():
+        if identifier not in sections:
+            errors.append("Gemeinsames Handbuchkapitel fehlt: " + identifier)
+        elif sections[identifier] != expected:
+            errors.append("Kapiteltitel oder Navigationsgruppe weicht ab: " + identifier)
+    if [identifier for identifier in sections if identifier in PAGES] != list(PAGES):
+        errors.append("Reihenfolge der gemeinsamen Handbuchkapitel weicht ab.")
+    if errors:
+        raise ValueError("\n".join(errors))
+
+
+def check_structure(root: Path, handbook: str) -> None:
+    """Prüft die gemeinsamen Einstiege, ohne fachliche Zusatzkapitel vorzugeben."""
+    check_navigation(root.name, handbook)
+    errors = []
     readme = (root / "README.md").read_text(encoding="utf-8-sig")
     if fragments(handbook).keys() != HANDBOOK_FRAGMENTS:
         errors.append("Die gemeinsamen Handbuchbausteine sind unvollständig.")
     if fragments(readme).keys() != README_FRAGMENTS:
         errors.append("Die gemeinsamen README-Bausteine sind unvollständig.")
-    if [identifier for identifier in sections if identifier in PAGES] != list(PAGES):
-        errors.append("Reihenfolge der gemeinsamen Handbuchkapitel weicht ab.")
     if f'<html lang="de" data-project="{root.name}"' not in handbook:
         errors.append("Die Handbuchpalette ist nicht dem Projekt zugeordnet.")
     if re.findall(r"^## (.+)$", readme, re.M) != list(README_HEADINGS):
