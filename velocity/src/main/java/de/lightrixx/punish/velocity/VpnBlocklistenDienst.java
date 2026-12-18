@@ -39,7 +39,7 @@ final class VpnBlocklistenDienst implements AutoCloseable {
 
     static final String PROTON_ROUTING =
             "https://raw.githubusercontent.com/tn3w/ProtonVPN-IPs/master/protonvpn_entry_ip_ranges.txt";
-    static final List<String> STANDARD_QUELLEN = Stream.concat(Stream.of(
+    static final List<String> BISHERIGE_QUELLEN = Stream.concat(Stream.of(
             "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn/ipv4.txt",
             "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn/ipv6.txt",
             "https://raw.githubusercontent.com/aaronburt/vpn-block-list/main/lists/vpn.txt",
@@ -47,6 +47,16 @@ final class VpnBlocklistenDienst implements AutoCloseable {
                     "protonvpn", "riseupvpn", "surfshark", "windscribe")
                     .map(name -> "https://raw.githubusercontent.com/Joe12387/open-source-vpn-ip-lists/master/"
                             + name + ".txt")).toList();
+    private static final String HIDE_ME = "https://feeds.netify.ai/samples/vpns/hide-me.txt";
+    private static final String PROTON_EXIT =
+            "https://raw.githubusercontent.com/tn3w/ProtonVPN-IPs/master/protonvpn_ips.txt";
+    private static final String PROTON_EXIT_NETZE =
+            "https://raw.githubusercontent.com/tn3w/ProtonVPN-IPs/master/protonvpn_ip_ranges.txt";
+    private static final String WINDSCRIBE =
+            "https://raw.githubusercontent.com/tn3w/Windscribe-IPs/master/windscribe_ips.txt";
+    static final List<String> STANDARD_QUELLEN = Stream.concat(BISHERIGE_QUELLEN.stream(),
+            Stream.concat(VpnAnbieterListen.ANBIETER.keySet().stream(),
+                    Stream.of(PROTON_EXIT, PROTON_EXIT_NETZE, WINDSCRIBE, HIDE_ME))).toList();
     static final int MAX_BYTES = 8 * 1024 * 1024;
     private static final int MAX_ZEILEN = 250_000;
 
@@ -238,8 +248,8 @@ final class VpnBlocklistenDienst implements AutoCloseable {
         var quellen = aktiv ? config.vpnSchutzQuellen().stream()
                 .map(VpnBlocklistenDienst::pruefeQuelle).distinct().map(url -> quelle(url, routing)).toList()
                 : List.<Quelle>of();
-        if (quellen.size() > 16) {
-            throw new IllegalArgumentException("vpn-schutz.quellen darf höchstens 16 URLs enthalten.");
+        if (quellen.size() > 32) {
+            throw new IllegalArgumentException("vpn-schutz.quellen darf höchstens 32 URLs enthalten.");
         }
         var freigaben = new ArrayList<Bereich>();
         if (aktiv) {
@@ -268,7 +278,7 @@ final class VpnBlocklistenDienst implements AutoCloseable {
                         throw new IOException("Lokale Blockliste überschreitet 8 MiB.");
                     }
                     byte[] daten = Files.readAllBytes(datei);
-                    var bereiche = parseListe(daten);
+                    var bereiche = parseListe(quelle, daten);
                     String hash = hash(daten);
                     long[] zeiten = leseZeiten(quelle, hash);
                     geladen.put(quelle, new Daten(bereiche, BereichsIndex.aus(bereiche), hash, zeiten[0], zeiten[1]));
@@ -340,7 +350,13 @@ final class VpnBlocklistenDienst implements AutoCloseable {
 
     private static Quelle quelle(URI url, Set<URI> routing) {
         String pfad = url.getPath();
-        String name = url.toASCIIString();
+        String name = switch (url.toString()) {
+            case HIDE_ME -> "Hide.me (Netify)";
+            case PROTON_EXIT -> "Proton VPN (Exit)";
+            case PROTON_EXIT_NETZE -> "Proton VPN (Exit-Netze)";
+            case WINDSCRIBE -> "Windscribe (tn3w)";
+            default -> VpnAnbieterListen.ANBIETER.getOrDefault(url.toString(), url.toASCIIString());
+        };
         if (url.toString().equalsIgnoreCase(PROTON_ROUTING)) {
             name = "Proton-Routing";
         } else if (pfad.startsWith("/X4BNet/lists_vpn/")) {
@@ -350,7 +366,8 @@ final class VpnBlocklistenDienst implements AutoCloseable {
         } else if (pfad.startsWith("/Joe12387/open-source-vpn-ip-lists/")) {
             name = "Anbieterliste " + pfad.substring(pfad.lastIndexOf('/') + 1).replace(".txt", "");
         }
-        return new Quelle(url, name, url.toString().equalsIgnoreCase(PROTON_ROUTING) || routing.contains(url)
+        return new Quelle(url, name, url.toString().equalsIgnoreCase(PROTON_ROUTING)
+                || PROTON_EXIT_NETZE.equals(url.toString()) || routing.contains(url)
                 ? Art.ROUTING : Art.VPN);
     }
 
@@ -359,13 +376,17 @@ final class VpnBlocklistenDienst implements AutoCloseable {
             return;
         }
         try {
-            aktualisieren();
+            aktualisieren(true);
         } catch (RuntimeException e) {
             logger.warn("VPN-Blocklisten konnten nicht aktualisiert werden; letzter gültiger Stand bleibt aktiv.", e);
         }
     }
 
     void aktualisieren() {
+        aktualisieren(false);
+    }
+
+    private void aktualisieren(boolean automatisch) {
         if (!laeuft.compareAndSet(false, true)) {
             return;
         }
@@ -375,6 +396,8 @@ final class VpnBlocklistenDienst implements AutoCloseable {
                 return;
             }
             int erfolgreich = 0;
+            int versucht = 0;
+            long naechsterTermin = Long.MAX_VALUE;
             for (var eintrag : einstellungen.quellen()) {
                 URI quelle = eintrag.url();
                 synchronized (this) {
@@ -382,9 +405,18 @@ final class VpnBlocklistenDienst implements AutoCloseable {
                         return;
                     }
                 }
+                var alt = stand.quellen().get(quelle);
+                // Bei Teilausfällen nur fällige Listen erneut laden.
+                if (automatisch && naechsteAktualisierung != 0 && alt != null
+                        && !stand.fehler().containsKey(quelle)
+                        && alt.download() + einstellungen.intervallMillis() > uhr.getAsLong()) {
+                    naechsterTermin = Math.min(naechsterTermin, alt.download() + einstellungen.intervallMillis());
+                    continue;
+                }
+                versucht++;
                 try {
                     byte[] daten = download.laden(quelle);
-                    var bereiche = parseListe(daten);
+                    var bereiche = parseListe(quelle, daten);
                     var index = BereichsIndex.aus(bereiche);
                     String hash = hash(daten);
                     synchronized (this) {
@@ -425,12 +457,12 @@ final class VpnBlocklistenDienst implements AutoCloseable {
             }
             synchronized (this) {
                 if (!geschlossen && stand.einstellungen() == einstellungen) {
-                    boolean vollstaendig = erfolgreich == einstellungen.quellen().size();
+                    boolean vollstaendig = erfolgreich == versucht;
                     long wartezeit = vollstaendig ? einstellungen.intervallMillis()
                             : Math.min(einstellungen.intervallMillis(), TimeUnit.MINUTES.toMillis(5L));
-                    naechsteAktualisierung = uhr.getAsLong() + wartezeit;
+                    naechsteAktualisierung = Math.min(naechsterTermin, uhr.getAsLong() + wartezeit);
                     logger.info("VPN-Blocklisten: {}/{} Quellen erfolgreich heruntergeladen/geprüft, {}/{} Quellen aktiv.",
-                            erfolgreich, einstellungen.quellen().size(), stand.quellen().size(),
+                            erfolgreich, versucht, stand.quellen().size(),
                             einstellungen.quellen().size());
                 }
             }
@@ -513,12 +545,15 @@ final class VpnBlocklistenDienst implements AutoCloseable {
 
     static URI pruefeQuelle(String url) {
         var quelle = URI.create(Objects.requireNonNull(url, "Die Quellen-URL darf nicht null sein.").trim());
+        if (HIDE_ME.equals(quelle.toString())) {
+            return quelle;
+        }
         if (!"https".equalsIgnoreCase(quelle.getScheme())
                 || !"raw.githubusercontent.com".equalsIgnoreCase(quelle.getHost())
                 || quelle.getUserInfo() != null || quelle.getQuery() != null || quelle.getFragment() != null
                 || (quelle.getPort() != -1 && quelle.getPort() != 443)
                 || quelle.getPath() == null || quelle.getPath().split("/").length < 5) {
-            throw new IllegalArgumentException("VPN-Quellen müssen direkte HTTPS-URLs von raw.githubusercontent.com sein.");
+            throw new IllegalArgumentException("Erlaubt sind direkte HTTPS-URLs von raw.githubusercontent.com und die feste Hide.me-Liste von Netify.");
         }
         return quelle;
     }
@@ -557,7 +592,8 @@ final class VpnBlocklistenDienst implements AutoCloseable {
         }
     }
 
-    private static List<Bereich> parseListe(byte[] daten) throws IOException {
+    private static List<Bereich> parseListe(URI quelle, byte[] daten) throws IOException {
+        daten = VpnAnbieterListen.aktiveAdressen(quelle, daten);
         if (daten.length > MAX_BYTES) {
             throw new IOException("VPN-Blockliste überschreitet 8 MiB.");
         }
@@ -575,7 +611,17 @@ final class VpnBlocklistenDienst implements AutoCloseable {
                 zeile = zeile.split("#", 2)[0].trim();
                 if (!zeile.isEmpty()) {
                     try {
-                        ergebnis.add(parseBereich(zeile));
+                        var bereich = parseBereich(zeile);
+                        int minimum = switch (quelle.toString()) {
+                            case HIDE_ME -> bereich.bits() == 32 ? 24 : 64;
+                            case PROTON_EXIT_NETZE -> bereich.bits() == 32 ? 24 : 128;
+                            case PROTON_EXIT, WINDSCRIBE -> bereich.bits();
+                            default -> 1;
+                        };
+                        if (bereich.prefix() < minimum) {
+                            throw new IllegalArgumentException("Unerwartet großer Anbieterbereich.");
+                        }
+                        ergebnis.add(bereich);
                     } catch (IllegalArgumentException e) {
                         throw new IOException("Ungültiger IP-/CIDR-Eintrag in VPN-Blockliste, Zeile " + nummer + ".", e);
                     }

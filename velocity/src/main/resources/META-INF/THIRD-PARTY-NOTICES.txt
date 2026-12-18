@@ -39,12 +39,19 @@ VPN-Blocklisten (separate Downloads, keine Listendaten in diesem Jar):
 - aaronburt/vpn-block-list, Kategorie lists/vpn.txt
   https://github.com/aaronburt/vpn-block-list
   Copyright (c) 2026 Aaron, MIT License.
-- tn3w/ProtonVPN-IPs, protonvpn_entry_ip_ranges.txt
+- tn3w/ProtonVPN-IPs, protonvpn_entry_ip_ranges.txt, protonvpn_ips.txt und protonvpn_ip_ranges.txt
   https://github.com/tn3w/ProtonVPN-IPs
   Lizenz: Apache License 2.0
   https://github.com/tn3w/ProtonVPN-IPs/blob/master/LICENSE
   Proton-bezogene Routing-Netze aus Anbieter- und Routing-Daten;
   ein gelistetes Netz ist kein Nachweis exklusiver Proton-Nutzung.
+- tn3w/Windscribe-IPs, windscribe_ips.txt, Apache License 2.0
+  https://github.com/tn3w/Windscribe-IPs/blob/master/LICENSE
+- disposable/cloud-ip-ranges, ausgewählte VPN-CSV-Dateien, nur aktive Hosts
+  https://github.com/disposable/cloud-ip-ranges/blob/master/SOURCES.md
+  Daten aus Anbieterlisten und https://github.com/qdm12/gluetun-servers
+- Netify VPN Datasets, öffentliche Hide.me-Beispielliste
+  https://www.netify.ai/documentation/data-feeds/v2/datasets/vpn
 - Joe12387/open-source-vpn-ip-lists, zehn Anbieterlisten
   https://github.com/Joe12387/open-source-vpn-ip-lists
   Lizenz: CC0 1.0 Universal

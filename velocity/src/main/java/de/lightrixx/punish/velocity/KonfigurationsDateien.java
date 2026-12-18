@@ -1,5 +1,6 @@
 package de.lightrixx.punish.velocity;
 
+import de.lightrixx.punish.storage.Karten;
 import de.lightrixx.punish.storage.YamlSpeicher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,6 +12,7 @@ import org.yaml.snakeyaml.nodes.MappingNode;
 import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.NodeTuple;
 import org.yaml.snakeyaml.nodes.ScalarNode;
+import org.yaml.snakeyaml.nodes.SequenceNode;
 import org.yaml.snakeyaml.nodes.Tag;
 import org.yaml.snakeyaml.representer.Representer;
 
@@ -18,6 +20,8 @@ import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -30,6 +34,9 @@ final class KonfigurationsDateien {
     private static final String R_MESSAGES = "/config/messages.yml";
     private static final String R_SCREENS = "/config/screens.yml";
     private static final String R_BROADCASTS = "/config/broadcasts.yml";
+    private static final String VPN_QUELLEN_ERGAENZEN = "standardquellen-ergaenzen";
+
+    private enum Abgleich { STANDARD, GENERAL, VPN }
 
     private static final List<String> GENERAL_KEYS = List.of(
             "prefix", "netzwerk", "befehle", "anzeige-zone", "schutz", "offline-resolution",
@@ -100,7 +107,8 @@ final class KonfigurationsDateien {
                         String vorher = Files.readString(ziel.toPath(), java.nio.charset.StandardCharsets.UTF_8);
                         String vorlage = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
                         if (de.lightrixx.punish.storage.DateiSicherung.aktualisiereKonfiguration(ziel.toPath(),
-                                vorher, ergaenzeKonfiguration(vorlage, vorher))) {
+                                vorher, ergaenzeKonfiguration(vorlage, vorher,
+                                        R_GENERAL.equals(resourcePfad) ? Abgleich.GENERAL : Abgleich.STANDARD))) {
                             LOG.info("Konfiguration {} um aktuelle Standards und Kommentare ergänzt.", ziel.getName());
                         }
                     } else {
@@ -116,7 +124,7 @@ final class KonfigurationsDateien {
         }
     }
 
-    private static String ergaenzeKonfiguration(String vorlage, String inhalt) {
+    private static String ergaenzeKonfiguration(String vorlage, String inhalt, Abgleich abgleich) {
         if (vorlage.equals(inhalt)) {
             return inhalt;
         }
@@ -145,11 +153,11 @@ final class KonfigurationsDateien {
         var standard = konstruktor.pruefe(yaml.compose(new java.io.StringReader(vorlage)));
         var aktuell = konstruktor.pruefe(yaml.compose(new java.io.StringReader(inhalt)));
         var text = new java.io.StringWriter();
-        yaml.serialize(ergaenzeKnoten(standard, aktuell), text);
+        yaml.serialize(ergaenzeKnoten(standard, aktuell, abgleich), text);
         return text.toString();
     }
 
-    private static Node ergaenzeKnoten(Node standard, Node aktuell) {
+    private static Node ergaenzeKnoten(Node standard, Node aktuell, Abgleich abgleich) {
         uebernehmeKommentare(standard, aktuell);
         if (standard instanceof MappingNode vorlage && aktuell instanceof MappingNode vorhanden) {
             var eintraege = new java.util.LinkedHashMap<Map.Entry<Tag, String>, NodeTuple>();
@@ -159,7 +167,10 @@ final class KonfigurationsDateien {
                 }
                 eintraege.put(Map.entry(schluessel.getTag(), schluessel.getValue()), eintrag);
             }
-            var zusammen = new java.util.ArrayList<NodeTuple>();
+            var zusammen = new ArrayList<NodeTuple>();
+            boolean vpnQuellenErgaenzen = abgleich == Abgleich.VPN
+                    && darfVpnQuellenErgaenzen(eintraege.get(Map.entry(Tag.STR, VPN_QUELLEN_ERGAENZEN)));
+            boolean quellenMigriert = false;
             for (var eintrag : vorlage.getValue()) {
                 var schluessel = (ScalarNode) eintrag.getKeyNode();
                 var bisher = eintraege.remove(Map.entry(schluessel.getTag(), schluessel.getValue()));
@@ -167,15 +178,62 @@ final class KonfigurationsDateien {
                     zusammen.add(eintrag);
                 } else {
                     uebernehmeKommentare(eintrag.getKeyNode(), bisher.getKeyNode());
+                    var naechsterAbgleich = abgleich == Abgleich.GENERAL && "vpn-schutz".equals(schluessel.getValue())
+                            ? Abgleich.VPN : Abgleich.STANDARD;
+                    Node wert = bisher.getValueNode();
+                    if (vpnQuellenErgaenzen && "quellen".equals(schluessel.getValue())) {
+                        wert = ergaenzeVpnQuellen(eintrag.getValueNode(), wert);
+                        quellenMigriert = wert != bisher.getValueNode();
+                    }
                     zusammen.add(new NodeTuple(bisher.getKeyNode(),
-                            ergaenzeKnoten(eintrag.getValueNode(), bisher.getValueNode())));
+                            ergaenzeKnoten(eintrag.getValueNode(), wert, naechsterAbgleich)));
                 }
             }
             zusammen.addAll(eintraege.values());
+            if (quellenMigriert) {
+                var vpn = new MappingNode(vorhanden.getTag(), zusammen, vorlage.getFlowStyle());
+                uebernehmeKommentare(vorhanden, vpn);
+                return vpn;
+            }
             vorhanden.setValue(zusammen);
             vorhanden.setFlowStyle(vorlage.getFlowStyle());
         }
         return aktuell;
+    }
+
+    private static boolean darfVpnQuellenErgaenzen(NodeTuple option) {
+        return option == null || !(option.getValueNode() instanceof ScalarNode wert)
+                || Karten.wahr(Map.of(VPN_QUELLEN_ERGAENZEN, wert.getValue()), VPN_QUELLEN_ERGAENZEN, true);
+    }
+
+    private static Node ergaenzeVpnQuellen(Node standard, Node aktuell) {
+        if (!(standard instanceof SequenceNode vorlage) || !(aktuell instanceof SequenceNode vorhanden)) {
+            return aktuell;
+        }
+        var urls = vorhanden.getValue().stream().map(KonfigurationsDateien::yamlText).toList();
+        var bisher = VpnBlocklistenDienst.BISHERIGE_QUELLEN;
+        if (!urls.equals(bisher.subList(0, 3)) && !urls.equals(bisher.subList(0, 4)) && !urls.equals(bisher)) {
+            return aktuell;
+        }
+        var zusammen = new ArrayList<>(vorhanden.getValue());
+        var vorhandeneUrls = new HashSet<>(urls);
+        for (Node quelle : vorlage.getValue()) {
+            String url = yamlText(quelle);
+            if (url != null && vorhandeneUrls.add(url)) {
+                zusammen.add(quelle);
+            }
+        }
+        if (zusammen.size() == urls.size()) {
+            return aktuell;
+        }
+        // Ein YAML-Alias kann dieselbe Liste auch außerhalb dieses Schlüssels verwenden.
+        var ausgabe = new SequenceNode(vorhanden.getTag(), zusammen, vorhanden.getFlowStyle());
+        uebernehmeKommentare(vorhanden, ausgabe);
+        return ausgabe;
+    }
+
+    private static String yamlText(Node wert) {
+        return wert instanceof ScalarNode text && Tag.STR.equals(text.getTag()) ? text.getValue() : null;
     }
 
     private static void uebernehmeKommentare(Node standard, Node aktuell) {

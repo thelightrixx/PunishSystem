@@ -39,6 +39,8 @@ import de.lightrixx.punish.storage.PlayerCache;
 import de.lightrixx.punish.storage.VerpassteBroadcastsRepository;
 import de.lightrixx.punish.util.ZeitFormat;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -577,7 +579,13 @@ public final class StrafListener {
                 }
             }
             if (ergebnis.aktion() == VpnBlocklistenDienst.Aktion.SPERREN) {
-                return messageService.komponenteOhnePraefix(MessageKeys.VPN_GESPERRT, Map.of());
+                Component nachricht = messageService.komponenteOhnePraefix(MessageKeys.VPN_GESPERRT, Map.of());
+                return config.vpnSchutzFehlmeldungslink()
+                        .<Component>map(link -> Component.empty()
+                                .append(nachricht)
+                                .append(Component.newline())
+                                .append(Component.text(link, NamedTextColor.AQUA).clickEvent(ClickEvent.openUrl(link))))
+                        .orElse(nachricht);
             }
         }
         Optional<TimeoutRecord> timeout;

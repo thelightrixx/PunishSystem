@@ -375,18 +375,23 @@ alt-wache:
 # fremdgenutzte Adressen enthalten; Fehlzuordnungen gezielt unter freigaben lösen.
 # Zusätzliche Anbieterlisten enthalten Server-/Ein- und Austrittsadressen;
 # auch exakte Adressen sind keine Garantie für Erkennung oder Fehlerfreiheit.
-# Bestehende explizite quellen-Listen beim Update um gewünschte neue URLs ergänzen.
+# standardquellen-ergaenzen: true ergänzt unveränderte frühere Standardlisten
+# (3, 4 oder 14 URLs). Eigene Listen selbst erweitern. [] bleibt leer.
+# fehlmeldungslink: optionale HTTPS-Adresse für Fehlmeldungen im Ablehnungstext.
+# Beispiel: "https://example.org/vpn-hilfe". Leer oder ungültig blendet sie aus.
 # Cache: <Proxy-Datenordner>/vpn-blocklisten/ (letzter gültiger Stand je URL).
 # Ohne gültige Listen bleiben Logins erlaubt. Downloadfehler behalten den Cache;
 # Wiederholung nach spätestens 5 Minuten, regulär alle 360 Minuten (6 Stunden).
 # intervall-minuten: 5-10080. Änderungen mit /punish-reload übernehmen.
-# quellen: direkte raw.githubusercontent.com-HTTPS-URLs, max. 16; [] = keine.
+# quellen: max. 32 direkte HTTPS-URLs von raw.githubusercontent.com und die
+# feste Netify-Beispielliste für Hide.me. Die neun mitgelieferten CSV-URLs
+# liefern nur aktive Einzeladressen. IPVanish erfasst ggf. auch Bitdefender VPN.
 # Format: eine IP oder ein CIDR pro Zeile, IPv4/IPv6, #-Kommentare erlaubt.
 # Leere/ungültige Listen und /0-Netze werden verworfen (max. 8 MiB je Quelle).
 # freigaben: einzelne IPs oder CIDRs für Fehlzuordnungen; gilt nur für VPN-Schutz,
 # normale Banns und IP-Banns bleiben wirksam. Beispiel: ["203.0.113.7/32"].
 # routing-quellen: URLs aus quellen als breite Routing-Quellen einstufen;
-# Proton-Routing ist immer so eingestuft. Neue unbekannte URLs zählen sonst als VPN.
+# Proton-Einstiegs- und Austrittsnetze zählen immer als Routing. Neue unbekannte URLs zählen sonst als VPN.
 # team-meldungen: Empfänger benötigen punish.message.vpn; vollständige IP/CIDRs
 # zusätzlich punish.alts. Logs enthalten vollständige IPs und Treffer.
 # Jeder vom VPN-Schutz abgelehnte Login wird geloggt und bei team-meldungen: true
@@ -398,6 +403,8 @@ alt-wache:
 vpn-schutz:
   aktiv: true
   modus: streng
+  fehlmeldungslink: ""
+  standardquellen-ergaenzen: true
   intervall-minuten: 360
   team-meldungen: true
   meldungs-cooldown-sekunden: 60
@@ -416,6 +423,19 @@ vpn-schutz:
     - "https://raw.githubusercontent.com/Joe12387/open-source-vpn-ip-lists/master/riseupvpn.txt"
     - "https://raw.githubusercontent.com/Joe12387/open-source-vpn-ip-lists/master/surfshark.txt"
     - "https://raw.githubusercontent.com/Joe12387/open-source-vpn-ip-lists/master/windscribe.txt"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/expressvpn.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/cyberghost.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/nordvpn.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/surfshark.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/protonvpn.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/mullvad.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/private-internet-access.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/windscribe.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/ipvanish.csv"
+    - "https://raw.githubusercontent.com/tn3w/ProtonVPN-IPs/master/protonvpn_ips.txt"
+    - "https://raw.githubusercontent.com/tn3w/ProtonVPN-IPs/master/protonvpn_ip_ranges.txt"
+    - "https://raw.githubusercontent.com/tn3w/Windscribe-IPs/master/windscribe_ips.txt"
+    - "https://feeds.netify.ai/samples/vpns/hide-me.txt"
   routing-quellen: []
   freigaben: []
 

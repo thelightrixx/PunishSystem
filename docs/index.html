@@ -673,7 +673,7 @@ details>div{padding:14px 18px 2px}
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
   </button>
   <button class="brand" id="brand" aria-label="Zur Startseite des Handbuchs"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="var(--accent)"/><g fill="white" transform="translate(16 12) rotate(45)"><rect x="-7" y="-4.75" width="2.5" height="9.5" rx="1"/><rect x="4.5" y="-4.75" width="2.5" height="9.5" rx="1"/><path d="M-3.5-3.5h7v7h-2L2 12a2 2 0 0 1-4 0l.5-8.5h-2Z"/></g></svg>PunishSystem <small>Handbuch</small></button>
-  <span class="ver">v4.6.2</span>
+  <span class="ver">v4.6.3</span>
   <div class="grow"></div>
   <button class="search-btn" id="searchBtn" aria-label="Handbuch durchsuchen">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -707,7 +707,7 @@ details>div{padding:14px 18px 2px}
     <figcaption>Beispiel für einen Mute mit --survival. Mit --global gilt er auf beiden Servern.</figcaption>
   </figure>
 </div>
-<p class="doc-meta">Handbuchstand · <time datetime="2026-12-13">13.12.2026</time> · <a href="#/changelog/v4-6-2">v4.6.2</a> · Velocity und Paper/Purpur</p>
+<p class="doc-meta">Handbuchstand · <time datetime="2026-12-18">18.12.2026</time> · <a href="#/changelog/v4-6-3">v4.6.3</a> · Velocity und Paper/Purpur</p>
 <h2 data-anchor="was-moechtest-du-tun">Im Team</h2>
 <div class="cards">
   <a class="card" href="#/reports"><b>Meldung bearbeiten</b><span>Lies den Report und ändere den Bearbeitungsstand.</span></a>
@@ -2050,29 +2050,29 @@ details>div{padding:14px 18px 2px}
   <p>Die Backends müssen bereits in der <code>velocity.toml</code> des Proxys registriert sein. Notiere dir ihre Namen: Jeder Name identifiziert später das passende Backend und sein Secret. Ein Backend ist ein Minecraft-Server hinter Velocity, etwa <code>lobby</code> oder <code>survival</code>.</p>
 
   <h2 data-anchor="schritt-1-jars-einspielen">Schritt 1: JARs einspielen</h2>
-  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.2">Release v4.6.2</a> herunter. Es enthält die drei JARs und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden JARs jeweils in deren <code>plugins/</code>-Ordner:</p>
+  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.3">Release v4.6.3</a> herunter. Es enthält die drei JARs und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden JARs jeweils in deren <code>plugins/</code>-Ordner:</p>
   <div class="tbl"><table>
     <thead><tr><th scope="col">JAR</th><th scope="col">Ziel</th><th scope="col">Server</th></tr></thead>
     <tbody>
-      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.2/PunishSystem-v4.6.2-velocity.jar"><code>PunishSystem-v4.6.2-velocity.jar</code></a></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
-      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.2/PunishSystem-v4.6.2-bridge.jar"><code>PunishSystem-v4.6.2-bridge.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
-      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.2/PunishSystem-v4.6.2-bridge-1.21.jar"><code>PunishSystem-v4.6.2-bridge-1.21.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
+      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.3/PunishSystem-v4.6.3-velocity.jar"><code>PunishSystem-v4.6.3-velocity.jar</code></a></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
+      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.3/PunishSystem-v4.6.3-bridge.jar"><code>PunishSystem-v4.6.3-bridge.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
+      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.3/PunishSystem-v4.6.3-bridge-1.21.jar"><code>PunishSystem-v4.6.3-bridge-1.21.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
     </tbody>
   </table></div>
   <p>Installiere auf jedem Backend <strong>genau eine</strong> der beiden Bridge-Varianten. Alle verwendeten JARs müssen aus demselben Release stammen.</p>
 
 
   <h2 data-anchor="download-pruefen">Downloads mit SHA-256 prüfen</h2>
-<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.2/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
-<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.6.2-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
+<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.3/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
+<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.6.3-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
 <h3 data-anchor="windows-powershell">Windows PowerShell</h3>
-<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.6.2-velocity.jar
+<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.6.3-velocity.jar
 Get-Content -LiteralPath .\SHA256SUMS.txt</pre>
 <h3 data-anchor="linux">Linux</h3>
-<pre data-lang="shell">sha256sum PunishSystem-v4.6.2-velocity.jar
+<pre data-lang="shell">sha256sum PunishSystem-v4.6.3-velocity.jar
 cat SHA256SUMS.txt</pre>
 <h3 data-anchor="macos">macOS</h3>
-<pre data-lang="shell">shasum -a 256 PunishSystem-v4.6.2-velocity.jar
+<pre data-lang="shell">shasum -a 256 PunishSystem-v4.6.3-velocity.jar
 cat SHA256SUMS.txt</pre>
 <p>Installiere die Datei erst, wenn ihr Hash genau übereinstimmt. Prüfsummen erkennen abweichende Dateien; die Liste muss aus derselben vertrauenswürdigen Release-Quelle stammen.</p>
 <h2 data-anchor="schritt-2-einmal-starten-und-konfiguration-anlegen">Schritt 2: Erster Start</h2>
@@ -2189,7 +2189,7 @@ punish-version</pre>
 
   <h2 data-anchor="config-abgleich">Welche Werte ergänzt das Plugin?</h2>
   <p>Beim Start und bei jedem <code>/punish-reload</code> ergänzt PunishSystem vorhandene YAML-Dateien um fehlende Schlüssel und übernimmt die Kommentare aus der mitgelieferten Vorlage. Das gilt für <code>general.yml</code>, <code>messages.yml</code>, <code>screens.yml</code>, <code>broadcasts.yml</code> und <code>gui.yml</code> auf Proxy und Bridges sowie für die lokale <code>chatfilter.yml</code> der Bridges. Nach einem Update musst du neue Abschnitte deshalb nicht von Hand übertragen.</p>
-  <p>Vorhandene Werte, eigene Nachrichtentexte, Listen, zusätzliche Schlüssel, Servernamen, Tunnel-Secrets und Datenbankzugänge bleiben erhalten. Neue Einträge aus Standardlisten werden nicht in eigene Listen gemischt: Ergänze gewünschte VPN-Quellen oder Rechte in Rang-Bündeln weiterhin selbst. Kommentare an Stellen, die die Vorlage ebenfalls kommentiert, ersetzt der Abgleich durch die aktuellen Hinweise.</p>
+  <p>Vorhandene Werte, eigene Nachrichtentexte, Listen, zusätzliche Schlüssel, Servernamen, Tunnel-Secrets und Datenbankzugänge bleiben erhalten. Unveränderte frühere VPN-Standardlisten werden automatisch ergänzt. Eigene VPN-Listen und Rangbündel erweiterst du selbst. Kommentare an Stellen, die die Vorlage ebenfalls kommentiert, ersetzt der Abgleich durch die aktuellen Hinweise.</p>
   <p>Vor jeder Änderung sichert PunishSystem die Datei als <code>&lt;Dateiname&gt;.vor-config-update.bak</code>. Diese Sicherung kann dieselben vertraulichen Werte wie die Config enthalten. Ist die Datei leer, fehlerhaft oder enthält sie doppelte Schlüssel, bleibt sie unverändert; das Log nennt den Grund. Unveränderte Dateien werden nicht neu geschrieben. Strafdateien, Spielerbestände, Wortlisten und Datenbankdaten berührt der Abgleich nicht.</p>
 
   <h2 data-anchor="welche-einstellung-suchst-du">Welche Einstellung suchst du?</h2>
@@ -2572,6 +2572,8 @@ history:
       <pre data-lang="yaml">vpn-schutz:
   aktiv: true
   modus: streng
+  fehlmeldungslink: ""
+  standardquellen-ergaenzen: true
   intervall-minuten: 360
   team-meldungen: true
   meldungs-cooldown-sekunden: 60
@@ -2590,6 +2592,19 @@ history:
     - "https://raw.githubusercontent.com/Joe12387/open-source-vpn-ip-lists/master/riseupvpn.txt"
     - "https://raw.githubusercontent.com/Joe12387/open-source-vpn-ip-lists/master/surfshark.txt"
     - "https://raw.githubusercontent.com/Joe12387/open-source-vpn-ip-lists/master/windscribe.txt"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/expressvpn.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/cyberghost.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/nordvpn.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/surfshark.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/protonvpn.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/mullvad.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/private-internet-access.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/windscribe.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/ipvanish.csv"
+    - "https://raw.githubusercontent.com/tn3w/ProtonVPN-IPs/master/protonvpn_ips.txt"
+    - "https://raw.githubusercontent.com/tn3w/ProtonVPN-IPs/master/protonvpn_ip_ranges.txt"
+    - "https://raw.githubusercontent.com/tn3w/Windscribe-IPs/master/windscribe_ips.txt"
+    - "https://feeds.netify.ai/samples/vpns/hide-me.txt"
   routing-quellen: []
   freigaben: []</pre>
       <div class="tbl"><table>
@@ -2598,19 +2613,24 @@ history:
           <tr><td><code>aktiv</code></td><td><code>true</code> aktiviert Prüfung und Hintergrunddownloads. <code>false</code> schaltet beides aus.</td></tr>
           <tr><td><code>modus</code></td><td><code>streng</code>: jeder Treffer sperrt. <code>ausgewogen</code>: VPN-Quellen sperren, reine Routing-Treffer ergeben nur einen Hinweis. Andere Werte lehnt der VPN-Dienst beim Laden ab.</td></tr>
           <tr><td><code>intervall-minuten</code></td><td>Reguläre Aktualisierung alle 360 Minuten (6 Stunden), begrenzt auf 5 bis 10080 Minuten. Der erste Versuch startet nach Start oder Reload sofort im Hintergrund.</td></tr>
-          <tr><td><code>quellen</code></td><td>Höchstens 16 direkte HTTPS-URLs von <code>raw.githubusercontent.com</code>; bei mehr bricht das Laden ab. Format: eine IP oder ein CIDR pro Zeile, IPv4 und IPv6, Leerzeilen und <code>#</code>-Kommentare erlaubt. <code>[]</code> verwendet keine Quellen.</td></tr>
-          <tr><td><code>routing-quellen</code></td><td>Stuft URLs aus <code>quellen</code> zusätzlich als breite Routing-Quellen ein. Die mitgelieferte Proton-Routing-URL ist immer so eingestuft. Andere Quellen gelten als VPN-Quellen.</td></tr>
+          <tr><td><code>fehlmeldungslink</code></td><td>Optionaler Link für fälschlich abgelehnte Spieler, etwa <code>"https://example.org/vpn-hilfe"</code>. Der Proxy zeigt die URL unter der Ablehnung an, auch bei eigenen Texten. Manche Clients erlauben im Trennbildschirm keinen Klick. Verwende eine öffentliche HTTPS-Adresse ohne Zugangsdaten. Leer oder ungültig bleibt der Link ausgeblendet. Der Proxy hängt keine Spieler-IP an.</td></tr>
+          <tr><td><code>standardquellen-ergaenzen</code></td><td>Bei <code>true</code> ergänzt der Proxy beim Konfigurationsabgleich die unveränderten alten Standardlisten mit 3, 4 oder 14 URLs in Originalreihenfolge. Setze vor dem Update <code>false</code>, um diese Listen beizubehalten. Eigene und leere Listen bleiben erhalten.</td></tr>
+          <tr><td><code>quellen</code></td><td>Bis zu 32 direkte HTTPS-URLs von <code>raw.githubusercontent.com</code> und die oben angegebene Netify-URL. Eigene Listen enthalten eine IP oder ein CIDR pro Zeile, optional mit <code>#</code>-Kommentaren. Nur die neun mitgelieferten CSV-URLs haben einen eigenen Import. <code>[]</code> deaktiviert alle Quellen.</td></tr>
+          <tr><td><code>routing-quellen</code></td><td>Stuft weitere URLs aus <code>quellen</code> als Routing-Quellen ein. Die beiden Proton-Netzlisten zählen immer als Routing. Die übrigen Quellen gelten standardmäßig als VPN-Quellen.</td></tr>
           <tr><td><code>team-meldungen</code></td><td><code>true</code> meldet Sperren und Routing-Hinweise an Spieler mit <code>punish.message.vpn</code>. Vollständige IPs und CIDRs benötigen zusätzlich <code>punish.alts</code>; sonst wird die IP gekürzt und der CIDR weggelassen. <code>false</code> unterdrückt nur den Team-Chat, nicht die Treffer-Logs.</td></tr>
           <tr><td><code>meldungs-cooldown-sekunden</code></td><td>Standard 60, begrenzt auf 1 bis 3600 Sekunden je IP. Gilt nur für Team-Meldungen reiner Routing-Hinweise im Modus <code>ausgewogen</code>; zusätzlich sind global zehn Meldungen als Burst erlaubt, danach eine pro Sekunde. Jeder abgelehnte Login wird unabhängig davon geloggt und bei <code>team-meldungen: true</code> gemeldet.</td></tr>
           <tr><td><code>freigaben</code></td><td>Einzelne IPs oder CIDRs, etwa <code>["203.0.113.7", "2001:db8:abcd::/48"]</code>. Sie umgehen ausschließlich den VPN-Filter. Banns, IP-Banns und Timeouts bleiben wirksam.</td></tr>
         </tbody>
       </table></div>
-      <p>Die 14 Standardquellen umfassen die IPv4-/IPv6-Listen von <a href="https://github.com/X4BNet/lists_vpn" target="_blank" rel="noopener">X4BNet</a>, die VPN-Liste von <a href="https://github.com/aaronburt/vpn-block-list" target="_blank" rel="noopener">aaronburt</a>, die <a href="https://github.com/tn3w/ProtonVPN-IPs" target="_blank" rel="noopener">Proton-Routing-Netze</a> und zehn <a href="https://github.com/Joe12387/open-source-vpn-ip-lists" target="_blank" rel="noopener">Anbieterlisten</a>: AirVPN, IVPN, Mullvad, NordVPN, OVPN, Private Internet Access, ProtonVPN, RiseupVPN, Surfshark und Windscribe. Die Anbieterlisten enthalten einzelne Server- und Ein-/Austrittsadressen; ihre IPv6-Abdeckung ist unterschiedlich. Allgemeine Hosting- und Datacenter-Listen sind nicht enthalten. Lizenzen und Herkunft stehen unter <code>META-INF/THIRD-PARTY-NOTICES.txt</code> in der Proxy-JAR.</p>
+      <p>Die bisherigen 14 Quellen umfassen die IPv4-/IPv6-Listen von <a href="https://github.com/X4BNet/lists_vpn" target="_blank" rel="noopener">X4BNet</a>, die VPN-Liste von <a href="https://github.com/aaronburt/vpn-block-list" target="_blank" rel="noopener">aaronburt</a>, die <a href="https://github.com/tn3w/ProtonVPN-IPs" target="_blank" rel="noopener">Proton-Routing-Netze</a> und zehn <a href="https://github.com/Joe12387/open-source-vpn-ip-lists" target="_blank" rel="noopener">Anbieterlisten</a>: AirVPN, IVPN, Mullvad, NordVPN, OVPN, Private Internet Access, ProtonVPN, RiseupVPN, Surfshark und Windscribe. Die Anbieterlisten enthalten einzelne Server- und Ein-/Austrittsadressen; ihre IPv6-Abdeckung ist unterschiedlich. Allgemeine Hosting- und Datacenter-Listen sind nicht enthalten. Hinweise zu Herkunft und Lizenzen stehen unter <code>META-INF/THIRD-PARTY-NOTICES.txt</code> in der Proxy-JAR.</p>
+      <p>Von den 27 Standardquellen liefern neun <a href="https://github.com/disposable/cloud-ip-ranges/blob/master/SOURCES.md">CSV-Dateien</a> aktive Serveradressen für ExpressVPN, CyberGhost, NordVPN, Surfshark, Proton VPN, Mullvad, Private Internet Access (PIA), Windscribe und IPVanish. Einträge mit Ausmusterungsdatum entfallen beim Import dieser Dateien. Andere Quellen können dieselbe IP weiterhin führen.</p>
+      <p>Hinzu kommen die öffentliche <a href="https://www.netify.ai/documentation/data-feeds/v2/datasets/vpn">Hide.me-Beispielliste von Netify</a>, <a href="https://github.com/tn3w/Windscribe-IPs">Windscribe-Adressen</a> sowie Proton-Austrittsadressen und deren IPv4-Netze. Der strenge Modus sperrt auch Treffer in diesen /24-Netzen. Dort können andere Kunden untergebracht sein.</p>
+      <p>Bitdefender VPN lässt sich nur indirekt erfassen, wenn die sichtbare IP ebenfalls gelistet ist. <a href="https://www.rtings.com/vpn/reviews/bitdefender/vpn">RTINGS</a> beobachtete Verbindungen zu <a href="https://wlvpn.com/about-wlvpn/">WLVPN auf IPVanish-Infrastruktur</a>. Ein Treffer belegt keine bestimmte App. Neue oder wechselnde Austrittsadressen können bei allen Anbietern fehlen.</p>
       <p>Die Proton-Routing-Quelle deckt <code>190.2.128.0/19</code> mit 8192 Adressen ab, darunter <code>190.2.154.240</code>. Das Netz ist nicht ausschließlich Proton zuzuordnen. In <code>streng</code> bleibt die Adresse gesperrt; in <code>ausgewogen</code> kommt sie nur durch, wenn keine VPN-Quelle ebenfalls trifft. Einzelne Fehlzuordnungen lassen sich über <code>freigaben</code> ausnehmen.</p>
       <p><code>/punish-vpn status</code> zeigt je Quelle die Downloadzeit und die lokal beobachtete Inhaltsänderung. Wann der Anbieter die Liste erzeugt hat, ist unbekannt. Downloadzeit und beobachtete Inhaltsänderung stehen mit dem Inhalts-Hash in einer <code>.meta</code>-Datei neben der Liste; alte Caches ohne Zeitangabe bleiben nutzbar.</p>
       <p>Der Proxy speichert pro URL den letzten gültigen Stand unter <code>plugins/PunishSystemVelocity/vpn-blocklisten/</code> und lädt ihn beim Neustart vor den Downloads. Updates ersetzen jede Quelle einzeln; entfernte Quellen wirken nach dem Reload nicht mehr. Die Login-Prüfung liest nur den Stand im Arbeitsspeicher und führt keine Netzwerkabfrage aus.</p>
       <ul>
-        <li>Bei einem Downloadfehler bleibt der letzte gültige Stand aktiv; der nächste Versuch folgt nach fünf Minuten.</li>
+        <li>Bei einem Downloadfehler bleibt der letzte gültige Stand aktiv; die automatische Wiederholung nach fünf Minuten lädt nur fällige Quellen.</li>
         <li>Leere oder fehlerhafte Dateien, <code>/0</code>-Netze, mehr als 250000 Zeilen und Dateien über 8 MiB werden verworfen.</li>
         <li>Fehlen alle gültigen Listen, sind Logins vorübergehend erlaubt. Bei teilweise verfügbaren Listen wirken deren Treffer bereits.</li>
       </ul>
@@ -3116,18 +3136,23 @@ alt-wache:
 # fremdgenutzte Adressen enthalten; Fehlzuordnungen gezielt unter freigaben lösen.
 # Zusätzliche Anbieterlisten enthalten Server-/Ein- und Austrittsadressen;
 # auch exakte Adressen sind keine Garantie für Erkennung oder Fehlerfreiheit.
-# Bestehende explizite quellen-Listen beim Update um gewünschte neue URLs ergänzen.
+# standardquellen-ergaenzen: true ergänzt unveränderte frühere Standardlisten
+# (3, 4 oder 14 URLs). Eigene Listen selbst erweitern. [] bleibt leer.
+# fehlmeldungslink: optionale HTTPS-Adresse für Fehlmeldungen im Ablehnungstext.
+# Beispiel: "https://example.org/vpn-hilfe". Leer oder ungültig blendet sie aus.
 # Cache: &lt;Proxy-Datenordner&gt;/vpn-blocklisten/ (letzter gültiger Stand je URL).
 # Ohne gültige Listen bleiben Logins erlaubt. Downloadfehler behalten den Cache;
 # Wiederholung nach spätestens 5 Minuten, regulär alle 360 Minuten (6 Stunden).
 # intervall-minuten: 5-10080. Änderungen mit /punish-reload übernehmen.
-# quellen: direkte raw.githubusercontent.com-HTTPS-URLs, max. 16; [] = keine.
+# quellen: max. 32 direkte HTTPS-URLs von raw.githubusercontent.com und die
+# feste Netify-Beispielliste für Hide.me. Die neun mitgelieferten CSV-URLs
+# liefern nur aktive Einzeladressen. IPVanish erfasst ggf. auch Bitdefender VPN.
 # Format: eine IP oder ein CIDR pro Zeile, IPv4/IPv6, #-Kommentare erlaubt.
 # Leere/ungültige Listen und /0-Netze werden verworfen (max. 8 MiB je Quelle).
 # freigaben: einzelne IPs oder CIDRs für Fehlzuordnungen; gilt nur für VPN-Schutz,
 # normale Banns und IP-Banns bleiben wirksam. Beispiel: ["203.0.113.7/32"].
 # routing-quellen: URLs aus quellen als breite Routing-Quellen einstufen;
-# Proton-Routing ist immer so eingestuft. Neue unbekannte URLs zählen sonst als VPN.
+# Proton-Einstiegs- und Austrittsnetze zählen immer als Routing. Neue unbekannte URLs zählen sonst als VPN.
 # team-meldungen: Empfänger benötigen punish.message.vpn; vollständige IP/CIDRs
 # zusätzlich punish.alts. Logs enthalten vollständige IPs und Treffer.
 # Jeder vom VPN-Schutz abgelehnte Login wird geloggt und bei team-meldungen: true
@@ -3139,6 +3164,8 @@ alt-wache:
 vpn-schutz:
   aktiv: true
   modus: streng
+  fehlmeldungslink: ""
+  standardquellen-ergaenzen: true
   intervall-minuten: 360
   team-meldungen: true
   meldungs-cooldown-sekunden: 60
@@ -3157,6 +3184,19 @@ vpn-schutz:
     - "https://raw.githubusercontent.com/Joe12387/open-source-vpn-ip-lists/master/riseupvpn.txt"
     - "https://raw.githubusercontent.com/Joe12387/open-source-vpn-ip-lists/master/surfshark.txt"
     - "https://raw.githubusercontent.com/Joe12387/open-source-vpn-ip-lists/master/windscribe.txt"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/expressvpn.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/cyberghost.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/nordvpn.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/surfshark.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/protonvpn.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/mullvad.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/private-internet-access.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/windscribe.csv"
+    - "https://raw.githubusercontent.com/disposable/cloud-ip-ranges/master/csv/ipvanish.csv"
+    - "https://raw.githubusercontent.com/tn3w/ProtonVPN-IPs/master/protonvpn_ips.txt"
+    - "https://raw.githubusercontent.com/tn3w/ProtonVPN-IPs/master/protonvpn_ip_ranges.txt"
+    - "https://raw.githubusercontent.com/tn3w/Windscribe-IPs/master/windscribe_ips.txt"
+    - "https://feeds.netify.ai/samples/vpns/hide-me.txt"
   routing-quellen: []
   freigaben: []
 
@@ -4136,7 +4176,7 @@ Verstöße: %punish_verstoss_punkte%</pre>
   </ul>
 
   <h2 data-anchor="start-hook-fuer-linux-und-pelican-einrichten">Start-Hook für Linux und Pelican einrichten</h2>
-  <p>Wenn du von einer Version vor <code>v4.2.0</code> kommst, aktualisiere alle drei Module einmalig manuell auf <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.2">v4.6.2</a> und starte neu. Der bisherige Updater kann den neuen Ablauf noch nicht ausführen. Beim Start erzeugt der Proxy <code>plugins/update-pending/apply-update.sh</code>.</p>
+  <p>Wenn du von einer Version vor <code>v4.2.0</code> kommst, aktualisiere alle drei Module einmalig manuell auf <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.3">v4.6.3</a> und starte neu. Der bisherige Updater kann den neuen Ablauf noch nicht ausführen. Beim Start erzeugt der Proxy <code>plugins/update-pending/apply-update.sh</code>.</p>
   <p>Der Hook aktualisiert das PunishSystem-Plugin auf dem Velocity-Proxy vor dem Java-Start. Die Velocity-Serversoftware selbst wird dadurch nicht aktualisiert. In einem Netzwerk wird der Hook nur beim Velocity-Proxy eingerichtet; die Backends übernehmen ihre Bridge-Updates über den konfigurierten Server-Update-Ordner.</p>
   <ol class="steps">
     <li><strong>Skript auf dem Proxy prüfen</strong>
@@ -4232,7 +4272,7 @@ Verstöße: %punish_verstoss_punkte%</pre>
   </table></div>
 
   <h2 data-anchor="wer-sieht-ip-adressen">IP-Adressen in Prüfung, Anzeigen und Logs</h2>
-  <p>Der <a href="#/config-general/vpn-schutz">VPN-Schutz</a> prüft Verbindungs-IPs nur lokal im RAM. Für Listenupdates lädt er öffentliche Quelldateien von GitHub; Spieler-IPs werden dabei nicht übertragen. Die Listen enthalten Netzbereiche, keine Zuordnung zu Accounts.</p>
+  <p>Der <a href="#/config-general/vpn-schutz">VPN-Schutz</a> prüft Verbindungs-IPs nur lokal im RAM. Für Listenupdates lädt er öffentliche Quelldateien von GitHub und Netify; Spieler-IPs werden dabei nicht übertragen. Die Listen enthalten Netzbereiche, keine Zuordnung zu Accounts.</p>
   <p>VPN-Treffer-Logs enthalten Spielername, UUID, vollständige IP und CIDRs. Team-Meldungen brauchen <code>punish.message.vpn</code>; ohne <code>punish.alts</code> wird die IP gekürzt und der CIDR weggelassen. <code>/punish-vpn check &lt;IP&gt;</code> prüft nur die eingegebene Adresse und sucht keine Spieler-IP heraus.</p>
   <p>In Status, Bearbeitungsansichten, <code>/pscheck</code> und IP-Vorschlägen steuert <code>punish.alts</code> die vollständige Anzeige. Sonst erscheinen Kürzel wie <code>203.0.…</code> oder <code>2001:db8:…</code>; IP-Klickaktionen gibt es nur mit diesem Recht. Das ist keine vollständige Anonymisierung: IP-Befehle, History, Team-Broadcasts, Exporte und Logs können je nach Recht und Dateizugriff weiterhin IPs enthalten.</p>
 
@@ -4263,6 +4303,22 @@ Verstöße: %punish_verstoss_punkte%</pre>
 <section class="page" id="changelogVersions" data-id="changelog" data-group="Betrieb" data-title="Changelog">
   <h1>Changelog</h1>
 <div class="command-tools" role="search" aria-label="Versionen filtern"><label for="changelogFilter">Versionen filtern</label><div class="command-filter-row"><input id="changelogFilter" type="search" placeholder="Version, Stichwort oder Kategorie" autocomplete="off" spellcheck="false" aria-controls="changelogVersions" aria-describedby="changelogFilterHint"><button type="button" id="changelogReset">Zurücksetzen</button></div><p id="changelogFilterHint">Mehrere Begriffe grenzen die Treffer ein.</p><p id="changelogCount" role="status"></p></div><p id="changelogEmpty" class="empty" hidden>Keine passenden Treffer. Filter zurücksetzen.</p>
+<h2 class="cl-entry" data-anchor="v4-6-3" data-cats="sicherheit netzwerk"><span class="cl-ver">v4.6.3</span> <span class="cl-title">Mehr VPN-Quellen und Link für Fehlmeldungen</span></h2>
+<p><time datetime="2026-12-18">18.12.2026</time> · Stabile Version</p>
+<ul class="cl-highlights">
+  <li>Der Proxy prüft 27 statt 14 Standardquellen. Neue Listen erfassen unter anderem ExpressVPN, CyberGhost und Hide.me. Bitdefender VPN wird nur über Überschneidungen mit gelisteter VPN-Infrastruktur erfasst.</li>
+  <li>Im Modus <code>streng</code> sperrt der Proxy zusätzlich bekannte Proton-Austrittsnetze. Im Modus <code>ausgewogen</code> meldet er reine Netztreffer aus Routing-Quellen.</li>
+  <li>Mit <code>vpn-schutz.fehlmeldungslink</code> kannst du eine öffentliche HTTPS-Adresse unter der Ablehnung anzeigen lassen.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-6-3-details"><summary>Alle Änderungen zu v4.6.3 im Detail</summary>
+<ul>
+  <li>Neun CSV-Listen ergänzen aktive Einzeladressen von NordVPN, Surfshark, ExpressVPN, Proton VPN, CyberGhost, Mullvad, Private Internet Access, Windscribe und IPVanish. Ausgemusterte CSV-Einträge werden übersprungen.</li>
+  <li>Weitere Quellen liefern Hide.me-Adressen von Netify, Windscribe-Adressen sowie Proton-Austrittsadressen und deren /24-Netze. IP-Listen können Lücken und Fehlzuordnungen enthalten. Freigaben bleiben wirksam.</li>
+  <li>Bis zu 32 Quellen sind möglich. Bei Teilausfällen lädt die automatische Wiederholung nur fällige Listen. Die Prüfung bleibt lokal und erzeugt keinen dauerhaften Bann.</li>
+</ul>
+</details>
+<p>Aktualisiere Proxy und Bridges gemeinsam und starte sie neu. Unveränderte Standardlisten mit 3, 4 oder 14 URLs werden automatisch ergänzt, sofern du vorher in <code>config/general.yml</code> nicht <code>vpn-schutz.standardquellen-ergaenzen</code> auf <code>false</code> setzt. Ergänze eigene Listen bei Bedarf nach dem Handbuch. Prüfe anschließend <code>/punish-vpn status</code> und <code>/punish-vpn check &lt;IP&gt;</code>. Der Meldelink ist standardmäßig leer.</p>
+
 <h2 class="cl-entry" data-anchor="v4-6-2" data-cats="speicher netzwerk stabilitaet bedienung chatfilter update"><span class="cl-ver">v4.6.2</span> <span class="cl-title">Review-Korrekturen und klarere Doku</span></h2>
 <p><time datetime="2026-12-06">06.12.2026</time> · Stabile Version</p>
 <ul class="cl-highlights">

@@ -15,6 +15,8 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.InputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -22,6 +24,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 public final class VelocityKonfiguration implements Konfiguration {
 
@@ -127,6 +130,10 @@ public final class VelocityKonfiguration implements Konfiguration {
     }
 
     private void validiere() {
+        String fehlmeldungslink = holeText("vpn-schutz", "fehlmeldungslink", "").trim();
+        if (!fehlmeldungslink.isEmpty() && pruefeVpnFehlmeldungslink(fehlmeldungslink).isEmpty()) {
+            LOG.warn("vpn-schutz.fehlmeldungslink ist ungültig. Erwartet wird eine absolute HTTPS-URL ohne Zugangsdaten.");
+        }
         if (holeInt("verstoesse", "max-punkte", 6) < 1) {
             LOG.warn("verstoesse.max-punkte < 1 ist ungültig, nutze 1 als Minimum (config/general.yml).");
         }
@@ -370,6 +377,23 @@ public final class VelocityKonfiguration implements Konfiguration {
 
     public boolean vpnSchutzTeamMeldungen() {
         return Karten.wahr(abschnitt("vpn-schutz"), "team-meldungen", true);
+    }
+
+    public Optional<String> vpnSchutzFehlmeldungslink() {
+        return pruefeVpnFehlmeldungslink(holeText("vpn-schutz", "fehlmeldungslink", "").trim());
+    }
+
+    private static Optional<String> pruefeVpnFehlmeldungslink(String link) {
+        try {
+            URI uri = new URI(link);
+            if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
+                    && uri.getRawUserInfo() == null && uri.getPort() <= 65535) {
+                return Optional.of(link);
+            }
+        } catch (URISyntaxException e) {
+            return Optional.empty();
+        }
+        return Optional.empty();
     }
 
     public long vpnSchutzMeldungsCooldownSekunden() {

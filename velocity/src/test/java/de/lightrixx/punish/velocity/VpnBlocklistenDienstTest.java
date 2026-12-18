@@ -95,6 +95,71 @@ class VpnBlocklistenDienstTest {
     }
 
     @Test
+    void neueStandardquellenSperrenAktiveServerUndUnterscheidenRoutingAuchAusDemCache() {
+        when(config.vpnSchutzQuellen()).thenReturn(VpnBlocklistenDienst.STANDARD_QUELLEN);
+        var daten = new HashMap<URI, byte[]>();
+        int nummer = 0;
+        for (String url : VpnAnbieterListen.ANBIETER.keySet()) {
+            daten.put(URI.create(url), bytes("Type,Address,RetiredAt\nIPv4,192.0.2." + ++nummer
+                    + "/32,\nIPv4,192.0.2.10/32,2026-01-01T00:00:00Z\n"));
+        }
+        var hide = URI.create("https://feeds.netify.ai/samples/vpns/hide-me.txt");
+        daten.put(hide, bytes("2001:db8:abcd::/64\n"));
+        daten.put(URI.create("https://raw.githubusercontent.com/tn3w/ProtonVPN-IPs/master/protonvpn_ip_ranges.txt"),
+                bytes("203.0.113.0/24\n"));
+        daten.put(URI.create("https://raw.githubusercontent.com/tn3w/ProtonVPN-IPs/master/protonvpn_ips.txt"),
+                bytes("203.0.113.2\n"));
+        daten.put(URI.create("https://raw.githubusercontent.com/tn3w/Windscribe-IPs/master/windscribe_ips.txt"),
+                bytes("198.51.100.10\n"));
+        try (var dienst = dienst(q -> daten.getOrDefault(q, bytes("198.51.100.1")))) {
+            dienst.neuLaden();
+            dienst.aktualisieren();
+            assertEquals(27, dienst.status().bereit());
+            assertTrue(dienst.gesperrt("203.0.113.1"));
+            daten.put(hide, bytes("2001:db8::/32"));
+            dienst.aktualisieren();
+            assertFalse(dienst.gesperrt("2001:db8:aaaa::1"));
+        }
+        when(config.vpnSchutzModus()).thenReturn("ausgewogen");
+        try (var dienst = dienst(q -> { throw new IOException("offline"); })) {
+            dienst.neuLaden();
+            for (int i = 1; i <= 9; i++) {
+                assertTrue(dienst.gesperrt("192.0.2." + i));
+            }
+            assertFalse(dienst.gesperrt("192.0.2.10"));
+            assertTrue(dienst.gesperrt("2001:db8:abcd::1"));
+            assertTrue(dienst.gesperrt("198.51.100.10"));
+            assertTrue(dienst.gesperrt("203.0.113.2"));
+            assertEquals(VpnBlocklistenDienst.Aktion.MELDEN, dienst.pruefe("203.0.113.1").aktion());
+        }
+    }
+
+    @Test
+    void wiederholtNurFehlgeschlageneDownloadsBisZumRegulaerenTermin() {
+        when(config.vpnSchutzQuellen()).thenReturn(List.of(QUELLE.toString(), ZWEITE_QUELLE.toString()));
+        var zeit = new java.util.concurrent.atomic.AtomicLong(1000);
+        var aufrufe = new HashMap<URI, Integer>();
+        try (var dienst = new VpnBlocklistenDienst(config, mock(Logger.class), ordner, q -> {
+            int anzahl = aufrufe.merge(q, 1, Integer::sum);
+            if (q.equals(ZWEITE_QUELLE) && anzahl == 1) {
+                throw new IOException("offline");
+            }
+            return bytes("192.0.2.1");
+        }, pool, zeit::get)) {
+            dienst.neuLaden();
+            var job = ArgumentCaptor.forClass(Runnable.class);
+            verify(pool).scheduleWithFixedDelay(job.capture(), eq(0L), eq(1L), eq(TimeUnit.MINUTES));
+            job.getValue().run();
+            zeit.addAndGet(TimeUnit.MINUTES.toMillis(5));
+            job.getValue().run();
+            assertEquals(Map.of(QUELLE, 1, ZWEITE_QUELLE, 2), aufrufe);
+            zeit.addAndGet(TimeUnit.MINUTES.toMillis(355));
+            job.getValue().run();
+            assertEquals(Map.of(QUELLE, 2, ZWEITE_QUELLE, 2), aufrufe);
+        }
+    }
+
+    @Test
     void protonRoutingQuelleErfasstGemeldeteIpUndErlaubtGezielteAusnahmen() {
         when(config.vpnSchutzQuellen()).thenReturn(VpnBlocklistenDienst.STANDARD_QUELLEN);
         try (var dienst = dienst(q -> {
@@ -286,11 +351,13 @@ class VpnBlocklistenDienstTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"http://raw.githubusercontent.com/test/vpn/main/ips.txt",
+            "https://feeds.netify.ai/samples/vpns/andere.txt",
+            "https://feeds.netify.ai/samples/vpns/hide-me.txt?test",
             "https://example.com/ips.txt", "https://github.com/test/vpn/blob/main/ips.txt",
             "https://user@raw.githubusercontent.com/test/vpn/main/ips.txt",
             "https://raw.githubusercontent.com:444/test/vpn/main/ips.txt",
             "https://raw.githubusercontent.com/test/vpn/main/ips.txt?format=text"})
-    void nurDirekteGitHubHttpsQuellenWerdenAkzeptiert(String url) {
+    void unzulaessigeQuellenWerdenAbgelehnt(String url) {
         assertThrows(IllegalArgumentException.class, () -> VpnBlocklistenDienst.pruefeQuelle(url));
     }
 

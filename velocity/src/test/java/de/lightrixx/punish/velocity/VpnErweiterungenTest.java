@@ -16,6 +16,9 @@ import de.lightrixx.punish.service.TimeoutService;
 import de.lightrixx.punish.storage.BanRepository;
 import de.lightrixx.punish.storage.PlayerCache;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -310,5 +313,56 @@ class VpnErweiterungenTest {
         assertEquals(List.of(VPN.toString()), echt.vpnSchutzQuellen());
         assertTrue(echt.vpnSchutzTeamMeldungen());
         assertEquals(60L, echt.vpnSchutzMeldungsCooldownSekunden());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            '  https://support.example/vpn?grund=fehler&sprache=de  ' | https://support.example/vpn?grund=fehler&sprache=de
+            '' |
+            '  ' |
+            /vpn |
+            http://support.example/vpn |
+            https:///vpn |
+            https://konto@support.example/vpn |
+            https://support.example/vpn% |
+            https://support.example:65536/vpn |
+            """)
+    void vpnAblehnungZeigtGueltigenFehlmeldungslinkAlsEigeneZeile(String einstellung, String link)
+            throws Exception {
+        var proxy = mock(ProxyServer.class);
+        var echt = new VelocityKonfiguration(proxy, ordner.toFile());
+        echt.sicherstellen();
+        Files.writeString(ordner.resolve("config/general.yml"),
+                "vpn-schutz:\n  fehlmeldungslink: \"" + einstellung + "\"\n  team-meldungen: false\n");
+        Files.writeString(ordner.resolve("config/messages.yml"), "messages:\n  vpn-gesperrt: \"<red>Eigener VPN-Hinweis\"\n");
+        echt.laden();
+        var nachrichten = new MessageService(echt);
+        var listener = new StrafListener(proxy, mock(Logger.class), mock(PlayerCache.class), mock(BanService.class),
+                mock(IpBanService.class), mock(TimeoutService.class), mock(MuteService.class),
+                mock(AutoBannService.class), echt, nachrichten, mock(AuftragsPlaner.class),
+                mock(BanRepository.class), mock(BrueckenKanal.class));
+        var spieler = mock(Player.class);
+        when(spieler.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(spieler.getUsername()).thenReturn("Spieler");
+        when(spieler.getRemoteAddress()).thenReturn(new InetSocketAddress(InetAddress.getByName("190.2.154.240"), 25565));
+        try (var dienst = dienst(q -> bytes("190.2.128.0/19"))) {
+            dienst.neuLaden();
+            dienst.aktualisieren();
+            listener.setVpnBlocklistenDienst(dienst);
+            var event = new LoginEvent(spieler);
+            listener.onLogin(event);
+            assertFalse(event.getResult().isAllowed());
+            Component grund = event.getResult().getReasonComponent().orElseThrow();
+            String text = PlainTextComponentSerializer.plainText().serialize(grund);
+            if (link == null) {
+                assertEquals("Eigener VPN-Hinweis", text);
+                assertEquals(nachrichten.komponenteOhnePraefix(MessageKeys.VPN_GESPERRT, Map.of()), grund);
+            } else {
+                assertEquals("Eigener VPN-Hinweis\n" + link, text);
+                var linkKomponente = assertInstanceOf(TextComponent.class, grund.children().getLast());
+                assertEquals(link, linkKomponente.content());
+                assertEquals(ClickEvent.openUrl(link), linkKomponente.clickEvent());
+            }
+        }
     }
 }
