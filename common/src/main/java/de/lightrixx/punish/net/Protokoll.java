@@ -458,47 +458,19 @@ public final class Protokoll {
     }
 
     public static byte[] muteSync(List<MuteEintrag> eintraege) throws IOException {
-        List<MuteEintrag> liste = eintraege == null ? List.of() : eintraege;
-        return nachricht(MUTE_SYNC, out -> {
-            out.writeInt(liste.size());
-            for (MuteEintrag eintrag : liste) {
-                schreibeMute(out, eintrag);
-            }
-        });
+        return StrafSyncProtokoll.schreiben(MUTE_SYNC, eintraege, Protokoll::schreibeMute);
     }
 
     public static List<MuteEintrag> leseMuteSync(DataInput in) throws IOException {
-        int anzahl = in.readInt();
-        if (anzahl < 0 || anzahl > 100000) {
-            throw new IOException("Ungültige Mute-Anzahl: " + anzahl);
-        }
-        List<MuteEintrag> liste = new ArrayList<>(Math.min(anzahl, 1024));
-        for (int i = 0; i < anzahl; i++) {
-            liste.add(leseMute(in));
-        }
-        return liste;
+        return StrafSyncProtokoll.lesen(in, "Mute", Protokoll::leseMute);
     }
 
     public static byte[] ipMuteSync(List<IpMuteEintrag> eintraege) throws IOException {
-        List<IpMuteEintrag> liste = eintraege == null ? List.of() : eintraege;
-        return nachricht(IP_MUTE_SYNC, out -> {
-            out.writeInt(liste.size());
-            for (IpMuteEintrag eintrag : liste) {
-                schreibeIpMute(out, eintrag);
-            }
-        });
+        return StrafSyncProtokoll.schreiben(IP_MUTE_SYNC, eintraege, Protokoll::schreibeIpMute);
     }
 
     public static List<IpMuteEintrag> leseIpMuteSync(DataInput in) throws IOException {
-        int anzahl = in.readInt();
-        if (anzahl < 0 || anzahl > 100000) {
-            throw new IOException("Ungültige IP-Mute-Anzahl: " + anzahl);
-        }
-        List<IpMuteEintrag> liste = new ArrayList<>(Math.min(anzahl, 1024));
-        for (int i = 0; i < anzahl; i++) {
-            liste.add(leseIpMute(in));
-        }
-        return liste;
+        return StrafSyncProtokoll.lesen(in, "IP-Mute", Protokoll::leseIpMute);
     }
 
     public static List<String> leseIpListe(DataInput in) throws IOException {
@@ -662,69 +634,27 @@ public final class Protokoll {
     }
 
     public static byte[] banSync(List<BanEintrag> eintraege) throws IOException {
-        List<BanEintrag> liste = eintraege == null ? List.of() : eintraege;
-        return nachricht(BAN_SYNC, out -> {
-            out.writeInt(liste.size());
-            for (BanEintrag eintrag : liste) {
-                schreibeBan(out, eintrag);
-            }
-        });
+        return StrafSyncProtokoll.schreiben(BAN_SYNC, eintraege, Protokoll::schreibeBan);
     }
 
     public static List<BanEintrag> leseBanSync(DataInput in) throws IOException {
-        int anzahl = in.readInt();
-        if (anzahl < 0 || anzahl > 100000) {
-            throw new IOException("Ungültige Ban-Anzahl: " + anzahl);
-        }
-        List<BanEintrag> liste = new ArrayList<>(Math.min(anzahl, 1024));
-        for (int i = 0; i < anzahl; i++) {
-            liste.add(leseBan(in));
-        }
-        return liste;
+        return StrafSyncProtokoll.lesen(in, "Ban", Protokoll::leseBan);
     }
 
     public static byte[] timeoutSync(List<TimeoutEintrag> eintraege) throws IOException {
-        List<TimeoutEintrag> liste = eintraege == null ? List.of() : eintraege;
-        return nachricht(TIMEOUT_SYNC, out -> {
-            out.writeInt(liste.size());
-            for (TimeoutEintrag eintrag : liste) {
-                schreibeTimeout(out, eintrag);
-            }
-        });
+        return StrafSyncProtokoll.schreiben(TIMEOUT_SYNC, eintraege, Protokoll::schreibeTimeout);
     }
 
     public static List<TimeoutEintrag> leseTimeoutSync(DataInput in) throws IOException {
-        int anzahl = in.readInt();
-        if (anzahl < 0 || anzahl > 100000) {
-            throw new IOException("Ungültige Timeout-Anzahl: " + anzahl);
-        }
-        List<TimeoutEintrag> liste = new ArrayList<>(Math.min(anzahl, 1024));
-        for (int i = 0; i < anzahl; i++) {
-            liste.add(leseTimeout(in));
-        }
-        return liste;
+        return StrafSyncProtokoll.lesen(in, "Timeout", Protokoll::leseTimeout);
     }
 
     public static byte[] freezeSync(List<FreezeEintrag> eintraege) throws IOException {
-        List<FreezeEintrag> liste = eintraege == null ? List.of() : eintraege;
-        return nachricht(FREEZE_SYNC, out -> {
-            out.writeInt(liste.size());
-            for (FreezeEintrag eintrag : liste) {
-                schreibeFreeze(out, eintrag);
-            }
-        });
+        return StrafSyncProtokoll.schreiben(FREEZE_SYNC, eintraege, Protokoll::schreibeFreeze);
     }
 
     public static List<FreezeEintrag> leseFreezeSync(DataInput in) throws IOException {
-        int anzahl = in.readInt();
-        if (anzahl < 0 || anzahl > 100000) {
-            throw new IOException("Ungültige Freeze-Anzahl: " + anzahl);
-        }
-        List<FreezeEintrag> liste = new ArrayList<>(Math.min(anzahl, 1024));
-        for (int i = 0; i < anzahl; i++) {
-            liste.add(leseFreeze(in));
-        }
-        return liste;
+        return StrafSyncProtokoll.lesen(in, "Freeze", Protokoll::leseFreeze);
     }
 
     public record BefehlsAuftrag(UUID alsUuid, String zeile) {

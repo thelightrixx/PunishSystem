@@ -4,12 +4,12 @@
   <parent>
     <groupId>de.lightrixx</groupId>
     <artifactId>punish-parent</artifactId>
-    <version>v4.6.3</version>
+    <version>v4.6.4</version>
   </parent>
   <artifactId>punish-bridge</artifactId>
   <packaging>jar</packaging>
   <name>PunishSystem (Bridge)</name>
-  <description>Dünnes Backend-Plugin: Mute-Enforcement, keine eigene Logik.</description>
+  <description>Backend für Paper/Purpur ab 26.1 mit Strafdurchsetzung, Befehls-Tunnel, Menüs, Chatfilter und PlaceholderAPI-Anbindung.</description>
   <repositories>
     <repository>
       <id>extendedclip</id>
@@ -55,21 +55,6 @@
       <groupId>com.microsoft.onnxruntime</groupId>
       <artifactId>onnxruntime</artifactId>
       <version>${onnx.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>org.junit.jupiter</groupId>
-      <artifactId>junit-jupiter</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.junit.jupiter</groupId>
-      <artifactId>junit-jupiter-params</artifactId>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>org.mockito</groupId>
-      <artifactId>mockito-core</artifactId>
-      <scope>test</scope>
     </dependency>
   </dependencies>
   <build>
@@ -128,9 +113,7 @@
                     <exclude>de/lightrixx/punish/storage/mysql/YamlNachMysqlMigrator.class</exclude>
                   </excludes>
                 </filter>
-                <!-- Nur Server-Natives für ONNX bündeln (linux-x64 + win-x64).
-                                     osx-*, linux-aarch64 und dSYM-Debugsymbole fliegen raus:
-                                     deutlich kleineres Bridge-Jar, KI läuft dort weiter, wo Server laufen. -->
+                <!-- Die optionale ONNX-Laufzeit wird für Linux und Windows auf x64 gebündelt. -->
                 <filter>
                   <artifact>com.microsoft.onnxruntime:onnxruntime</artifact>
                   <excludes>

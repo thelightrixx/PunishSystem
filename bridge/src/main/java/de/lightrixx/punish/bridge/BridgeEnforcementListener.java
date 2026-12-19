@@ -739,7 +739,7 @@ public final class BridgeEnforcementListener implements Listener {
         }
         if (eingefroren) {
             try {
-                event.getVehicle().teleport(event.getFrom());
+                BridgePlattform.setzeFahrzeugZurueck(event.getVehicle(), event.getFrom());
             } catch (Exception e) {
                 LOG.debug("Freeze-Fahrzeug konnte nicht zurückgesetzt werden.", e);
             }

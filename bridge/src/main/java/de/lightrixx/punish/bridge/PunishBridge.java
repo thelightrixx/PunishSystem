@@ -172,7 +172,6 @@ public final class PunishBridge extends JavaPlugin {
         kanalClient.mitReloadHandler(this::planeChatfilterReload);
         kanalClient.mitSteuerungsHandler(this::wendeChatfilterSteuerungAn);
         kanalClient.mitWortHandler(this::fuegeChatfilterWortHinzu);
-        kanalClient.mitVariante("bridge");
         kanalClient.setUpdateStand(liesPluginVersion());
         try {
             kanalClient.setTunnelSecret(config.tunnelSecret());

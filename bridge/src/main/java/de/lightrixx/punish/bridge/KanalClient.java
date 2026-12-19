@@ -43,7 +43,7 @@ public final class KanalClient implements PluginMessageListener {
     private volatile String modellStandVocab = "";
     private volatile de.lightrixx.punish.bridge.TextEmpfaenger textEmpfaenger;
     private volatile String textStand = "";
-    private volatile String variante = "";
+    private volatile String variante = BridgePlattform.VARIANTE;
     private volatile de.lightrixx.punish.bridge.JarEmpfaenger updateEmpfaenger;
     private volatile String updateStandVersion = "";
     private volatile byte[] proxyZuBridgeSchluessel;

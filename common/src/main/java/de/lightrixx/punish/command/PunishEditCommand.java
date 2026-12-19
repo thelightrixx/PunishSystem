@@ -14,10 +14,10 @@ import de.lightrixx.punish.model.VerstossRecord;
 import de.lightrixx.punish.model.VerstossStufe;
 import de.lightrixx.punish.model.WarnRecord;
 import de.lightrixx.punish.service.BanService;
-import de.lightrixx.punish.service.Limits;
 import de.lightrixx.punish.service.IpBanService;
 import de.lightrixx.punish.service.IpMuteService;
 import de.lightrixx.punish.service.IpTimeoutService;
+import de.lightrixx.punish.service.Limits;
 import de.lightrixx.punish.service.MessageService;
 import de.lightrixx.punish.service.MuteService;
 import de.lightrixx.punish.service.NoteService;
@@ -26,12 +26,9 @@ import de.lightrixx.punish.service.TimeoutService;
 import de.lightrixx.punish.service.VerstossService;
 import de.lightrixx.punish.service.WarnService;
 import de.lightrixx.punish.storage.PlayerCache;
-import de.lightrixx.punish.util.MiniMessageUtil;
-import de.lightrixx.punish.util.TabHinweis;
 import de.lightrixx.punish.util.TimeParser;
 import de.lightrixx.punish.util.ZeitFormat;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -39,36 +36,47 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-@SuppressWarnings("checkstyle:parameternumber")
 public final class PunishEditCommand extends PunishCommand {
 
-    private static final String MODUS_SHOW = "show";
+    static final String MODUS_SHOW = "show";
 
-    private static final String TYP_VERSTOSS = "verstoss";
-    private static final String TYP_WARN = "warn";
-    private static final String TYP_NOTE = "note";
-    private static final String TYP_BAN = "ban";
-    private static final String TYP_MUTE = "mute";
-    private static final String TYP_TIMEOUT = "timeout";
-    private static final String TYP_BAN_IP = "ban-ip";
-    private static final String TYP_MUTE_IP = "mute-ip";
-    private static final String TYP_TIMEOUT_IP = "timeout-ip";
+    static final String TYP_VERSTOSS = "verstoss";
+    static final String TYP_WARN = "warn";
+    static final String TYP_NOTE = "note";
+    static final String TYP_BAN = "ban";
+    static final String TYP_MUTE = "mute";
+    static final String TYP_TIMEOUT = "timeout";
+    static final String TYP_BAN_IP = "ban-ip";
+    static final String TYP_MUTE_IP = "mute-ip";
+    static final String TYP_TIMEOUT_IP = "timeout-ip";
 
-    private static final List<String> TYPEN = List.of(
-            TYP_VERSTOSS, TYP_WARN, TYP_NOTE,
-            TYP_BAN, TYP_MUTE, TYP_TIMEOUT,
-            TYP_BAN_IP, TYP_MUTE_IP, TYP_TIMEOUT_IP);
+    public record Dienste(
+            VerstossService verstossService,
+            WarnService warnService,
+            NoteService noteService,
+            BanService banService,
+            MuteService muteService,
+            TimeoutService timeoutService,
+            IpBanService ipBanService,
+            IpMuteService ipMuteService,
+            IpTimeoutService ipTimeoutService) {
+        public Dienste {
+            Objects.requireNonNull(verstossService, "Der VerstossService darf nicht null sein.");
+            Objects.requireNonNull(warnService, "Der WarnService darf nicht null sein.");
+            Objects.requireNonNull(noteService, "Der NoteService darf nicht null sein.");
+            Objects.requireNonNull(banService, "Der BanService darf nicht null sein.");
+            Objects.requireNonNull(muteService, "Der MuteService darf nicht null sein.");
+            Objects.requireNonNull(timeoutService, "Der TimeoutService darf nicht null sein.");
+            Objects.requireNonNull(ipBanService, "Der IpBanService darf nicht null sein.");
+            Objects.requireNonNull(ipMuteService, "Der IpMuteService darf nicht null sein.");
+            Objects.requireNonNull(ipTimeoutService, "Der IpTimeoutService darf nicht null sein.");
+        }
+    }
 
-    private final VerstossService verstossService;
-    private final WarnService warnService;
-    private final NoteService noteService;
-    private final BanService banService;
-    private final MuteService muteService;
-    private final TimeoutService timeoutService;
-    private final IpBanService ipBanService;
-    private final IpMuteService ipMuteService;
-    private final IpTimeoutService ipTimeoutService;
+    private final Dienste dienste;
     private final PunishEditEingaben eingaben;
+    private final PunishEditAnzeige anzeige;
+    private final PunishEditVorschlaege vorschlaege;
 
     @SuppressWarnings("checkstyle:parameternumber")
     public PunishEditCommand(MessageService messageService,
@@ -87,18 +95,25 @@ public final class PunishEditCommand extends PunishCommand {
                              TimeParser timeParser,
                              AuftragsPlaner taskScheduler,
                              SpielerVerzeichnis verzeichnis) {
+        this(messageService, configManager, protectionService, playerCache, timeParser, taskScheduler, verzeichnis,
+                new Dienste(verstossService, warnService, noteService, banService, muteService, timeoutService,
+                        ipBanService, ipMuteService, ipTimeoutService));
+    }
+
+    public PunishEditCommand(MessageService messageService,
+                             Konfiguration configManager,
+                             ProtectionService protectionService,
+                             PlayerCache playerCache,
+                             TimeParser timeParser,
+                             AuftragsPlaner taskScheduler,
+                             SpielerVerzeichnis verzeichnis,
+                             Dienste dienste) {
         super(messageService, configManager, protectionService, playerCache, taskScheduler,
                 Objects.requireNonNull(verzeichnis, "Das Spielerverzeichnis darf nicht null sein."));
-        this.verstossService = Objects.requireNonNull(verstossService, "Der VerstossService darf nicht null sein.");
-        this.warnService = Objects.requireNonNull(warnService, "Der WarnService darf nicht null sein.");
-        this.noteService = Objects.requireNonNull(noteService, "Der NoteService darf nicht null sein.");
-        this.banService = Objects.requireNonNull(banService, "Der BanService darf nicht null sein.");
-        this.muteService = Objects.requireNonNull(muteService, "Der MuteService darf nicht null sein.");
-        this.timeoutService = Objects.requireNonNull(timeoutService, "Der TimeoutService darf nicht null sein.");
-        this.ipBanService = Objects.requireNonNull(ipBanService, "Der IpBanService darf nicht null sein.");
-        this.ipMuteService = Objects.requireNonNull(ipMuteService, "Der IpMuteService darf nicht null sein.");
-        this.ipTimeoutService = Objects.requireNonNull(ipTimeoutService, "Der IpTimeoutService darf nicht null sein.");
+        this.dienste = Objects.requireNonNull(dienste, "Die Edit-Dienste dürfen nicht null sein.");
         this.eingaben = new PunishEditEingaben(timeParser);
+        this.anzeige = new PunishEditAnzeige(this, dienste, eingaben);
+        this.vorschlaege = new PunishEditVorschlaege(this, dienste);
     }
 
     @Override
@@ -141,6 +156,10 @@ public final class PunishEditCommand extends PunishCommand {
                     || sender.hatRecht(Permissions.PUNISH_MUTEIP.node())
                     || sender.hatRecht(Permissions.PUNISH_TIMEOUTIP.node());
         }
+        return hatTypRecht(sender, typ);
+    }
+
+    static boolean hatTypRecht(BefehlsSender sender, String typ) {
         return switch (typ) {
             case TYP_VERSTOSS -> sender.hatRecht(Permissions.PUNISH_VERSTOSS.node())
                     || sender.hatRecht(Permissions.PUNISH_VERSTOSS_EDIT.node());
@@ -170,7 +189,7 @@ public final class PunishEditCommand extends PunishCommand {
             return;
         }
         if (MODUS_SHOW.equalsIgnoreCase(bereinigt[0])) {
-            verarbeitenShow(sender, ohneErstes(bereinigt), scopeSelektor);
+            anzeige.anzeigen(sender, ohneErstes(bereinigt), scopeSelektor);
             return;
         }
         String typ = normalisiereTyp(bereinigt[0]);
@@ -179,451 +198,6 @@ public final class PunishEditCommand extends PunishCommand {
             return;
         }
         verarbeitenEdit(sender, typ, ohneErstes(bereinigt), scopeSelektor, silent);
-    }
-
-    private void verarbeitenShow(BefehlsSender sender, String[] args, ServerScope scope) {
-        if (args.length < 2) {
-            messageService.senden(sender, MessageKeys.SYNTAX_PUNISH_EDIT);
-            return;
-        }
-        String typ = normalisiereTyp(args[0]);
-        if (typ == null) {
-            messageService.senden(sender, MessageKeys.SYNTAX_PUNISH_EDIT);
-            return;
-        }
-        switch (typ) {
-            case TYP_VERSTOSS -> zeigeVerstoss(sender, args[1], args.length >= 3 ? args[2] : null);
-            case TYP_WARN -> zeigeWarn(sender, args[1], args.length >= 3 ? args[2] : null);
-            case TYP_NOTE -> zeigeNotiz(sender, args[1], args.length >= 3 ? args[2] : null);
-            case TYP_BAN -> zeigeBan(sender, args[1], scope);
-            case TYP_MUTE -> zeigeMute(sender, args[1], scope);
-            case TYP_TIMEOUT -> zeigeTimeout(sender, args[1], scope);
-            case TYP_BAN_IP -> zeigeBanIp(sender, args[1], scope);
-            case TYP_MUTE_IP -> zeigeMuteIp(sender, args[1], scope);
-            case TYP_TIMEOUT_IP -> zeigeTimeoutIp(sender, args[1], scope);
-            default -> messageService.senden(sender, MessageKeys.SYNTAX_PUNISH_EDIT);
-        }
-    }
-
-    private boolean schutzBlockiertAnzeige(BefehlsSender sender, CachedPlayer spieler) {
-        sendeSchutzHinweis(sender, spieler.name(), schutzErgebnis(spieler.uuid()));
-        return false;
-    }
-
-    private void zeigeVerstoss(BefehlsSender sender, String zielName, String nummerRoh) {
-        Optional<CachedPlayer> ziel = zielAufloesen(zielName);
-        if (ziel.isEmpty()) {
-            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", zielName));
-            return;
-        }
-        CachedPlayer spieler = ziel.get();
-        if (schutzBlockiertAnzeige(sender, spieler)) {
-            return;
-        }
-        List<VerstossRecord> alle;
-        try {
-            alle = verstossService.findeVerstoesse(spieler.uuid());
-        } catch (Exception e) {
-            LOG.warn("Punish-Edit-Show Verstöße für {} fehlgeschlagen.", spieler.uuid(), e);
-            return;
-        }
-        if (alle == null || alle.isEmpty()) {
-            messageService.senden(sender, MessageKeys.VERSTOESSE_LEER, Map.of("spieler", spieler.name()));
-            return;
-        }
-        var mini = MiniMessageUtil.miniMessage();
-        List<net.kyori.adventure.text.Component> zeilen = new ArrayList<>();
-        if (nummerRoh != null && !nummerRoh.isBlank()) {
-            Optional<Integer> nummer = eingaben.parseNummer(nummerRoh);
-            if (nummer.isEmpty()) {
-                messageService.senden(sender, MessageKeys.NUMMER_UNGUELTIG, Map.of("nummer", nummerRoh));
-                return;
-            }
-            VerstossRecord treffer = null;
-            for (VerstossRecord v : alle) {
-                if (v != null && v.nummer() == nummer.get()) {
-                    treffer = v;
-                    break;
-                }
-            }
-            if (treffer == null) {
-                messageService.senden(sender, MessageKeys.VERSTOSS_NICHT_GEFUNDEN,
-                        Map.of("spieler", spieler.name(), "id", String.valueOf(nummer.get())));
-                return;
-            }
-            zeilen.add(messageService.mitPraefix(mini.deserialize("<yellow>Verstoß <white>#" + treffer.nummer()
-                    + "<yellow> von <white>" + mini.escapeTags(spieler.name()))));
-            zeilen.add(mini.deserialize("<gray>Stufe: <white>" + mini.escapeTags(treffer.stufe().schluessel())
-                    + " <gray>Grund: <white>" + mini.escapeTags(treffer.grund())));
-            zeilen.add(mini.deserialize("<gray>Von <white>" + mini.escapeTags(treffer.ausfuehrer())
-                    + " <gray>am <white>" + mini.escapeTags(ZeitFormat.formatZeitpunkt(treffer.erstelltAm()))
-                    + " <gray>(Datum/Ausführer sind gesperrt)"));
-            String basis = "/punish-edit verstoss " + spieler.name() + " " + treffer.nummer() + " ";
-            zeilen.add(mini.deserialize("<gray>Klick: ")
-                    .append(mini.deserialize("<green>[Grund ändern]")
-                            .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(basis + "grund="))
-                            .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                                    mini.deserialize("<gray>Grund ändern"))))
-                    .append(mini.deserialize(" <yellow>[Level ändern]")
-                            .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(basis + "level="))
-                            .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                                    mini.deserialize("<gray>Level ändern")))));
-            messageService.sendeBlock(sender, zeilen);
-            return;
-        }
-        zeilen.add(messageService.mitPraefix(
-                mini.deserialize("<gray>Verstöße von <white>" + mini.escapeTags(spieler.name()) + "<gray>:")));
-        alle.stream()
-                .filter(Objects::nonNull)
-                .sorted(java.util.Comparator.comparingInt(VerstossRecord::nummer).reversed())
-                .limit(10)
-                .forEach(v -> {
-                    String kennung = de.lightrixx.punish.model.VerstossKennung.kennung(v);
-                    String vorschlag = "/punish-edit show verstoss " + spieler.name() + " " + v.nummer();
-                    zeilen.add(mini.deserialize("<gray>#<white>" + v.nummer() + "<gray> ["
-                                    + mini.escapeTags(v.stufe().schluessel()) + "] <white>"
-                                    + mini.escapeTags(kennung))
-                            .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                                    mini.deserialize("<gray>Klicken für Details")))
-                            .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(vorschlag)));
-                });
-        messageService.sendeBlock(sender, zeilen);
-    }
-
-    private void zeigeWarn(BefehlsSender sender, String zielName, String nummerRoh) {
-        Optional<CachedPlayer> ziel = zielAufloesen(zielName);
-        if (ziel.isEmpty()) {
-            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", zielName));
-            return;
-        }
-        CachedPlayer spieler = ziel.get();
-        if (schutzBlockiertAnzeige(sender, spieler)) {
-            return;
-        }
-        List<WarnRecord> alle;
-        try {
-            alle = warnService.findeWarns(spieler.uuid());
-        } catch (Exception e) {
-            LOG.warn("Punish-Edit-Show Warns für {} fehlgeschlagen.", spieler.uuid(), e);
-            return;
-        }
-        if (alle == null || alle.isEmpty()) {
-            messageService.senden(sender, MessageKeys.WARNS_LEER, Map.of("spieler", spieler.name()));
-            return;
-        }
-        var mini = MiniMessageUtil.miniMessage();
-        if (nummerRoh != null && !nummerRoh.isBlank()) {
-            Optional<Integer> nummer = eingaben.parseNummer(nummerRoh);
-            if (nummer.isEmpty()) {
-                messageService.senden(sender, MessageKeys.NUMMER_UNGUELTIG, Map.of("nummer", nummerRoh));
-                return;
-            }
-            WarnRecord treffer = null;
-            for (WarnRecord w : alle) {
-                if (w != null && w.nummer() == nummer.get()) {
-                    treffer = w;
-                    break;
-                }
-            }
-            if (treffer == null) {
-                messageService.senden(sender, MessageKeys.WARN_NICHT_GEFUNDEN,
-                        Map.of("spieler", spieler.name(), "id", String.valueOf(nummer.get())));
-                return;
-            }
-            List<net.kyori.adventure.text.Component> zeilen = new ArrayList<>();
-            zeilen.add(messageService.mitPraefix(mini.deserialize("<yellow>Warnung <white>#" + treffer.nummer()
-                    + "<yellow> für <white>" + mini.escapeTags(spieler.name()))));
-            zeilen.add(mini.deserialize("<gray>Grund: <white>" + mini.escapeTags(treffer.grund())));
-            zeilen.add(mini.deserialize("<gray>Von <white>" + mini.escapeTags(treffer.ausfuehrer())
-                    + " <gray>am <white>" + mini.escapeTags(ZeitFormat.formatZeitpunkt(treffer.erstelltAm()))));
-            String basis = "/punish-edit warn " + spieler.name() + " " + treffer.nummer() + " grund=";
-            zeilen.add(mini.deserialize("<green>[Grund ändern]")
-                    .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(basis))
-                    .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                            mini.deserialize("<gray>Klicken zum Übernehmen"))));
-            messageService.sendeBlock(sender, zeilen);
-            return;
-        }
-        List<net.kyori.adventure.text.Component> zeilen = new ArrayList<>();
-        zeilen.add(messageService.mitPraefix(
-                mini.deserialize("<gray>Warnungen von <white>" + mini.escapeTags(spieler.name()) + "<gray>:")));
-        alle.stream().filter(Objects::nonNull)
-                .sorted(java.util.Comparator.comparingInt(WarnRecord::nummer).reversed()).limit(10)
-                .forEach(w -> zeilen.add(mini.deserialize("<gray>#<white>" + w.nummer() + "<gray> – <white>"
-                                + mini.escapeTags(WarnCommand.vorschau(w)))
-                        .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                                mini.deserialize("<gray>Klicken für Details")))
-                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(
-                                "/punish-edit show warn " + spieler.name() + " " + w.nummer()))));
-        messageService.sendeBlock(sender, zeilen);
-    }
-
-    private void zeigeNotiz(BefehlsSender sender, String zielName, String nummerRoh) {
-        Optional<CachedPlayer> ziel = zielAufloesen(zielName);
-        if (ziel.isEmpty()) {
-            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", zielName));
-            return;
-        }
-        CachedPlayer spieler = ziel.get();
-        if (schutzBlockiertAnzeige(sender, spieler)) {
-            return;
-        }
-        List<NoteRecord> alle;
-        try {
-            alle = noteService.findeNotizen(spieler.uuid());
-        } catch (Exception e) {
-            LOG.warn("Punish-Edit-Show Notizen für {} fehlgeschlagen.", spieler.uuid(), e);
-            return;
-        }
-        if (alle == null || alle.isEmpty()) {
-            messageService.senden(sender, MessageKeys.NOTIZEN_LEER, Map.of("spieler", spieler.name()));
-            return;
-        }
-        var mini = MiniMessageUtil.miniMessage();
-        if (nummerRoh != null && !nummerRoh.isBlank()) {
-            Optional<Integer> nummer = eingaben.parseNummer(nummerRoh);
-            if (nummer.isEmpty()) {
-                messageService.senden(sender, MessageKeys.NUMMER_UNGUELTIG, Map.of("nummer", nummerRoh));
-                return;
-            }
-            NoteRecord treffer = null;
-            for (NoteRecord n : alle) {
-                if (n != null && n.nummer() == nummer.get()) {
-                    treffer = n;
-                    break;
-                }
-            }
-            if (treffer == null) {
-                messageService.senden(sender, MessageKeys.NOTE_NICHT_GEFUNDEN,
-                        Map.of("spieler", spieler.name(), "id", String.valueOf(nummer.get())));
-                return;
-            }
-            List<net.kyori.adventure.text.Component> zeilen = new ArrayList<>();
-            zeilen.add(messageService.mitPraefix(mini.deserialize("<yellow>Notiz <white>#" + treffer.nummer()
-                    + "<yellow> für <white>" + mini.escapeTags(spieler.name()))));
-            zeilen.add(mini.deserialize("<gray>Text: <white>" + mini.escapeTags(treffer.text())));
-            zeilen.add(mini.deserialize("<gray>Von <white>" + mini.escapeTags(treffer.ausfuehrer())
-                    + " <gray>am <white>" + mini.escapeTags(ZeitFormat.formatZeitpunkt(treffer.erstelltAm()))));
-            String basis = "/punish-edit note " + spieler.name() + " " + treffer.nummer() + " text=";
-            zeilen.add(mini.deserialize("<green>[Text ändern]")
-                    .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(basis))
-                    .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                            mini.deserialize("<gray>Klicken zum Übernehmen"))));
-            messageService.sendeBlock(sender, zeilen);
-            return;
-        }
-        List<net.kyori.adventure.text.Component> zeilen = new ArrayList<>();
-        zeilen.add(messageService.mitPraefix(
-                mini.deserialize("<gray>Notizen von <white>" + mini.escapeTags(spieler.name()) + "<gray>:")));
-        alle.stream().filter(Objects::nonNull)
-                .sorted(java.util.Comparator.comparingInt(NoteRecord::nummer).reversed()).limit(10)
-                .forEach(n -> zeilen.add(mini.deserialize("<gray>#<white>" + n.nummer() + "<gray> – <white>"
-                                + mini.escapeTags(PunishNoteCommand.vorschau(n)))
-                        .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                                mini.deserialize("<gray>Klicken für Details")))
-                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(
-                                "/punish-edit show note " + spieler.name() + " " + n.nummer()))));
-        messageService.sendeBlock(sender, zeilen);
-    }
-
-    private void zeigeBan(BefehlsSender sender, String zielName, ServerScope scope) {
-        Optional<CachedPlayer> ziel = zielAufloesen(zielName);
-        if (ziel.isEmpty()) {
-            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", zielName));
-            return;
-        }
-        CachedPlayer spieler = ziel.get();
-        if (schutzBlockiertAnzeige(sender, spieler)) {
-            return;
-        }
-        long jetzt = System.currentTimeMillis();
-        var aktiv = banService.finden(spieler.uuid(), scope).filter(b -> b.istAktiv(jetzt));
-        if (aktiv.isEmpty()) {
-            messageService.senden(sender, MessageKeys.NICHT_GEBANNT, Map.of("spieler", spieler.name()));
-            return;
-        }
-        var b = aktiv.get();
-        var mini = MiniMessageUtil.miniMessage();
-        List<net.kyori.adventure.text.Component> zeilen = new ArrayList<>();
-        zeilen.add(messageService.mitPraefix(
-                mini.deserialize("<yellow>Bann für <white>" + mini.escapeTags(spieler.name()))));
-        zeilen.add(mini.deserialize("<gray>Grund: <white>" + mini.escapeTags(b.grund())));
-        String ablauf = b.istPermanent() ? "Permanent" : ZeitFormat.formatZeitpunkt(b.ablaufAm());
-        String rest = b.istPermanent() ? "–" : ZeitFormat.formatRestzeit(b.verbleibendeMillis(jetzt));
-        zeilen.add(mini.deserialize("<gray>Von <white>" + mini.escapeTags(b.ausfuehrer())
-                + " <gray>bis <white>" + mini.escapeTags(ablauf) + " <gray>(noch " + mini.escapeTags(rest) + ")"));
-        zeilen.add(mini.deserialize("<gray>Scope: <white>" + mini.escapeTags(b.scope().anzeige())));
-        String basis = "/punish-edit ban " + spieler.name() + " grund= " + b.scope().alsFlag();
-        zeilen.add(mini.deserialize("<green>[Bearbeiten]")
-                .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(basis))
-                .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                        mini.deserialize("<gray>Grund vor dem Scope-Flag ergänzen"))));
-        messageService.sendeBlock(sender, zeilen);
-    }
-
-    private void zeigeMute(BefehlsSender sender, String zielName, ServerScope scope) {
-        Optional<CachedPlayer> ziel = zielAufloesen(zielName);
-        if (ziel.isEmpty()) {
-            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", zielName));
-            return;
-        }
-        CachedPlayer spieler = ziel.get();
-        if (schutzBlockiertAnzeige(sender, spieler)) {
-            return;
-        }
-        long jetzt = System.currentTimeMillis();
-        var aktiv = muteService.finden(spieler.uuid(), scope).filter(b -> b.istAktiv(jetzt));
-        if (aktiv.isEmpty()) {
-            messageService.senden(sender, MessageKeys.NICHT_GEMUTET, Map.of("spieler", spieler.name()));
-            return;
-        }
-        var m = aktiv.get();
-        var mini = MiniMessageUtil.miniMessage();
-        List<net.kyori.adventure.text.Component> zeilen = new ArrayList<>();
-        zeilen.add(messageService.mitPraefix(
-                mini.deserialize("<yellow>Mute für <white>" + mini.escapeTags(spieler.name()))));
-        zeilen.add(mini.deserialize("<gray>Grund: <white>" + mini.escapeTags(m.grund())));
-        zeilen.add(mini.deserialize("<gray>Von <white>" + mini.escapeTags(m.ausfuehrer())
-                + " <gray>bis <white>" + mini.escapeTags(ZeitFormat.formatZeitpunkt(m.ablaufAm()))
-                + " <gray>(noch " + mini.escapeTags(ZeitFormat.formatRestzeit(m.verbleibendeMillis(jetzt))) + ")"));
-        zeilen.add(mini.deserialize("<gray>Scope: <white>" + mini.escapeTags(m.scope().anzeige())));
-        String basis = "/punish-edit mute " + spieler.name() + " grund= " + m.scope().alsFlag();
-        zeilen.add(mini.deserialize("<green>[Bearbeiten]")
-                .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(basis))
-                .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                        mini.deserialize("<gray>Grund vor dem Scope-Flag ergänzen"))));
-        messageService.sendeBlock(sender, zeilen);
-    }
-
-    private void zeigeTimeout(BefehlsSender sender, String zielName, ServerScope scope) {
-        Optional<CachedPlayer> ziel = zielAufloesen(zielName);
-        if (ziel.isEmpty()) {
-            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", zielName));
-            return;
-        }
-        CachedPlayer spieler = ziel.get();
-        if (schutzBlockiertAnzeige(sender, spieler)) {
-            return;
-        }
-        long jetzt = System.currentTimeMillis();
-        var aktiv = timeoutService.finden(spieler.uuid(), scope).filter(b -> b.istAktiv(jetzt));
-        if (aktiv.isEmpty()) {
-            messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT, Map.of("spieler", spieler.name()));
-            return;
-        }
-        var t = aktiv.get();
-        var mini = MiniMessageUtil.miniMessage();
-        List<net.kyori.adventure.text.Component> zeilen = new ArrayList<>();
-        zeilen.add(messageService.mitPraefix(
-                mini.deserialize("<yellow>Timeout für <white>" + mini.escapeTags(spieler.name()))));
-        zeilen.add(mini.deserialize("<gray>Grund: <white>" + mini.escapeTags(t.grund())));
-        zeilen.add(mini.deserialize("<gray>Von <white>" + mini.escapeTags(t.ausfuehrer())
-                + " <gray>bis <white>" + mini.escapeTags(ZeitFormat.formatZeitpunkt(t.ablaufAm()))
-                + " <gray>(noch " + mini.escapeTags(ZeitFormat.formatRestzeit(t.verbleibendeMillis(jetzt))) + ")"));
-        zeilen.add(mini.deserialize("<gray>Scope: <white>" + mini.escapeTags(t.scope().anzeige())));
-        String basis = "/punish-edit timeout " + spieler.name() + " grund= " + t.scope().alsFlag();
-        zeilen.add(mini.deserialize("<green>[Bearbeiten]")
-                .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(basis))
-                .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                        mini.deserialize("<gray>Grund vor dem Scope-Flag ergänzen"))));
-        messageService.sendeBlock(sender, zeilen);
-    }
-
-    private void zeigeBanIp(BefehlsSender sender, String eingabe, ServerScope scope) {
-        Optional<IpZiel> ziel = ipAufloesen(eingabe);
-        if (ziel.isEmpty()) {
-            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", eingabe));
-            return;
-        }
-        String ip = ziel.get().ip();
-        long jetzt = System.currentTimeMillis();
-        var aktiv = ipBanService.ipFinden(ip, scope).filter(b -> b.istAktiv(jetzt));
-        if (aktiv.isEmpty()) {
-            messageService.senden(sender, MessageKeys.NICHT_GEBANNT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
-            return;
-        }
-        var b = aktiv.get();
-        var mini = MiniMessageUtil.miniMessage();
-        List<net.kyori.adventure.text.Component> zeilen = new ArrayList<>();
-        zeilen.add(messageService.mitPraefix(mini.deserialize("<yellow>IP-Bann für <white>"
-                + mini.escapeTags(PunishStatusCommand.maskeIp(sender, ip)))));
-        zeilen.add(mini.deserialize("<gray>Grund: <white>" + mini.escapeTags(b.grund())));
-        String ablauf = b.istPermanent() ? "Permanent" : ZeitFormat.formatZeitpunkt(b.ablaufAm());
-        zeilen.add(mini.deserialize("<gray>Von <white>" + mini.escapeTags(b.ausfuehrer())
-                + " <gray>bis <white>" + mini.escapeTags(ablauf)));
-        zeilen.add(mini.deserialize("<gray>Scope: <white>" + mini.escapeTags(b.scope().anzeige())));
-        if (sender.hatRecht(Permissions.PUNISH_ALTS.node())) {
-            String basis = "/punish-edit ban-ip " + ip + " grund= " + b.scope().alsFlag();
-            zeilen.add(mini.deserialize("<green>[Bearbeiten]")
-                    .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(basis))
-                    .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                            mini.deserialize("<gray>Grund vor dem Scope-Flag ergänzen"))));
-        }
-        messageService.sendeBlock(sender, zeilen);
-    }
-
-    private void zeigeMuteIp(BefehlsSender sender, String eingabe, ServerScope scope) {
-        Optional<IpZiel> ziel = ipAufloesen(eingabe);
-        if (ziel.isEmpty()) {
-            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", eingabe));
-            return;
-        }
-        String ip = ziel.get().ip();
-        long jetzt = System.currentTimeMillis();
-        var aktiv = ipMuteService.finden(ip, scope).filter(b -> b.istAktiv(jetzt));
-        if (aktiv.isEmpty()) {
-            messageService.senden(sender, MessageKeys.NICHT_GEMUTET_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
-            return;
-        }
-        var m = aktiv.get();
-        var mini = MiniMessageUtil.miniMessage();
-        List<net.kyori.adventure.text.Component> zeilen = new ArrayList<>();
-        zeilen.add(messageService.mitPraefix(mini.deserialize("<yellow>IP-Mute für <white>"
-                + mini.escapeTags(PunishStatusCommand.maskeIp(sender, ip)))));
-        zeilen.add(mini.deserialize("<gray>Grund: <white>" + mini.escapeTags(m.grund())));
-        zeilen.add(mini.deserialize("<gray>Von <white>" + mini.escapeTags(m.ausfuehrer())
-                + " <gray>bis <white>" + mini.escapeTags(ZeitFormat.formatZeitpunkt(m.ablaufAm()))
-                + " <gray>(noch " + mini.escapeTags(ZeitFormat.formatRestzeit(m.verbleibendeMillis(jetzt))) + ")"));
-        if (sender.hatRecht(Permissions.PUNISH_ALTS.node())) {
-            String basis = "/punish-edit mute-ip " + ip + " grund= " + m.scope().alsFlag();
-            zeilen.add(mini.deserialize("<green>[Bearbeiten]")
-                    .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(basis))
-                    .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                            mini.deserialize("<gray>Grund vor dem Scope-Flag ergänzen"))));
-        }
-        messageService.sendeBlock(sender, zeilen);
-    }
-
-    private void zeigeTimeoutIp(BefehlsSender sender, String eingabe, ServerScope scope) {
-        Optional<IpZiel> ziel = ipAufloesen(eingabe);
-        if (ziel.isEmpty()) {
-            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", eingabe));
-            return;
-        }
-        String ip = ziel.get().ip();
-        long jetzt = System.currentTimeMillis();
-        var aktiv = ipTimeoutService.finden(ip, scope).filter(b -> b.istAktiv(jetzt));
-        if (aktiv.isEmpty()) {
-            messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
-            return;
-        }
-        var t = aktiv.get();
-        var mini = MiniMessageUtil.miniMessage();
-        List<net.kyori.adventure.text.Component> zeilen = new ArrayList<>();
-        zeilen.add(messageService.mitPraefix(mini.deserialize("<yellow>IP-Timeout für <white>"
-                + mini.escapeTags(PunishStatusCommand.maskeIp(sender, ip)))));
-        zeilen.add(mini.deserialize("<gray>Grund: <white>" + mini.escapeTags(t.grund())));
-        zeilen.add(mini.deserialize("<gray>Von <white>" + mini.escapeTags(t.ausfuehrer())
-                + " <gray>bis <white>" + mini.escapeTags(ZeitFormat.formatZeitpunkt(t.ablaufAm()))
-                + " <gray>(noch " + mini.escapeTags(ZeitFormat.formatRestzeit(t.verbleibendeMillis(jetzt))) + ")"));
-        if (sender.hatRecht(Permissions.PUNISH_ALTS.node())) {
-            String basis = "/punish-edit timeout-ip " + ip + " grund= " + t.scope().alsFlag();
-            zeilen.add(mini.deserialize("<green>[Bearbeiten]")
-                    .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand(basis))
-                    .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
-                            mini.deserialize("<gray>Grund vor dem Scope-Flag ergänzen"))));
-        }
-        messageService.sendeBlock(sender, zeilen);
     }
 
     private void verarbeitenEdit(BefehlsSender sender, String typ, String[] args, ServerScope scope,
@@ -663,13 +237,13 @@ public final class PunishEditCommand extends PunishCommand {
             return;
         }
         mitSchutz(sender, args, spieler, ProtectionService.IgnoreTyp.VERSTOSS, TYP_VERSTOSS, () -> {
-            if (verstossService.istAutoBannAktiv(spieler.uuid())) {
+            if (dienste.verstossService().istAutoBannAktiv(spieler.uuid())) {
                 messageService.senden(sender, MessageKeys.AUTO_BANN_AKTIV, Map.of("spieler", spieler.name()));
                 return;
             }
             List<VerstossRecord> alle;
             try {
-                alle = verstossService.findeVerstoesse(spieler.uuid());
+                alle = dienste.verstossService().findeVerstoesse(spieler.uuid());
             } catch (Exception e) {
                 LOG.warn("Verstoß-Edit: Laden für {} fehlgeschlagen.", spieler.uuid(), e);
                 messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
@@ -708,7 +282,7 @@ public final class PunishEditCommand extends PunishCommand {
                     return;
                 }
             }
-            boolean ok = verstossService.bearbeiten(spieler.uuid(), spieler.name(), nummer.get(),
+            boolean ok = dienste.verstossService().bearbeiten(spieler.uuid(), spieler.name(), nummer.get(),
                     neuerGrund, felder.stufe, ausfuehrerName(sender), silent);
             if (!ok) {
                 messageService.senden(sender, MessageKeys.VERSTOSS_NICHT_GEFUNDEN,
@@ -743,7 +317,7 @@ public final class PunishEditCommand extends PunishCommand {
         mitSchutz(sender, args, spieler, ProtectionService.IgnoreTyp.WARN, TYP_WARN, () -> {
             List<WarnRecord> alle;
             try {
-                alle = warnService.findeWarns(spieler.uuid());
+                alle = dienste.warnService().findeWarns(spieler.uuid());
             } catch (Exception e) {
                 LOG.warn("Warn-Edit: Laden für {} fehlgeschlagen.", spieler.uuid(), e);
                 messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
@@ -780,7 +354,7 @@ public final class PunishEditCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.KEIN_GRUND);
                 return;
             }
-            var ok = warnService.bearbeiten(spieler.uuid(), spieler.name(), nummer.get(),
+            var ok = dienste.warnService().bearbeiten(spieler.uuid(), spieler.name(), nummer.get(),
                     neuerGrund, ausfuehrerName(sender), silent);
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.WARN_NICHT_GEFUNDEN,
@@ -813,7 +387,7 @@ public final class PunishEditCommand extends PunishCommand {
         mitSchutz(sender, args, spieler, ProtectionService.IgnoreTyp.NOTE, TYP_NOTE, () -> {
             List<NoteRecord> alle;
             try {
-                alle = noteService.findeNotizen(spieler.uuid());
+                alle = dienste.noteService().findeNotizen(spieler.uuid());
             } catch (Exception e) {
                 LOG.warn("Note-Edit: Laden für {} fehlgeschlagen.", spieler.uuid(), e);
                 messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
@@ -848,7 +422,7 @@ public final class PunishEditCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.KEIN_GRUND);
                 return;
             }
-            var ok = noteService.bearbeiten(spieler.uuid(), spieler.name(), nummer.get(),
+            var ok = dienste.noteService().bearbeiten(spieler.uuid(), spieler.name(), nummer.get(),
                     neuerText, ausfuehrerName(sender), silent);
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NOTE_NICHT_GEFUNDEN,
@@ -873,7 +447,7 @@ public final class PunishEditCommand extends PunishCommand {
         }
         CachedPlayer spieler = ziel.get();
         long jetzt = System.currentTimeMillis();
-        var aktiv = banService.finden(spieler.uuid(), scope).filter(b -> b.istAktiv(jetzt));
+        var aktiv = dienste.banService().finden(spieler.uuid(), scope).filter(b -> b.istAktiv(jetzt));
         if (aktiv.isEmpty()) {
             messageService.senden(sender, MessageKeys.NICHT_GEBANNT, Map.of("spieler", spieler.name()));
             return;
@@ -883,7 +457,7 @@ public final class PunishEditCommand extends PunishCommand {
             return;
         }
         mitSchutz(sender, args, spieler, ProtectionService.IgnoreTyp.BAN, TYP_BAN, () -> {
-            var erneut = banService.finden(spieler.uuid(), scope).filter(b -> b.istAktiv(System.currentTimeMillis()));
+            var erneut = dienste.banService().finden(spieler.uuid(), scope).filter(b -> b.istAktiv(System.currentTimeMillis()));
             if (erneut.isEmpty() || erneut.get().autoBann()) {
                 messageService.senden(sender, erneut.isEmpty()
                         ? MessageKeys.NICHT_GEBANNT : MessageKeys.AUTO_BANN_AKTIV,
@@ -909,7 +483,7 @@ public final class PunishEditCommand extends PunishCommand {
                 if (permGrund != null && permGrund.isBlank()) {
                     permGrund = null;
                 }
-                var permOk = banService.bearbeitenPermanent(spieler.uuid(), spieler.name(), permGrund,
+                var permOk = dienste.banService().bearbeitenPermanent(spieler.uuid(), spieler.name(), permGrund,
                         ausfuehrerName(sender), scope, herkunftVon(sender), silent);
                 if (permOk.isEmpty()) {
                     messageService.senden(sender, MessageKeys.NICHT_GEBANNT, Map.of("spieler", spieler.name()));
@@ -931,7 +505,7 @@ public final class PunishEditCommand extends PunishCommand {
                 neuerGrund = null;
             }
             if (dauer == null && erneut.get().istPermanent()) {
-                var permOk = banService.bearbeitenPermanent(spieler.uuid(), spieler.name(), neuerGrund,
+                var permOk = dienste.banService().bearbeitenPermanent(spieler.uuid(), spieler.name(), neuerGrund,
                         ausfuehrerName(sender), scope, herkunftVon(sender), silent);
                 if (permOk.isEmpty()) {
                     messageService.senden(sender, MessageKeys.NICHT_GEBANNT, Map.of("spieler", spieler.name()));
@@ -968,7 +542,7 @@ public final class PunishEditCommand extends PunishCommand {
                         Map.of("min", String.valueOf(configManager.banMinMinuten())));
                 return;
             }
-            var ok = banService.bearbeiten(spieler.uuid(), spieler.name(), dauer, neuerGrund,
+            var ok = dienste.banService().bearbeiten(spieler.uuid(), spieler.name(), dauer, neuerGrund,
                     ausfuehrerName(sender), scope, herkunftVon(sender), silent);
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEBANNT, Map.of("spieler", spieler.name()));
@@ -993,13 +567,13 @@ public final class PunishEditCommand extends PunishCommand {
         }
         CachedPlayer spieler = ziel.get();
         long jetzt = System.currentTimeMillis();
-        var aktiv = muteService.finden(spieler.uuid(), scope).filter(b -> b.istAktiv(jetzt));
+        var aktiv = dienste.muteService().finden(spieler.uuid(), scope).filter(b -> b.istAktiv(jetzt));
         if (aktiv.isEmpty()) {
             messageService.senden(sender, MessageKeys.NICHT_GEMUTET, Map.of("spieler", spieler.name()));
             return;
         }
         mitSchutz(sender, args, spieler, ProtectionService.IgnoreTyp.MUTE, TYP_MUTE, () -> {
-            var erneut = muteService.finden(spieler.uuid(), scope)
+            var erneut = dienste.muteService().finden(spieler.uuid(), scope)
                     .filter(b -> b.istAktiv(System.currentTimeMillis()));
             if (erneut.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEMUTET, Map.of("spieler", spieler.name()));
@@ -1037,7 +611,7 @@ public final class PunishEditCommand extends PunishCommand {
             if (neuerGrund != null && neuerGrund.isBlank()) {
                 neuerGrund = null;
             }
-            var ok = muteService.bearbeiten(spieler.uuid(), spieler.name(), dauer, neuerGrund,
+            var ok = dienste.muteService().bearbeiten(spieler.uuid(), spieler.name(), dauer, neuerGrund,
                     ausfuehrerName(sender), scope, herkunftVon(sender), silent);
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEMUTET, Map.of("spieler", spieler.name()));
@@ -1062,13 +636,13 @@ public final class PunishEditCommand extends PunishCommand {
         }
         CachedPlayer spieler = ziel.get();
         long jetzt = System.currentTimeMillis();
-        var aktiv = timeoutService.finden(spieler.uuid(), scope).filter(b -> b.istAktiv(jetzt));
+        var aktiv = dienste.timeoutService().finden(spieler.uuid(), scope).filter(b -> b.istAktiv(jetzt));
         if (aktiv.isEmpty()) {
             messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT, Map.of("spieler", spieler.name()));
             return;
         }
         mitSchutz(sender, args, spieler, ProtectionService.IgnoreTyp.TIMEOUT, TYP_TIMEOUT, () -> {
-            var erneut = timeoutService.finden(spieler.uuid(), scope)
+            var erneut = dienste.timeoutService().finden(spieler.uuid(), scope)
                     .filter(b -> b.istAktiv(System.currentTimeMillis()));
             if (erneut.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT, Map.of("spieler", spieler.name()));
@@ -1106,7 +680,7 @@ public final class PunishEditCommand extends PunishCommand {
             if (neuerGrund != null && neuerGrund.isBlank()) {
                 neuerGrund = null;
             }
-            var ok = timeoutService.bearbeiten(spieler.uuid(), spieler.name(), dauer, neuerGrund,
+            var ok = dienste.timeoutService().bearbeiten(spieler.uuid(), spieler.name(), dauer, neuerGrund,
                     ausfuehrerName(sender), scope, herkunftVon(sender), silent);
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT, Map.of("spieler", spieler.name()));
@@ -1131,13 +705,13 @@ public final class PunishEditCommand extends PunishCommand {
         }
         String ip = roh.get().ip();
         long jetzt = System.currentTimeMillis();
-        var aktiv = ipBanService.ipFinden(ip, scope).filter(b -> b.istAktiv(jetzt));
+        var aktiv = dienste.ipBanService().ipFinden(ip, scope).filter(b -> b.istAktiv(jetzt));
         if (aktiv.isEmpty()) {
             messageService.senden(sender, MessageKeys.NICHT_GEBANNT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
             return;
         }
         Runnable fortsetzung = () -> {
-            var erneut = ipBanService.ipFinden(ip, scope)
+            var erneut = dienste.ipBanService().ipFinden(ip, scope)
                     .filter(b -> b.istAktiv(System.currentTimeMillis()));
             if (erneut.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEBANNT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
@@ -1194,7 +768,7 @@ public final class PunishEditCommand extends PunishCommand {
             if (neuerGrund != null && neuerGrund.isBlank()) {
                 neuerGrund = null;
             }
-            var ok = ipBanService.ipBannBearbeiten(ip, dauer, neuerGrund,
+            var ok = dienste.ipBanService().ipBannBearbeiten(ip, dauer, neuerGrund,
                     ausfuehrerName(sender), scope, herkunftVon(sender), silent);
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEBANNT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
@@ -1225,13 +799,13 @@ public final class PunishEditCommand extends PunishCommand {
         }
         String ip = roh.get().ip();
         long jetzt = System.currentTimeMillis();
-        var aktiv = ipMuteService.finden(ip, scope).filter(b -> b.istAktiv(jetzt));
+        var aktiv = dienste.ipMuteService().finden(ip, scope).filter(b -> b.istAktiv(jetzt));
         if (aktiv.isEmpty()) {
             messageService.senden(sender, MessageKeys.NICHT_GEMUTET_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
             return;
         }
         Runnable fortsetzung = () -> {
-            var erneut = ipMuteService.finden(ip, scope)
+            var erneut = dienste.ipMuteService().finden(ip, scope)
                     .filter(b -> b.istAktiv(System.currentTimeMillis()));
             if (erneut.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEMUTET_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
@@ -1269,7 +843,7 @@ public final class PunishEditCommand extends PunishCommand {
             if (neuerGrund != null && neuerGrund.isBlank()) {
                 neuerGrund = null;
             }
-            var ok = ipMuteService.bearbeiten(ip, dauer, neuerGrund,
+            var ok = dienste.ipMuteService().bearbeiten(ip, dauer, neuerGrund,
                     ausfuehrerName(sender), scope, herkunftVon(sender), silent);
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEMUTET_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
@@ -1299,13 +873,13 @@ public final class PunishEditCommand extends PunishCommand {
         }
         String ip = roh.get().ip();
         long jetzt = System.currentTimeMillis();
-        var aktiv = ipTimeoutService.finden(ip, scope).filter(b -> b.istAktiv(jetzt));
+        var aktiv = dienste.ipTimeoutService().finden(ip, scope).filter(b -> b.istAktiv(jetzt));
         if (aktiv.isEmpty()) {
             messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
             return;
         }
         Runnable fortsetzung = () -> {
-            var erneut = ipTimeoutService.finden(ip, scope)
+            var erneut = dienste.ipTimeoutService().finden(ip, scope)
                     .filter(b -> b.istAktiv(System.currentTimeMillis()));
             if (erneut.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
@@ -1343,7 +917,7 @@ public final class PunishEditCommand extends PunishCommand {
             if (neuerGrund != null && neuerGrund.isBlank()) {
                 neuerGrund = null;
             }
-            var ok = ipTimeoutService.bearbeiten(ip, dauer, neuerGrund,
+            var ok = dienste.ipTimeoutService().bearbeiten(ip, dauer, neuerGrund,
                     ausfuehrerName(sender), scope, herkunftVon(sender), silent);
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
@@ -1380,247 +954,9 @@ public final class PunishEditCommand extends PunishCommand {
         return "Feld";
     }
 
-    private boolean darfTypSehen(BefehlsSender sender, String typ) {
-        if (sender == null || typ == null) {
-            return false;
-        }
-        if (sender.hatRecht(Permissions.PUNISH_EDIT.node())) {
-            return true;
-        }
-        return switch (typ) {
-            case TYP_VERSTOSS -> sender.hatRecht(Permissions.PUNISH_VERSTOSS.node())
-                    || sender.hatRecht(Permissions.PUNISH_VERSTOSS_EDIT.node());
-            case TYP_WARN -> sender.hatRecht(Permissions.PUNISH_WARN.node());
-            case TYP_NOTE -> sender.hatRecht(Permissions.PUNISH_NOTE.node());
-            case TYP_BAN -> sender.hatRecht(Permissions.PUNISH_BAN.node());
-            case TYP_MUTE -> sender.hatRecht(Permissions.PUNISH_MUTE.node());
-            case TYP_TIMEOUT -> sender.hatRecht(Permissions.PUNISH_TIMEOUT.node());
-            case TYP_BAN_IP -> sender.hatRecht(Permissions.PUNISH_BANIP.node());
-            case TYP_MUTE_IP -> sender.hatRecht(Permissions.PUNISH_MUTEIP.node());
-            case TYP_TIMEOUT_IP -> sender.hatRecht(Permissions.PUNISH_TIMEOUTIP.node());
-            default -> false;
-        };
-    }
-
-    private List<String> erlaubteTypen(BefehlsSender sender) {
-        if (sender != null && sender.hatRecht(Permissions.PUNISH_EDIT.node())) {
-            return new ArrayList<>(TYPEN);
-        }
-        List<String> erlaubte = new ArrayList<>();
-        for (String typ : TYPEN) {
-            if (darfTypSehen(sender, typ)) {
-                erlaubte.add(typ);
-            }
-        }
-        return erlaubte;
-    }
-
     @Override
     public List<String> vervollstaendigen(BefehlsSender sender, String[] args) {
-        if (args.length == 0) {
-            return List.of();
-        }
-        String letztes = args[args.length - 1];
-        if (letztes != null && letztes.startsWith("--")) {
-            return scopeVorschlaege(letztes);
-        }
-        if (letztes != null && letztes.startsWith("-")) {
-            return silentVorschlag(sender, letztes);
-        }
-        if (args.length == 1) {
-            List<String> alle = new ArrayList<>();
-            alle.add(MODUS_SHOW);
-            alle.addAll(erlaubteTypen(sender));
-            return filtere(alle, args[0]);
-        }
-        boolean show = MODUS_SHOW.equalsIgnoreCase(args[0]);
-        if (show) {
-            if (args.length == 2) {
-                return filtere(erlaubteTypen(sender), args[1]);
-            }
-            String typ = normalisiereTyp(args[1]);
-            if (typ == null) {
-                return List.of();
-            }
-            if (!darfTypSehen(sender, typ)) {
-                return List.of();
-            }
-            if (args.length == 3) {
-                return filtere(zielKandidaten(sender, typ, args[2]), args[2]);
-            }
-            if (args.length == 4 && istListenTyp(typ)) {
-                return filtere(nummernVorschlaege(typ, args[2], args[3]), args[3]);
-            }
-            return List.of();
-        }
-        String typ = normalisiereTyp(args[0]);
-        if (typ == null) {
-            return List.of();
-        }
-        if (!darfTypSehen(sender, typ)) {
-            return List.of();
-        }
-        if (args.length == 2) {
-            return filtere(zielKandidaten(sender, typ, args[1]), args[1]);
-        }
-        if (args.length == 3 && istListenTyp(typ)) {
-            return filtere(nummernVorschlaege(typ, args[1], args[2]), args[2]);
-        }
-        String aktuell = args[args.length - 1];
-        if (aktuell != null && aktuell.contains("=")) {
-            String key = aktuell.substring(0, aktuell.indexOf('=')).toLowerCase(Locale.ROOT);
-            if (key.equals("level") || key.equals("stufe")) {
-                return filtere(TabHinweis.VERSTOSS_LEVEL_VORSCHLAEGE, aktuell);
-            }
-            if (key.equals("dauer") || key.equals("duration") || key.equals("zeit")) {
-                List<String> vorschlaege = new ArrayList<>();
-                for (String d : dauerVorschlaegeOhnePermFuer(typ)) {
-                    vorschlaege.add("dauer=" + d);
-                }
-                if (TYP_BAN_IP.equals(typ)
-                        && sender != null && sender.hatRecht(Permissions.PUNISH_PERMABANN.node())) {
-                    vorschlaege.add("dauer=perm");
-                }
-                return filtere(vorschlaege, aktuell);
-            }
-        }
-        if (TYP_VERSTOSS.equals(typ)) {
-            List<String> felder = new ArrayList<>(TabHinweis.VERSTOSS_LEVEL_VORSCHLAEGE);
-            felder.add("grund=");
-            if (args.length == 4) {
-                felder.addAll(grundVorschlaege(typ));
-            }
-            felder.addAll(silentVorschlag(sender, ""));
-            return filtere(felder, aktuell);
-        }
-        List<String> gemischt = new ArrayList<>();
-        if (istAktivTyp(typ) || istIpTyp(typ)) {
-            for (String d : dauerVorschlaegeOhnePermFuer(typ)) {
-                gemischt.add("dauer=" + d);
-            }
-            gemischt.add("grund=");
-        } else if (TYP_NOTE.equals(typ)) {
-            gemischt.add("text=");
-        } else {
-            gemischt.add("grund=");
-        }
-        gemischt.addAll(grundVorschlaege(typ));
-        gemischt.addAll(scopeVorschlaege("--"));
-        gemischt.addAll(silentVorschlag(sender, ""));
-        return filtere(gemischt, aktuell);
-    }
-
-    private List<String> zielKandidaten(BefehlsSender sender, String typ, String prefix) {
-        if (istIpTyp(typ)) {
-            List<String> alle = new ArrayList<>(bestrafbareSpielerNamen());
-            alle.addAll(spielerNamenMitPrefix(prefix, 25));
-            if (sender != null && sender.hatRecht(Permissions.PUNISH_ALTS.node())) {
-                try {
-                    alle.addAll(ipVorschlaege(prefix));
-                } catch (Exception e) {
-                    LOG.debug("IP-Tab-Complete übersprungen.", e);
-                }
-            }
-            return alle.stream().distinct().limit(50).toList();
-        }
-        List<String> alle = new ArrayList<>(bestrafbareSpielerNamen());
-        alle.addAll(spielerNamenMitPrefix(prefix, 25));
-        return alle.stream().distinct().limit(50).toList();
-    }
-
-    private List<String> ipVorschlaege(String prefix) {
-        String vergleich = prefix == null ? "" : prefix.trim().toLowerCase(Locale.ROOT);
-        List<String> treffer = new ArrayList<>();
-        try {
-            for (var b : ipBanService.findeAktiveIpBannsFuerTab()) {
-                if (b == null || b.ip() == null) {
-                    continue;
-                }
-                if (vergleich.isEmpty() || b.ip().toLowerCase(Locale.ROOT).startsWith(vergleich)) {
-                    treffer.add(b.ip());
-                }
-                if (treffer.size() >= 15) {
-                    break;
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("IP-Bann-Tab-Scan übersprungen.", e);
-        }
-        try {
-            for (var m : ipMuteService.findeAktiveMutesFuerTab()) {
-                if (m == null || m.ip() == null) {
-                    continue;
-                }
-                if (vergleich.isEmpty() || m.ip().toLowerCase(Locale.ROOT).startsWith(vergleich)) {
-                    if (!treffer.contains(m.ip())) {
-                        treffer.add(m.ip());
-                    }
-                }
-                if (treffer.size() >= 25) {
-                    break;
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("IP-Mute-Tab-Scan übersprungen.", e);
-        }
-        try {
-            for (var t : ipTimeoutService.findeAktiveTimeoutsFuerTab()) {
-                if (t == null || t.ip() == null) {
-                    continue;
-                }
-                if (vergleich.isEmpty() || t.ip().toLowerCase(Locale.ROOT).startsWith(vergleich)) {
-                    if (!treffer.contains(t.ip())) {
-                        treffer.add(t.ip());
-                    }
-                }
-                if (treffer.size() >= 35) {
-                    break;
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("IP-Timeout-Tab-Scan übersprungen.", e);
-        }
-        return treffer;
-    }
-
-    private List<String> nummernVorschlaege(String typ, String spielerName, String aktuell) {
-        Optional<CachedPlayer> ziel = zielAufloesen(spielerName);
-        if (ziel.isEmpty()) {
-            return List.of();
-        }
-        try {
-            if (TYP_VERSTOSS.equals(typ)) {
-                List<VerstossRecord> alle = verstossService.findeVerstoesse(ziel.get().uuid());
-                if (alle == null || alle.isEmpty()) {
-                    return List.of();
-                }
-                return filtere(alle.stream().filter(Objects::nonNull)
-                        .sorted(java.util.Comparator.comparingInt(VerstossRecord::nummer).reversed())
-                        .limit(10).map(v -> String.valueOf(v.nummer())).toList(), aktuell);
-            }
-            if (TYP_WARN.equals(typ)) {
-                List<WarnRecord> alle = warnService.findeWarns(ziel.get().uuid());
-                if (alle == null || alle.isEmpty()) {
-                    return List.of();
-                }
-                return filtere(alle.stream().filter(Objects::nonNull)
-                        .sorted(java.util.Comparator.comparingInt(WarnRecord::nummer).reversed())
-                        .limit(10).map(w -> String.valueOf(w.nummer())).toList(), aktuell);
-            }
-            if (TYP_NOTE.equals(typ)) {
-                List<NoteRecord> alle = noteService.findeNotizen(ziel.get().uuid());
-                if (alle == null || alle.isEmpty()) {
-                    return List.of();
-                }
-                return filtere(alle.stream().filter(Objects::nonNull)
-                        .sorted(java.util.Comparator.comparingInt(NoteRecord::nummer).reversed())
-                        .limit(10).map(n -> String.valueOf(n.nummer())).toList(), aktuell);
-            }
-        } catch (Exception e) {
-            LOG.debug("Edit-Nummern-Vorschau für '{}' fehlgeschlagen.", typ, e);
-            return List.of();
-        }
-        return List.of();
+        return vorschlaege.vervollstaendigen(sender, args);
     }
 
     static String normalisiereTyp(String roh) {
@@ -1641,18 +977,6 @@ public final class PunishEditCommand extends PunishCommand {
         };
     }
 
-    private static boolean istListenTyp(String typ) {
-        return TYP_VERSTOSS.equals(typ) || TYP_WARN.equals(typ) || TYP_NOTE.equals(typ);
-    }
-
-    private static boolean istAktivTyp(String typ) {
-        return TYP_BAN.equals(typ) || TYP_MUTE.equals(typ) || TYP_TIMEOUT.equals(typ);
-    }
-
-    private static boolean istIpTyp(String typ) {
-        return TYP_BAN_IP.equals(typ) || TYP_MUTE_IP.equals(typ) || TYP_TIMEOUT_IP.equals(typ);
-    }
-
     record Felder(String grund, VerstossStufe stufe, boolean stufeUngueltig, String stufeRoh,
                           Long dauerMillis, boolean dauerUngueltig, String dauerRoh, boolean perm,
                           boolean grundExplizit) {
@@ -1665,10 +989,10 @@ public final class PunishEditCommand extends PunishCommand {
         return Arrays.copyOfRange(args, 1, args.length);
     }
 
-    private record IpZiel(String ip, CachedPlayer spieler) {
+    record IpZiel(String ip, CachedPlayer spieler) {
     }
 
-    private Optional<IpZiel> ipAufloesen(String eingabe) {
+    Optional<IpZiel> ipAufloesen(String eingabe) {
         if (eingabe == null || eingabe.isBlank() || eingabe.contains("/")) {
             return Optional.empty();
         }

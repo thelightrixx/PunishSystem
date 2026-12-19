@@ -36,6 +36,7 @@ public final class VelocityKonfiguration implements Konfiguration {
     private final ProxyServer proxy;
     private final KonfigurationsDateien dateien;
     private final File generalDatei;
+    private final VorschlagsKonfiguration vorschlaege = new VorschlagsKonfiguration(() -> abschnitt("vorschlaege"));
     private volatile Map<String, Object> konfiguration = Map.of();
     private volatile String letzterLadefehler = "";
 
@@ -1074,119 +1075,29 @@ public final class VelocityKonfiguration implements Konfiguration {
 
     @Override
     public List<String> grundListe(String befehl) {
-        for (String kandidat : de.lightrixx.punish.core.Konfiguration.vorschlagBefehlKette(befehl)) {
-            List<String> sauber = vorschlagListe(kandidat, "gruende");
-            if (!sauber.isEmpty()) {
-                return sauber;
-            }
-        }
-        return tabGrundListe();
+        List<String> liste = vorschlaege.vorschlaegeFuer(befehl, "gruende");
+        return liste.isEmpty() ? tabGrundListe() : liste;
     }
 
     @Override
     public List<String> dauerListe(String befehl) {
-        for (String kandidat : de.lightrixx.punish.core.Konfiguration.vorschlagBefehlKette(befehl)) {
-            List<String> sauber = vorschlagListe(kandidat, "dauern");
-            if (!sauber.isEmpty()) {
-                return sauber;
-            }
-        }
-        return tabDauerListe();
+        List<String> liste = vorschlaege.vorschlaegeFuer(befehl, "dauern");
+        return liste.isEmpty() ? tabDauerListe() : liste;
     }
 
     @Override
     public String empfohleneDauer(String befehl, String grund) {
-        if (grund == null || grund.isBlank()) {
-            return null;
-        }
-        String gesucht = grund.trim().toLowerCase(java.util.Locale.ROOT);
-        for (String kandidat : de.lightrixx.punish.core.Konfiguration.vorschlagBefehlKette(befehl)) {
-            for (Map<String, String> vorlage : vorlagenRoh()) {
-                String vb = vorlage.getOrDefault("befehl", "");
-                String vg = vorlage.getOrDefault("grund", "");
-                String vd = vorlage.getOrDefault("dauer", "");
-                if (!vd.isBlank() && vb.equalsIgnoreCase(kandidat) && vg.equalsIgnoreCase(gesucht)) {
-                    return vd;
-                }
-            }
-        }
-        for (Map<String, String> vorlage : vorlagenRoh()) {
-            String vb = vorlage.getOrDefault("befehl", "");
-            String vg = vorlage.getOrDefault("grund", "");
-            String vd = vorlage.getOrDefault("dauer", "");
-            if (!vd.isBlank() && (vb.isBlank() || "*".equals(vb)) && vg.equalsIgnoreCase(gesucht)) {
-                return vd;
-            }
-        }
-        return null;
+        return vorschlaege.empfohleneDauer(befehl, grund);
     }
 
     @Override
     public Map<String, String> vorlagenFuer(String befehl) {
-        Map<String, String> ergebnis = new java.util.LinkedHashMap<>();
-        for (String kandidat : de.lightrixx.punish.core.Konfiguration.vorschlagBefehlKette(befehl)) {
-            for (Map<String, String> vorlage : vorlagenRoh()) {
-                String vb = vorlage.getOrDefault("befehl", "");
-                String vg = vorlage.getOrDefault("grund", "");
-                String vd = vorlage.getOrDefault("dauer", "");
-                if (!vd.isBlank() && vb.equalsIgnoreCase(kandidat) && !vg.isBlank()) {
-                    ergebnis.putIfAbsent(vg.toLowerCase(java.util.Locale.ROOT), vd);
-                }
-            }
-        }
-        return Map.copyOf(ergebnis);
+        return vorschlaege.vorlagenFuer(befehl);
     }
 
     @Override
     public List<Vorlage> vorlagen() {
-        Map<String, Object> vorschlaege = abschnitt("vorschlaege");
-        List<Vorlage> ergebnis = new ArrayList<>();
-        for (Object roh : Karten.liste(vorschlaege, "vorlagen")) {
-            Map<String, Object> eintrag = Karten.abschnitt(roh);
-            if (eintrag == null) {
-                continue;
-            }
-            String grund = Karten.text(eintrag, "grund", "").trim();
-            if (grund.isEmpty()) {
-                continue;
-            }
-            String befehl = Karten.text(eintrag, "befehl", "").trim().toLowerCase(java.util.Locale.ROOT);
-            String dauer = Karten.text(eintrag, "dauer", "").trim();
-            ergebnis.add(new Vorlage(befehl, grund, dauer));
-        }
-        return List.copyOf(ergebnis);
-    }
-
-    private List<String> vorschlagListe(String befehl, String feld) {
-        Map<String, Object> vorschlaege = abschnitt("vorschlaege");
-        Map<String, Object> eintrag = Karten.abschnitt(vorschlaege, befehl);
-        if (eintrag == null) {
-            return List.of();
-        }
-        List<String> ergebnis = new ArrayList<>();
-        for (Object roh : Karten.liste(eintrag, feld)) {
-            if (roh != null && !String.valueOf(roh).isBlank()) {
-                ergebnis.add(String.valueOf(roh).trim());
-            }
-        }
-        return List.copyOf(ergebnis);
-    }
-
-    private List<Map<String, String>> vorlagenRoh() {
-        Map<String, Object> vorschlaege = abschnitt("vorschlaege");
-        List<Map<String, String>> ergebnis = new ArrayList<>();
-        for (Object roh : Karten.liste(vorschlaege, "vorlagen")) {
-            Map<String, Object> eintrag = Karten.abschnitt(roh);
-            if (eintrag == null) {
-                continue;
-            }
-            Map<String, String> normiert = new java.util.HashMap<>();
-            normiert.put("befehl", Karten.text(eintrag, "befehl", "").trim().toLowerCase(java.util.Locale.ROOT));
-            normiert.put("grund", Karten.text(eintrag, "grund", "").trim().toLowerCase(java.util.Locale.ROOT));
-            normiert.put("dauer", Karten.text(eintrag, "dauer", "").trim());
-            ergebnis.add(normiert);
-        }
-        return ergebnis;
+        return vorschlaege.vorlagen();
     }
 
     @Override

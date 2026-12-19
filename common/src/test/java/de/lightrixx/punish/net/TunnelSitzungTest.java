@@ -3,6 +3,7 @@ package de.lightrixx.punish.net;
 import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Random;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -36,6 +37,53 @@ class TunnelSitzungTest {
         assertThrows(IOException.class, () -> p.empfangen(geheim));
         assertThrows(IOException.class, () -> b.empfangen(geheim));
     }
+    @Test void neueGegenstellenVerlangenDenVollstaendigenSchluesseltausch() throws Exception {
+        var proxy = sitzung(true);
+        var bridge = sitzung(false);
+        byte[] challenge = proxy.empfangen(bridge.beginnen()).antwort();
+        assertTrue(challenge.length > 101 && challenge.length <= 256);
+        assertThrows(IOException.class, () -> bridge.empfangen(Arrays.copyOf(challenge, 101)));
+        byte[] beweis = bridge.empfangen(challenge).antwort();
+        assertTrue(beweis.length > 45 && beweis.length <= 256);
+        assertThrows(IOException.class, () -> proxy.empfangen(Arrays.copyOf(beweis, 45)));
+        byte[] manipuliert = beweis.clone();
+        manipuliert[manipuliert.length - TunnelSignatur.LAENGE - 1] ^= 1;
+        assertThrows(IOException.class, () -> proxy.empfangen(manipuliert));
+        assertFalse(proxy.istBereit());
+        assertTrue(bridge.empfangen(proxy.empfangen(beweis).antwort()).verbunden());
+    }
+
+    @Test void schluesselSindAnBeideGegenstellenUndDieRichtungGebunden() throws Exception {
+        var proxy = new TunnelSchluesseltausch();
+        var bridge = new TunnelSchluesseltausch();
+        byte[] anfrage = new byte[32];
+        byte[] psk = new byte[32];
+        var p = proxy.ableiten(true, "lobby", anfrage, bridge.oeffentlich(), psk, psk);
+        var b = bridge.ableiten(false, "lobby", anfrage, proxy.oeffentlich(), psk, psk);
+        assertArrayEquals(p.hin(), b.hin());
+        assertArrayEquals(p.zurueck(), b.zurueck());
+        assertFalse(Arrays.equals(p.hin(), p.zurueck()));
+        var neu = new TunnelSchluesseltausch().ableiten(true, "lobby", anfrage, bridge.oeffentlich(), psk, psk);
+        assertFalse(Arrays.equals(p.hin(), neu.hin()));
+        assertFalse(Arrays.equals(p.zurueck(), neu.zurueck()));
+        assertThrows(IOException.class, () -> proxy.ableiten(true, "lobby", anfrage, new byte[44], psk, psk));
+    }
+
+    @Test void alteV8GegenstellenBehaltenDieBisherigenRahmenlaengen() throws Exception {
+        var proxy = sitzung(true);
+        var bridge = sitzung(false);
+        byte[] anmeldung = bridge.beginnen();
+        byte[] alt = Arrays.copyOf(anmeldung, anmeldung.length - TunnelSignatur.LAENGE);
+        Arrays.fill(alt, alt.length - 32, alt.length, (byte) 7);
+        byte[] hin = TunnelSignatur.schluesselAus(SECRET, TunnelSignatur.Richtung.PROXY_ZU_BRIDGE);
+        byte[] zurueck = TunnelSignatur.schluesselAus(SECRET, TunnelSignatur.Richtung.BRIDGE_ZU_PROXY);
+        byte[] challenge = proxy.empfangen(TunnelSignatur.signieren(alt, zurueck)).antwort();
+        assertEquals(101, challenge.length);
+        byte[] antwort = TunnelSignatur.pruefenUndAbziehen(challenge, hin);
+        System.arraycopy(anmeldung, anmeldung.length - 64, antwort, 5, 32);
+        assertEquals(45, bridge.empfangen(TunnelSignatur.signieren(antwort, hin)).antwort().length);
+    }
+
     @Test void aufgezeichneterHandshakeUndBefehlFunktionierenNachProxyNeustartNicht() throws Exception {
         var p = sitzung(true); var b = sitzung(false);
         byte[][] alt = verbinden(p, b);

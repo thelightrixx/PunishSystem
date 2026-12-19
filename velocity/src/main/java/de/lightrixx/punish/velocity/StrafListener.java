@@ -21,7 +21,6 @@ import de.lightrixx.punish.model.IpBanRecord;
 import de.lightrixx.punish.model.IpTimeoutRecord;
 import de.lightrixx.punish.model.ServerScope;
 import de.lightrixx.punish.model.TimeoutRecord;
-import de.lightrixx.punish.model.VerpassteNachricht;
 import de.lightrixx.punish.net.Protokoll;
 import de.lightrixx.punish.service.AutoBannService;
 import de.lightrixx.punish.service.BanService;
@@ -71,6 +70,7 @@ public final class StrafListener {
     private final AuftragsPlaner planer;
     private final BrueckenKanal kanal;
     private final GuiBrueckenDienst guiDienst;
+    private final VerpassteBroadcastNachsendung nachsendung;
     private final BanRepository banRepository;
     private volatile BroadcastService altWacheBroadcast;
     private volatile de.lightrixx.punish.service.ProtectionService altWacheProtection;
@@ -81,19 +81,11 @@ public final class StrafListener {
     private volatile ModellVerteilung modellVerteilung;
     private volatile TextVerteilung textVerteilung;
     private volatile UpdateVerteilung updateVerteilung;
-    private volatile VerpassteBroadcastsRepository verpasstAblage;
-    private volatile SpielerVerzeichnis verpasstVerzeichnis;
-    private volatile BroadcastService verpasstBroadcast;
     private volatile FreezeService freezeService;
     private volatile VpnBlocklistenDienst vpnBlocklistenDienst;
     private final Map<String, Long> vpnMeldungsCooldown = new HashMap<>();
     private final TunnelRateBegrenzer vpnMeldungsTempo =
             new TunnelRateBegrenzer(1.0d, 10.0d, System::currentTimeMillis);
-    private record LoginFenster(Player spieler, long seit, long bis) {
-    }
-
-    private final java.util.concurrent.ConcurrentHashMap<UUID, LoginFenster> loginBasis =
-            new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentHashMap<String, TunnelRateBegrenzer> befehlTempo =
             new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentHashMap<String, TunnelRateBegrenzer> metaTempo =
@@ -177,6 +169,7 @@ public final class StrafListener {
         this.kanal = Objects.requireNonNull(kanal, "Der Kanal darf nicht null sein.");
         this.guiDienst = guiDienst;
         this.banRepository = banRepository;
+        this.nachsendung = new VerpassteBroadcastNachsendung(proxy, logger, config, planer);
     }
 
     public void setAltWache(BroadcastService broadcastService,
@@ -216,9 +209,7 @@ public final class StrafListener {
     public void setVerpasstNachsendung(VerpassteBroadcastsRepository ablage,
                                        SpielerVerzeichnis verzeichnis,
                                        BroadcastService broadcastService) {
-        this.verpasstAblage = ablage;
-        this.verpasstVerzeichnis = verzeichnis;
-        this.verpasstBroadcast = broadcastService;
+        nachsendung.setDienste(ablage, verzeichnis, broadcastService);
     }
 
     @Subscribe(priority = -32767)
@@ -300,7 +291,7 @@ public final class StrafListener {
             logger.debug("PlayerCache-Update beim Login für '{}' fehlgeschlagen.", name, e);
         }
         pruefeAltWache(uuid, name, ip);
-        loginBasis.put(uuid, new LoginFenster(spieler, basis, jetzt));
+        nachsendung.merkeLogin(uuid, spieler, basis, jetzt);
     }
 
     private void pruefeAltWache(UUID uuid, String name, String ip) {
@@ -854,10 +845,7 @@ public final class StrafListener {
     public void onDisconnect(DisconnectEvent event) {
         Player spieler = event.getPlayer();
         UUID uuid = spieler.getUniqueId();
-        var fenster = loginBasis.get(uuid);
-        if (fenster != null && fenster.spieler() == spieler) {
-            loginBasis.remove(uuid, fenster);
-        }
+        nachsendung.entferneLogin(uuid, spieler);
         long jetzt = System.currentTimeMillis();
         try {
             playerCache.finden(uuid).ifPresent(alt -> {
@@ -879,19 +867,17 @@ public final class StrafListener {
         } catch (Exception e) {
             logger.debug("Mute-Heilung nach Serverwechsel fehlgeschlagen.", e);
         }
+        Player spieler;
         UUID uuid;
         try {
-            uuid = event.getPlayer().getUniqueId();
+            spieler = event.getPlayer();
+            uuid = spieler.getUniqueId();
         } catch (Exception e) {
             logger.debug("ServerConnected ohne Spielerdaten, keine Verpasst-Nachsendung.", e);
             return;
         }
-        var fenster = loginBasis.get(uuid);
-        if (fenster != null && fenster.spieler() == event.getPlayer() && loginBasis.remove(uuid, fenster)) {
-            sendeVerpassteNach(uuid, fenster);
-        }
+        nachsendung.beiServerbeitritt(uuid, spieler);
         try {
-            Player spieler = event.getPlayer();
             String server = event.getServer().getServerInfo().getName();
             boolean erstbeitritt = event.getPreviousServer().isEmpty();
             planer.spaeter(() -> sendeMuteBeimBeitritt(spieler, server, erstbeitritt), 20L);
@@ -937,84 +923,6 @@ public final class StrafListener {
                 "spieler", spieler.getUsername(), "ausfuehrer", ausfuehrer, "grund", grund,
                 "ip", ip, "scope", scope.anzeige(), "dauer", restzeit,
                 "verbleibend", restzeit, "ablauf", ZeitFormat.formatZeitpunkt(ablauf)));
-    }
-
-    private void sendeVerpassteNach(UUID uuid, LoginFenster fenster) {
-        VerpassteBroadcastsRepository ablage = verpasstAblage;
-        SpielerVerzeichnis verzeichnis = verpasstVerzeichnis;
-        BroadcastService broadcast = verpasstBroadcast;
-        if (ablage == null || verzeichnis == null || broadcast == null) {
-            return;
-        }
-        try {
-            if (!config.verpassteBroadcastsAktiv()) {
-                return;
-            }
-        } catch (Exception e) {
-            logger.debug("Verpasst-Aktiv-Lookup fehlgeschlagen, keine Nachsendung.", e);
-            return;
-        }
-        try {
-            planer.spaeter(() -> liefereVerpasst(uuid, fenster, ablage, verzeichnis, broadcast), 20L);
-        } catch (IllegalStateException e) {
-            logger.debug("Verpasst-Nachsendung konnte nicht eingeplant werden.");
-        }
-    }
-
-    private void liefereVerpasst(UUID uuid, LoginFenster fenster, VerpassteBroadcastsRepository ablage,
-                                 SpielerVerzeichnis verzeichnis, BroadcastService broadcast) {
-        try {
-            if (proxy.getPlayer(uuid).orElse(null) != fenster.spieler()) {
-                return;
-            }
-            if (!verzeichnis.hatRecht(uuid, Permissions.BROADCAST_RECEIVE_ALL.node())) {
-                try {
-                    ablage.cursorSetzen(uuid, fenster.bis());
-                } catch (Exception e) {
-                    logger.debug("Missed-Cursor-Update (ohne Recht) fehlgeschlagen.", e);
-                }
-                return;
-            }
-            long cursor = 0L;
-            try {
-                cursor = ablage.cursorFuer(uuid).orElse(0L);
-            } catch (Exception e) {
-                logger.debug("Missed-Cursor-Lookup fehlgeschlagen.", e);
-            }
-            java.util.List<VerpassteNachricht> offen;
-            long stand = fenster.bis() - 1L;
-            long ab = Math.max(fenster.seit(), cursor);
-            try {
-                offen = ablage.momentaufnahme().stream()
-                        .filter(e -> e.zeitstempel() > ab && e.zeitstempel() <= stand).toList();
-            } catch (Exception e) {
-                logger.debug("Missed-Abruf fehlgeschlagen.", e);
-                return;
-            }
-            if (!offen.isEmpty()) {
-                try {
-                    for (int von = 0; von < offen.size(); von += VerpassteBroadcastsRepository.MAX_ABRUF) {
-                        broadcast.liefereVerpassteNach(uuid, offen.subList(von,
-                                Math.min(offen.size(), von + VerpassteBroadcastsRepository.MAX_ABRUF)));
-                    }
-                } catch (Exception e) {
-                    logger.debug("Verpasst-Nachsendung fehlgeschlagen.", e);
-                    return;
-                }
-            }
-            if (proxy.getPlayer(uuid).orElse(null) != fenster.spieler() || verzeichnis.onlineSpieler(uuid).isEmpty()
-                    || !verzeichnis.hatRecht(uuid, Permissions.BROADCAST_RECEIVE_ALL.node())
-                    || !config.verpassteBroadcastsAktiv()) {
-                return;
-            }
-            try {
-                ablage.cursorSetzen(uuid, stand);
-            } catch (Exception e) {
-                logger.debug("Missed-Cursor-Update fehlgeschlagen.", e);
-            }
-        } catch (Exception e) {
-            logger.debug("Verpasst-Nachsendung fehlgeschlagen.", e);
-        }
     }
 
     @Subscribe

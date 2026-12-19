@@ -266,9 +266,9 @@ public final class VelocityBefehle {
                         noteService, verzeichnis));
         registrar(manager, plugin, proxy, messageService, "punish-edit", List.of("psedit"),
                 new PunishEditCommand(messageService, config, protectionService, playerCache,
-                        verstossService, warnService, noteService, banService, muteService,
-                        timeoutService, ipBanService, ipMuteService, ipTimeoutService,
-                        timeParser, planer, verzeichnis));
+                        timeParser, planer, verzeichnis,
+                        new PunishEditCommand.Dienste(verstossService, warnService, noteService,
+                                banService, muteService, timeoutService, ipBanService, ipMuteService, ipTimeoutService)));
         WarnCommand warn = new WarnCommand(messageService, config, protectionService, playerCache,
                 warnService, planer, verzeichnis);
         registrar(manager, plugin, proxy, messageService, "warn", List.of("warnung", "verwarnung"), warn);

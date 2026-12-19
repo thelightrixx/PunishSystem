@@ -4,8 +4,8 @@ main: de.lightrixx.punish.bridge.PunishBridge
 api-version: '26.1'
 folia-supported: false
 description: >
-  PunishSystemBridge für Backend-Server: Mute-Enforcement, Befehls-Tunnel und PunishGUI (by lightrixx).
-  Source of Truth bleibt der Proxy, die Bridge hat keine eigene Straflogik.
+  Setzt Strafen des Proxys auf dem Backend durch und stellt Befehls-Tunnel,
+  Menüs, Chatfilter und PlaceholderAPI-Werte bereit.
 author: lightrixx
 authors: [lightrixx]
 softdepend: [PlaceholderAPI, Essentials, VentureChat]

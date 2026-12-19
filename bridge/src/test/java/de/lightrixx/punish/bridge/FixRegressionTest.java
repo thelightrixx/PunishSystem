@@ -55,7 +55,22 @@ class FixRegressionTest {
         assertEquals(net.kyori.adventure.text.Component.empty(), nachrichten.getAllValues().getLast());
     }
 
-    private BridgeEnforcementListener listenerMit(MuteCache muteCache, FreezeCache freezeCache,
+    static org.bukkit.event.vehicle.VehicleMoveEvent bewegeEingefrorenesFahrzeug() {
+        UUID uuid = UUID.randomUUID();
+        var spieler = mock(Player.class);
+        when(spieler.getUniqueId()).thenReturn(uuid);
+        var freeze = new FreezeCache();
+        freeze.ersetzeAlle(List.of(new Protokoll.FreezeEintrag(uuid, "Frost", "Check", "Mod",
+                1L, Long.MAX_VALUE, "global")));
+        var fahrzeug = mock(org.bukkit.entity.Vehicle.class);
+        when(fahrzeug.getPassengers()).thenReturn(List.of(spieler));
+        var von = new org.bukkit.Location(mock(org.bukkit.World.class), 1, 64, 1);
+        var event = new org.bukkit.event.vehicle.VehicleMoveEvent(fahrzeug, von, von.clone().add(1, 0, 0));
+        listenerMit(new MuteCache(), freeze, null).beiFreezeFahrzeug(event);
+        return event;
+    }
+
+    private static BridgeEnforcementListener listenerMit(MuteCache muteCache, FreezeCache freezeCache,
             ChatfilterService chatfilter) {
         BridgeKonfiguration config = Mockito.mock(BridgeKonfiguration.class);
         when(config.serverName()).thenReturn("lobby");

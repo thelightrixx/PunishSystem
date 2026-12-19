@@ -12,6 +12,7 @@ import java.io.File;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
@@ -41,6 +42,17 @@ public final class BanRepository {
     private static final String SCHLUESSEL_ABLAUF_AM = "ablauf-am";
     private static final String SCHLUESSEL_AUTO_BANN = "auto-bann";
     private static final String SCHLUESSEL_SCOPE = "scope";
+    private static final String MYSQL_BANN_LESEN = "SELECT uuid, scope, spieler_name, grund, ausfuehrer,"
+            + " erstellt_am, ablauf_am, auto_bann FROM " + MysqlSchema.T_BANS;
+    private static final String MYSQL_BANN_LOESCHEN = "DELETE FROM " + MysqlSchema.T_BANS
+            + " WHERE uuid = ? AND scope = ?";
+    private static final String MYSQL_BANN_UPSERT = "INSERT INTO " + MysqlSchema.T_BANS
+            + " (uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am, auto_bann)"
+            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+            + " ON DUPLICATE KEY UPDATE spieler_name = VALUES(spieler_name),"
+            + " grund = VALUES(grund), ausfuehrer = VALUES(ausfuehrer),"
+            + " erstellt_am = VALUES(erstellt_am), ablauf_am = VALUES(ablauf_am),"
+            + " auto_bann = VALUES(auto_bann)";
 
     private volatile Map<StrafSchluessel, BanRecord> banns = new ConcurrentHashMap<>();
 
@@ -442,10 +454,6 @@ public final class BanRepository {
     }
 
     private void speichernDauerhaft() {
-        if (mysql != null) {
-            speichereNachMysql(List.copyOf(bestand().values()));
-            return;
-        }
         Collection<BanRecord> snapshot = List.copyOf(bestand().values());
         java.util.Map<String, Object> rohSnapshot = new java.util.HashMap<>(rohQuarantaene);
         Map<String, Object> root = konfigurationErstellen(snapshot, rohSnapshot);
@@ -622,11 +630,6 @@ public final class BanRepository {
 
     private void speichern() {
         Collection<BanRecord> snapshot = List.copyOf(bestand().values());
-        if (mysql != null) {
-            List<BanRecord> kopie = List.copyOf(snapshot);
-            ioExecutor.ausfuehren(() -> speichereNachMysql(kopie));
-            return;
-        }
         java.util.Map<String, Object> rohSnapshot = new java.util.HashMap<>(rohQuarantaene);
         Map<String, Object> root = konfigurationErstellen(snapshot, rohSnapshot);
         ioExecutor.ausfuehrenMitSchluessel(datei.getName(), () -> yamlSpeicher.speichern(root, datei));
@@ -648,7 +651,7 @@ public final class BanRepository {
             }
             banns = neu;
             List<BanRecord> snapshot = List.copyOf(neu.values());
-            ioExecutor.ausfuehren(() -> speichereNachMysql(snapshot));
+            ioExecutor.ausfuehren(() -> speichereBatchNachMysql(snapshot));
             return neu.size();
         } finally {
             StoreLock.LOCK.writeLock().unlock();
@@ -661,9 +664,7 @@ public final class BanRepository {
             ConcurrentHashMap<StrafSchluessel, BanRecord> tmp = new ConcurrentHashMap<>();
             try (Connection verbindung = mysql.verbindung();
                  Statement statement = verbindung.createStatement();
-                 ResultSet ergebnis = statement.executeQuery(
-                         "SELECT uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am, auto_bann"
-                                 + " FROM " + MysqlSchema.T_BANS)) {
+                 ResultSet ergebnis = statement.executeQuery(MYSQL_BANN_LESEN)) {
                 while (ergebnis.next()) {
                     try {
                         BanRecord bann = zeileLesen(ergebnis);
@@ -682,69 +683,77 @@ public final class BanRepository {
         }
     }
 
-    private void speichereNachMysql(Collection<BanRecord> snapshot) {
-        speichereBatchNachMysql(snapshot);
-    }
-
     void speichereBatchNachMysql(Collection<BanRecord> snapshot) {
-        Connection verbindung = null;
-        boolean autoCommit = true;
-        try {
-            verbindung = mysql.verbindung();
-            autoCommit = verbindung.getAutoCommit();
-            verbindung.setAutoCommit(false);
-            try (Statement loeschen = verbindung.createStatement()) {
-                loeschen.execute("DELETE FROM " + MysqlSchema.T_BANS);
-            }
-            try (PreparedStatement einfuegen = verbindung.prepareStatement(
-                    "INSERT INTO " + MysqlSchema.T_BANS
-                            + " (uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am, auto_bann)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
-                for (BanRecord bann : snapshot) {
-                    if (bann == null) {
-                        continue;
-                    }
-                    einfuegen.setString(1, bann.spielerUuid().toString());
-                    einfuegen.setString(2, bann.scope().speicherwert());
-                    einfuegen.setString(3, bann.spielerName());
-                    einfuegen.setString(4, bann.grund());
-                    einfuegen.setString(5, bann.ausfuehrer());
-                    einfuegen.setLong(6, bann.erstelltAm());
-                    if (bann.ablaufAm() == null) {
-                        einfuegen.setNull(7, Types.BIGINT);
-                    } else {
-                        einfuegen.setLong(7, bann.ablaufAm());
-                    }
-                    einfuegen.setBoolean(8, bann.autoBann());
-                    einfuegen.addBatch();
-                }
-                einfuegen.executeBatch();
-            }
-            verbindung.commit();
-        } catch (Exception e) {
-            try {
-                if (verbindung != null) {
-                    verbindung.rollback();
-                }
-            } catch (Exception rollbackFehler) {
-                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
-            }
-            LOG.error("Banns konnten nicht nach MySQL geschrieben werden.", e);
-            throw new IllegalStateException("Banns konnten nicht nach MySQL geschrieben werden.", e);
-        } finally {
-            if (verbindung != null) {
-                try {
-                    verbindung.setAutoCommit(autoCommit);
-                } catch (Exception restoreFehler) {
-                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
-                }
-                try {
-                    verbindung.close();
-                } catch (Exception closeFehler) {
-                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
+        Map<MysqlBannSchluessel, BanRecord> zuSchreiben = new LinkedHashMap<>();
+        for (BanRecord bann : snapshot) {
+            if (bann != null) {
+                var key = new MysqlBannSchluessel(bann.spielerUuid().toString(), bann.scope().speicherwert());
+                if (zuSchreiben.putIfAbsent(key, bann) != null) {
+                    throw new IllegalArgumentException("Doppelter Bann-Schlüssel im Snapshot: " + key);
                 }
             }
         }
+
+        try (Connection verbindung = mysql.verbindung()) {
+            // InnoDB sperrt auch die Lücken im Primärindex. So kann zwischen
+            // dem Abgleich und dem Commit keine weitere Zeile eingefügt werden.
+            verbindung.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            verbindung.setAutoCommit(false);
+            try {
+                List<MysqlBannSchluessel> zuLoeschen = new ArrayList<>();
+                try (Statement statement = verbindung.createStatement();
+                     ResultSet ergebnis = statement.executeQuery(MYSQL_BANN_LESEN + " FOR UPDATE")) {
+                    while (ergebnis.next()) {
+                        // Alte Schreibweisen müssen mit dem gespeicherten Schlüssel gelöscht werden.
+                        var key = new MysqlBannSchluessel(ergebnis.getString("uuid"), ergebnis.getString("scope"));
+                        BanRecord soll = zuSchreiben.get(key);
+                        if (soll == null) {
+                            zuLoeschen.add(key);
+                        } else if (entsprichtDatenbankzeile(soll, ergebnis)) {
+                            zuSchreiben.remove(key);
+                        }
+                    }
+                }
+                if (!zuLoeschen.isEmpty()) {
+                    try (PreparedStatement loeschen = verbindung.prepareStatement(MYSQL_BANN_LOESCHEN)) {
+                        for (var key : zuLoeschen) {
+                            loeschen.setString(1, key.uuid());
+                            loeschen.setString(2, key.scope());
+                            loeschen.addBatch();
+                        }
+                        loeschen.executeBatch();
+                    }
+                }
+                if (!zuSchreiben.isEmpty()) {
+                    try (PreparedStatement upsert = verbindung.prepareStatement(MYSQL_BANN_UPSERT)) {
+                        schreibeUpsertBatch(upsert, zuSchreiben.values());
+                    }
+                }
+                verbindung.commit();
+            } catch (Exception e) {
+                try {
+                    verbindung.rollback();
+                } catch (SQLException rollbackFehler) {
+                    e.addSuppressed(rollbackFehler);
+                }
+                throw e;
+            }
+        } catch (Exception e) {
+            LOG.error("Banns konnten nicht nach MySQL geschrieben werden.", e);
+            throw new IllegalStateException("Banns konnten nicht nach MySQL geschrieben werden.", e);
+        }
+    }
+
+    private record MysqlBannSchluessel(String uuid, String scope) {
+    }
+
+    private static boolean entsprichtDatenbankzeile(BanRecord bann, ResultSet zeile) throws SQLException {
+        return bann.spielerName().equals(zeile.getString("spieler_name"))
+                && bann.grund().equals(zeile.getString("grund"))
+                && bann.ausfuehrer().equals(zeile.getString("ausfuehrer"))
+                && bann.erstelltAm() == zeile.getLong("erstellt_am")
+                && Objects.equals(bann.ablaufAm(), ablaufLesen(zeile))
+                && bann.autoBann() == zeile.getBoolean("auto_bann");
     }
 
     void upsertZeileNachMysql(BanRecord bann) {
@@ -755,26 +764,8 @@ public final class BanRepository {
             verbindung = mysql.verbindung();
             autoCommit = verbindung.getAutoCommit();
             verbindung.setAutoCommit(false);
-            try (PreparedStatement upsert = verbindung.prepareStatement(
-                    "INSERT INTO " + MysqlSchema.T_BANS
-                            + " (uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am, auto_bann)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-                            + " ON DUPLICATE KEY UPDATE spieler_name = VALUES(spieler_name),"
-                            + " grund = VALUES(grund), ausfuehrer = VALUES(ausfuehrer),"
-                            + " erstellt_am = VALUES(erstellt_am), ablauf_am = VALUES(ablauf_am),"
-                            + " auto_bann = VALUES(auto_bann)")) {
-                upsert.setString(1, bann.spielerUuid().toString());
-                upsert.setString(2, bann.scope().speicherwert());
-                upsert.setString(3, bann.spielerName());
-                upsert.setString(4, bann.grund());
-                upsert.setString(5, bann.ausfuehrer());
-                upsert.setLong(6, bann.erstelltAm());
-                if (bann.ablaufAm() == null) {
-                    upsert.setNull(7, Types.BIGINT);
-                } else {
-                    upsert.setLong(7, bann.ablaufAm());
-                }
-                upsert.setBoolean(8, bann.autoBann());
+            try (PreparedStatement upsert = verbindung.prepareStatement(MYSQL_BANN_UPSERT)) {
+                bindeUpsert(upsert, bann);
                 upsert.executeUpdate();
             }
             verbindung.commit();
@@ -809,8 +800,7 @@ public final class BanRepository {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         try (Connection verbindung = mysql.verbindung();
-                PreparedStatement loeschen = verbindung.prepareStatement(
-                        "DELETE FROM " + MysqlSchema.T_BANS + " WHERE uuid = ? AND scope = ?")) {
+                PreparedStatement loeschen = verbindung.prepareStatement(MYSQL_BANN_LOESCHEN)) {
             loeschen.setString(1, spielerUuid.toString());
             loeschen.setString(2, scope.speicherwert());
             loeschen.executeUpdate();
@@ -830,8 +820,7 @@ public final class BanRepository {
             verbindung = mysql.verbindung();
             autoCommit = verbindung.getAutoCommit();
             verbindung.setAutoCommit(false);
-            try (PreparedStatement loeschen = verbindung.prepareStatement(
-                    "DELETE FROM " + MysqlSchema.T_BANS + " WHERE uuid = ? AND scope = ?")) {
+            try (PreparedStatement loeschen = verbindung.prepareStatement(MYSQL_BANN_LOESCHEN)) {
                 for (StrafSchluessel key : keys) {
                     if (key == null) {
                         continue;
@@ -879,33 +868,8 @@ public final class BanRepository {
             verbindung = mysql.verbindung();
             autoCommit = verbindung.getAutoCommit();
             verbindung.setAutoCommit(false);
-            try (PreparedStatement upsert = verbindung.prepareStatement(
-                    "INSERT INTO " + MysqlSchema.T_BANS
-                            + " (uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am, auto_bann)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-                            + " ON DUPLICATE KEY UPDATE spieler_name = VALUES(spieler_name),"
-                            + " grund = VALUES(grund), ausfuehrer = VALUES(ausfuehrer),"
-                            + " erstellt_am = VALUES(erstellt_am), ablauf_am = VALUES(ablauf_am),"
-                            + " auto_bann = VALUES(auto_bann)")) {
-                for (BanRecord bann : records) {
-                    if (bann == null) {
-                        continue;
-                    }
-                    upsert.setString(1, bann.spielerUuid().toString());
-                    upsert.setString(2, bann.scope().speicherwert());
-                    upsert.setString(3, bann.spielerName());
-                    upsert.setString(4, bann.grund());
-                    upsert.setString(5, bann.ausfuehrer());
-                    upsert.setLong(6, bann.erstelltAm());
-                    if (bann.ablaufAm() == null) {
-                        upsert.setNull(7, Types.BIGINT);
-                    } else {
-                        upsert.setLong(7, bann.ablaufAm());
-                    }
-                    upsert.setBoolean(8, bann.autoBann());
-                    upsert.addBatch();
-                }
-                upsert.executeBatch();
+            try (PreparedStatement upsert = verbindung.prepareStatement(MYSQL_BANN_UPSERT)) {
+                schreibeUpsertBatch(upsert, records);
             }
             verbindung.commit();
         } catch (Exception e) {
@@ -934,16 +898,45 @@ public final class BanRepository {
         }
     }
 
-    private static BanRecord zeileLesen(ResultSet ergebnis) throws Exception {        UUID uuid = UUID.fromString(ergebnis.getString("uuid"));
-        ServerScope scope = ServerScope.ausSpeicherwert(ergebnis.getString("scope"));
+    private static void schreibeUpsertBatch(PreparedStatement upsert, Collection<BanRecord> records) throws SQLException {
+        for (BanRecord bann : records) {
+            if (bann != null) {
+                bindeUpsert(upsert, bann);
+                upsert.addBatch();
+            }
+        }
+        upsert.executeBatch();
+    }
+
+    private static void bindeUpsert(PreparedStatement upsert, BanRecord bann) throws SQLException {
+        upsert.setString(1, bann.spielerUuid().toString());
+        upsert.setString(2, bann.scope().speicherwert());
+        upsert.setString(3, bann.spielerName());
+        upsert.setString(4, bann.grund());
+        upsert.setString(5, bann.ausfuehrer());
+        upsert.setLong(6, bann.erstelltAm());
+        if (bann.ablaufAm() == null) {
+            upsert.setNull(7, Types.BIGINT);
+        } else {
+            upsert.setLong(7, bann.ablaufAm());
+        }
+        upsert.setBoolean(8, bann.autoBann());
+    }
+
+    private static Long ablaufLesen(ResultSet ergebnis) throws SQLException {
         Object ablaufRoh = ergebnis.getObject("ablauf_am");
-        Long ablauf = ablaufRoh instanceof Number zahl ? zahl.longValue() : null;
+        return ablaufRoh instanceof Number zahl ? zahl.longValue() : null;
+    }
+
+    private static BanRecord zeileLesen(ResultSet ergebnis) throws SQLException {
+        UUID uuid = UUID.fromString(ergebnis.getString("uuid"));
+        ServerScope scope = ServerScope.ausSpeicherwert(ergebnis.getString("scope"));
         return new BanRecord(uuid,
                 ergebnis.getString("spieler_name"),
                 ergebnis.getString("grund"),
                 ergebnis.getString("ausfuehrer"),
                 ergebnis.getLong("erstellt_am"),
-                ablauf,
+                ablaufLesen(ergebnis),
                 ergebnis.getBoolean("auto_bann"),
                 scope);
     }

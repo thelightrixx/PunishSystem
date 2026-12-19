@@ -1,18 +1,55 @@
 package de.lightrixx.punish.velocity;
 
+import com.velocitypowered.api.proxy.ProxyServer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 class VorschlagListenTest {
+
+    @Test
+    void befehlsvorschlaegeUndVorlagenFolgenDemReload(@TempDir Path ordner) throws Exception {
+        var config = new VelocityKonfiguration(mock(ProxyServer.class), ordner.toFile());
+        config.sicherstellen();
+        Path datei = ordner.resolve("config/general.yml");
+        String inhalt = """
+                vorschlaege:
+                  ban:
+                    gruende: [' Eigener Grund ']
+                    dauern: [2d]
+                  vorlagen:
+                    - {befehl: ban, grund: Eigener Grund, dauer: 2d}
+                    - {befehl: ban-ip, grund: Eigener Grund, dauer: 3d}
+                    - {befehl: '*', grund: Netzwerkweit, dauer: 4d}
+                """;
+        Files.writeString(datei, inhalt);
+        config.laden();
+
+        assertEquals(List.of("Eigener Grund"), config.grundListe("/BAN-IP"));
+        assertEquals(List.of("2d"), config.dauerListe("/BAN-IP"));
+        assertEquals("3d", config.empfohleneDauer("/BAN-IP", " eigener grund "));
+        assertEquals("4d", config.empfohleneDauer("/BAN-IP", "Netzwerkweit"));
+        assertEquals(Map.of("eigener grund", "3d"), config.vorlagenFuer("/BAN-IP"));
+        assertEquals("Eigener Grund", config.vorlagen().getFirst().grund());
+
+        Files.writeString(datei, inhalt.replace("Eigener Grund", "Neuer Grund").replace("3d", "5d"));
+        config.laden();
+
+        assertEquals(List.of("Neuer Grund"), config.grundListe("/BAN-IP"));
+        assertEquals("5d", config.empfohleneDauer("/BAN-IP", "Neuer Grund"));
+    }
 
     @SuppressWarnings("unchecked")
     private static Map<String, Object> general() {

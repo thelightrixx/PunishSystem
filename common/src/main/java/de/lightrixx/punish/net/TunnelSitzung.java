@@ -20,12 +20,17 @@ import java.util.Objects;
 public final class TunnelSitzung {
     private static final int MAGIC = 0x50533801;
     private static final int ANMELDUNG = 1, CHALLENGE = 2, BEWEIS = 3, BESTAETIGUNG = 4, DATEN = 5;
+    // Das signierte Kennzeichen lässt 192 Zufallsbits und die v8-Anmeldelänge unverändert nutzbar.
+    private static final long X25519 = 0x5053583235351901L;
+    private static final int CHALLENGE_KOPF = 5 + 32;
+    private static final int BEWEIS_LAENGE = 29 + 16;
     public static final int MAX_RAHMEN = Protokoll.MAX_NUTZDATEN + 256;
     private static final SecureRandom ZUFALL = new SecureRandom();
     private final boolean proxy;
     private final String name;
     private final byte[] hin, zurueck;
     private byte[] anfrage;
+    private TunnelSchluesseltausch austausch;
     private Stand offen, aktiv;
     private long frist;
 
@@ -57,6 +62,7 @@ public final class TunnelSitzung {
     public synchronized byte[] beginnen() throws IOException {
         if (proxy) { throw new IOException("Nur eine Bridge eröffnet die Sitzung."); }
         anfrage = zufall();
+        ByteBuffer.wrap(anfrage).putLong(X25519);
         offen = null;
         frist = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
         var bytes = new ByteArrayOutputStream();
@@ -97,26 +103,53 @@ public final class TunnelSitzung {
             byte[] klar = TunnelSignatur.pruefenUndAbziehen(roh, zurueck);
             if (!name.equals(anmeldeName(roh))) { throw new IOException("Falscher Tunnelname."); }
             byte[] client = Arrays.copyOfRange(klar, klar.length - 32, klar.length);
-            byte[] server = zufall();
-            offen = ableiten(client, server);
+            anfrage = client;
+            austausch = ByteBuffer.wrap(client).getLong() == X25519 ? new TunnelSchluesseltausch() : null;
+            byte[] server = austausch == null ? zufall() : austausch.oeffentlich();
+            offen = austausch == null ? ableitenV8(client, server) : null;
             frist = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
-            return new Empfang(TunnelSignatur.signieren(ByteBuffer.allocate(69)
+            return new Empfang(TunnelSignatur.signieren(ByteBuffer.allocate(CHALLENGE_KOPF + server.length)
                     .putInt(MAGIC).put((byte) CHALLENGE).put(client).put(server).array(), hin), null, false);
         }
         if (!proxy && typ == CHALLENGE) {
             byte[] klar = TunnelSignatur.pruefenUndAbziehen(roh, hin);
-            if (klar.length != 69 || anfrage == null || offen != null || abgelaufen()
-                    || !MessageDigest.isEqual(anfrage, Arrays.copyOfRange(klar, 5, 37))) {
+            if (anfrage == null || offen != null || abgelaufen() || klar.length < CHALLENGE_KOPF
+                    || !MessageDigest.isEqual(anfrage, Arrays.copyOfRange(klar, 5, CHALLENGE_KOPF))) {
                 throw new IOException("Veraltete oder unerwartete Tunnel-Challenge.");
             }
-            offen = ableiten(anfrage, Arrays.copyOfRange(klar, 37, 69));
+            byte[] server = Arrays.copyOfRange(klar, CHALLENGE_KOPF, klar.length);
+            if (server.length == TunnelSchluesseltausch.LAENGE) {
+                var lokal = new TunnelSchluesseltausch();
+                offen = ableiten(lokal, server);
+                byte[] beweis = verschluesseln(offen, BEWEIS, new byte[0]);
+                byte[] rahmen = ByteBuffer.allocate(beweis.length + TunnelSchluesseltausch.LAENGE)
+                        .put(beweis).put(lokal.oeffentlich()).array();
+                return new Empfang(TunnelSignatur.signieren(rahmen, zurueck), null, false);
+            }
+            // Nur eine gültig signierte Antwort eines bisherigen v8-Proxys nutzt die alte Ableitung.
+            if (server.length != 32) { throw new IOException("Ungültige Tunnel-Challenge."); }
+            offen = ableitenV8(anfrage, server);
             return new Empfang(verschluesseln(offen, BEWEIS, new byte[0]), null, false);
         }
         if ((proxy && typ == BEWEIS) || (!proxy && typ == BESTAETIGUNG)) {
-            if (offen == null || abgelaufen() || entschluesseln(offen, roh).length != 0) {
+            if (abgelaufen()) {
+                austausch = null;
+                throw new IOException("Tunnel-Sitzungsbeweis ist veraltet.");
+            }
+            Stand kandidat = offen;
+            if (proxy && austausch != null) {
+                if (roh.length != BEWEIS_LAENGE + TunnelSchluesseltausch.LAENGE + TunnelSignatur.LAENGE) {
+                    throw new IOException("X25519-Sitzungsbeweis erwartet.");
+                }
+                byte[] klar = TunnelSignatur.pruefenUndAbziehen(roh, zurueck);
+                kandidat = ableiten(austausch, Arrays.copyOfRange(klar, BEWEIS_LAENGE, klar.length));
+                roh = Arrays.copyOf(klar, BEWEIS_LAENGE);
+            }
+            if (kandidat == null || entschluesseln(kandidat, roh).length != 0) {
                 throw new IOException("Tunnel-Sitzungsbeweis fehlt oder ist veraltet.");
             }
-            aktiv = offen;
+            aktiv = kandidat;
+            austausch = null;
             offen = null;
             anfrage = null;
             return new Empfang(proxy ? verschluesseln(aktiv, BESTAETIGUNG, new byte[0]) : null, null, true);
@@ -135,7 +168,12 @@ public final class TunnelSitzung {
 
     private boolean abgelaufen() { return System.nanoTime() - frist >= 0; }
 
-    private Stand ableiten(byte[] client, byte[] server) throws IOException {
+    private Stand ableiten(TunnelSchluesseltausch lokal, byte[] gegenstelle) throws IOException {
+        var k = lokal.ableiten(proxy, name, anfrage, gegenstelle, hin, zurueck);
+        return new Stand(k.id(), proxy ? k.hin() : k.zurueck(), proxy ? k.zurueck() : k.hin());
+    }
+
+    private Stand ableitenV8(byte[] client, byte[] server) throws IOException {
         byte[] kontext = ("punish-session-v8:" + name + ":").getBytes(StandardCharsets.UTF_8);
         byte[] material = ByteBuffer.allocate(kontext.length + 64).put(kontext).put(client).put(server).array();
         try {

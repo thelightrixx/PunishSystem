@@ -1,4 +1,4 @@
-# PunishSystem v4.6.3
+# PunishSystem v4.6.4
 
 PunishSystem moderiert ein Minecraft-Netzwerk mit Velocity und Paper oder Purpur. Der Proxy verwaltet Befehle, Konfiguration und Strafdaten; je eine Bridge auf den Backends setzt die Strafen durch und ergänzt Menüs, Chatfilter und PlaceholderAPI.
 
@@ -16,6 +16,8 @@ Installiere die Proxy-JAR und auf jedem Backend genau eine Bridge, alle in derse
 
 Die 1.21-Bridge behält ihre bisherige API-Kennung `1.21` und wird gegen Paper 1.21.8 gebaut.
 
+Beide Bridge-JARs enthalten die optionale ONNX-Laufzeit für Linux und Windows auf x64. Nutze unter Linux ARM64 oder macOS den [Chatfilter](docs/index.html#/chatfilter/einrichten) mit Wortliste.
+
 Richte zuerst den Speicher auf dem Proxy ein: MySQL ab 8.4 ist die Vorgabe, YAML die Alternative. Jede Bridge braucht ein eigenes Tunnel-Secret, das auf Proxy und Backend übereinstimmt. Die [Installation](docs/index.html#/installation) enthält alle Dateipfade und Beispiele. Mit `/punish-setup check` und `/punish-diagnostics` prüfst du die Einrichtung.
 
 ## Benutzen
@@ -26,9 +28,9 @@ Der [Schnellstart](docs/index.html#/schnellstart) führt durch einen Moderations
 
 ## Betrieb und Updates
 
-v4.6.3 erweitert den [VPN-Schutz](docs/index.html#/config-general/vpn-schutz) von 14 auf 27 Standardquellen. Unveränderte frühere Standardlisten werden ergänzt. Eigene Listen bleiben erhalten. Trage für Fehlmeldungen unter `vpn-schutz.fehlmeldungslink` in `config/general.yml` eine HTTPS-Adresse ein. Prüfe nach dem Neustart mit `/punish-vpn status` die Quellen und mit `/punish-vpn check <IP>` die Entscheidung.
+Mit v4.6.4 handeln Proxy und Bridge für jede Sitzung neue Schlüssel per X25519 aus. Das gilt für den Direkttunnel und den Plugin-Kanal, sobald beide Seiten aktualisiert sind. Mit älteren v8-Gegenstellen bleibt die bisherige Schlüsselableitung aktiv.
 
-Aktualisiere Proxy und alle Bridges gemeinsam. Protokoll v8, Befehle, Rechte und Datenformate bleiben gegenüber v4.6.2 kompatibel. Die vollständigen Änderungen stehen im [Changelog](docs/index.html#/changelog/v4-6-3).
+Aktualisiere Proxy und alle Bridges gemeinsam und starte sie neu. Bestehende Secrets, Konfigurationen und Datenformate bleiben gültig. Prüfe danach mit `/punish-diagnostics` die Verbindung. Weitere Änderungen stehen im [Changelog](docs/index.html#/changelog/v4-6-4).
 
 Der optionale verschlüsselte Direkttunnel hält jede Bridge mit dem Proxy verbunden. HELLO, Straf-, Text- und Modell-Sync sowie die zusätzliche Update-Verteilung funktionieren damit auch auf leeren Backends. Aktiviere `netzwerk.direkt` auf beiden Seiten, setze Host und Port und auf der Bridge den kanonischen Servernamen; siehe [Einrichtung](docs/index.html#/config-general/direkttunnel). Standardmäßig ist er aus. Der Rückfallweg über Plugin-Messages braucht weiterhin einen Spieler. Reguläre HELLO-Refreshs erscheinen nur im Debug-Log.
 
@@ -50,7 +52,7 @@ Direkt zu den [ersten Schritten](docs/index.html#/schnellstart), [Befehlen](docs
 
 ## Download und eigener Build
 
-Im [Release v4.6.3](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.3) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation.
+Im [Release v4.6.4](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.4) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation.
 
 <!-- SHARED:readme-build -->
 Zum Bauen brauchst du JDK 25 oder neuer und Python ab 3.10. Unter Windows führt `build_all_jars.bat nobump ci` alle Prüfungen aus und stellt die Ergebnisse in `dist/` bereit. Unter Linux und macOS kannst du mit Maven über `mvn clean verify` die Module bauen und testen. Ein Build erhöht keine Versionsnummer.

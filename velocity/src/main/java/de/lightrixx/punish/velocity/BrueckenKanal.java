@@ -6,9 +6,6 @@ import com.velocitypowered.api.proxy.messages.ChannelIdentifier;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import de.lightrixx.punish.core.MessageKeys;
-import de.lightrixx.punish.model.IpMuteRecord;
-import de.lightrixx.punish.model.FreezeRecord;
-import de.lightrixx.punish.model.MuteRecord;
 import de.lightrixx.punish.net.Protokoll;
 import de.lightrixx.punish.service.MessageService;
 import de.lightrixx.punish.storage.IpMuteRepository;
@@ -734,11 +731,12 @@ public final class BrueckenKanal {
     }
 
     private boolean mutePushAnGesperrt(RegisteredServer server) {
+        long jetzt = System.currentTimeMillis();
         List<Protokoll.MuteEintrag> eintraege;
         List<Protokoll.IpMuteEintrag> ipEintraege;
         try {
-            eintraege = aktiveMutes();
-            ipEintraege = aktiveIpMutes();
+            eintraege = StrafSync.aktiveMutes(muteRepository, jetzt);
+            ipEintraege = StrafSync.aktiveIpMutes(ipMuteRepository, jetzt);
         } catch (RuntimeException e) {
             logger.warn("Mute-Sync abgebrochen (Repository nicht lesbar), Bridge-Caches bleiben unverändert.", e);
             return false;
@@ -755,26 +753,22 @@ public final class BrueckenKanal {
                     logger.debug("Mute-Sync an {} fehlgeschlagen.", server.getServerInfo().getName(), e);
                     return false;
                 }
-                return sendeBanTimeoutFreezeSync(server, true);
+                return sendeBanTimeoutFreezeSync(server, true, jetzt);
             } catch (Exception e) {
                 logger.warn("Mute-Sync konnte nicht kodiert werden, weiche auf Einzel-Sync aus.", e);
             }
         }
-        return sendeBanTimeoutFreezeSync(server, false);
+        return sendeBanTimeoutFreezeSync(server, false, jetzt);
     }
 
-    private boolean sendeBanTimeoutFreezeSync(RegisteredServer server, boolean mutesEingeschlossen) {
+    private boolean sendeBanTimeoutFreezeSync(RegisteredServer server, boolean mutesEingeschlossen, long jetzt) {
         List<Protokoll.BanEintrag> banns;
         List<Protokoll.TimeoutEintrag> timeouts;
         List<Protokoll.FreezeEintrag> freezes;
-        List<Protokoll.MuteEintrag> mutes = List.of();
-        List<Protokoll.IpMuteEintrag> ipMutes = List.of();
         try {
-            banns = aktiveBanns();
-            timeouts = aktiveTimeouts();
-            freezes = aktiveFreezes();
-            mutes = aktiveMutes();
-            ipMutes = aktiveIpMutes();
+            banns = StrafSync.aktiveBanns(banRepository, jetzt);
+            timeouts = StrafSync.aktiveTimeouts(timeoutRepository, jetzt);
+            freezes = StrafSync.aktiveFreezes(freezeRepository, jetzt);
         } catch (RuntimeException e) {
             logger.warn("Ban/Timeout/Freeze-Sync abgebrochen (Repository nicht lesbar), "
                     + "Bridge-Caches bleiben unverändert.", e);
@@ -799,6 +793,16 @@ public final class BrueckenKanal {
             } catch (Exception e) {
                 logger.warn("Ban/Timeout/Freeze-Sync konnte nicht kodiert werden, weiche auf Einzel-Sync aus.", e);
             }
+        }
+        // Nur der gerahmte Einzelversand ersetzt auch die Mutes. Zwischenzeitliche Löschungen berücksichtigen.
+        List<Protokoll.MuteEintrag> mutes;
+        List<Protokoll.IpMuteEintrag> ipMutes;
+        try {
+            mutes = StrafSync.aktiveMutes(muteRepository, jetzt);
+            ipMutes = StrafSync.aktiveIpMutes(ipMuteRepository, jetzt);
+        } catch (RuntimeException e) {
+            logger.warn("Voll-Sync vor dem ersten Rahmen abgebrochen, Mutes konnten nicht gelesen werden.", e);
+            return false;
         }
         long generation = naechsteSyncGeneration();
         if (!sendeSyncRahmen(server, generation, true)) {
@@ -888,70 +892,6 @@ public final class BrueckenKanal {
                 throw new java.io.IOException("Voll-Sync braucht Einzelpakete für den Plugin-Kanal.");
             }
         }
-    }
-
-    private List<Protokoll.BanEintrag> aktiveBanns() {
-        List<Protokoll.BanEintrag> eintraege = new ArrayList<>();
-        de.lightrixx.punish.storage.BanRepository repo = banRepository;
-        if (repo == null) {
-            return eintraege;
-        }
-        long jetzt = System.currentTimeMillis();
-        try {
-            for (de.lightrixx.punish.model.BanRecord record : repo.alle()) {
-                if (record != null && record.istAktiv(jetzt)) {
-                    long ablauf = record.ablaufAm() == null ? Long.MAX_VALUE : record.ablaufAm();
-                    eintraege.add(new Protokoll.BanEintrag(record.spielerUuid(), record.spielerName(),
-                            record.grund(), record.ausfuehrer(), record.erstelltAm(),
-                            ablauf, record.scope().speicherwert()));
-                }
-            }
-        } catch (Exception e) {
-            throw new IllegalStateException("Aktive Banns konnten nicht gelesen werden.", e);
-        }
-        return eintraege;
-    }
-
-    private List<Protokoll.TimeoutEintrag> aktiveTimeouts() {
-        List<Protokoll.TimeoutEintrag> eintraege = new ArrayList<>();
-        de.lightrixx.punish.storage.TimeoutRepository repo = timeoutRepository;
-        if (repo == null) {
-            return eintraege;
-        }
-        long jetzt = System.currentTimeMillis();
-        try {
-            for (de.lightrixx.punish.model.TimeoutRecord record : repo.alle()) {
-                if (record != null && record.istAktiv(jetzt)) {
-                    eintraege.add(new Protokoll.TimeoutEintrag(record.spielerUuid(), record.spielerName(),
-                            record.grund(), record.ausfuehrer(), record.erstelltAm(),
-                            record.ablaufAm(), record.scope().speicherwert()));
-                }
-            }
-        } catch (Exception e) {
-            throw new IllegalStateException("Aktive Timeouts konnten nicht gelesen werden.", e);
-        }
-        return eintraege;
-    }
-
-    private List<Protokoll.FreezeEintrag> aktiveFreezes() {
-        List<Protokoll.FreezeEintrag> eintraege = new ArrayList<>();
-        de.lightrixx.punish.storage.FreezeRepository repo = freezeRepository;
-        if (repo == null) {
-            return eintraege;
-        }
-        long jetzt = System.currentTimeMillis();
-        try {
-            for (FreezeRecord record : repo.alle()) {
-                if (record != null && record.istAktiv(jetzt)) {
-                    eintraege.add(new Protokoll.FreezeEintrag(record.spielerUuid(), record.spielerName(),
-                            record.grund(), record.ausfuehrer(), record.erstelltAm(),
-                            record.ablaufAm(), record.scope().speicherwert()));
-                }
-            }
-        } catch (Exception e) {
-            throw new IllegalStateException("Aktive Freezes konnten nicht gelesen werden.", e);
-        }
-        return eintraege;
     }
 
     public void sendeBanSetzen(Protokoll.BanEintrag eintrag) {
@@ -1069,43 +1009,6 @@ public final class BrueckenKanal {
         } catch (Exception e) {
             logger.warn("Freeze-Remove konnte nicht kodiert werden.", e);
         }
-    }
-
-    private List<Protokoll.MuteEintrag> aktiveMutes() {
-        long jetzt = System.currentTimeMillis();
-        List<Protokoll.MuteEintrag> eintraege = new ArrayList<>();
-        try {
-            for (MuteRecord record : muteRepository.alle()) {
-                if (record != null && record.istAktiv(jetzt)) {
-                    eintraege.add(new Protokoll.MuteEintrag(record.spielerUuid(), record.spielerName(),
-                            record.grund(), record.ausfuehrer(), record.erstelltAm(),
-                            record.ablaufAm(), record.scope().speicherwert()));
-                }
-            }
-        } catch (Exception e) {
-            throw new IllegalStateException("Aktive Mutes konnten nicht gelesen werden.", e);
-        }
-        return eintraege;
-    }
-
-    private List<Protokoll.IpMuteEintrag> aktiveIpMutes() {
-        long jetzt = System.currentTimeMillis();
-        List<Protokoll.IpMuteEintrag> eintraege = new ArrayList<>();
-        if (ipMuteRepository == null) {
-            return eintraege;
-        }
-        try {
-            for (IpMuteRecord record : ipMuteRepository.alle()) {
-                if (record != null && record.istAktiv(jetzt)) {
-                    eintraege.add(new Protokoll.IpMuteEintrag(record.ip(),
-                            record.grund(), record.ausfuehrer(), record.erstelltAm(),
-                            record.ablaufAm(), record.scope().speicherwert()));
-                }
-            }
-        } catch (Exception e) {
-            throw new IllegalStateException("Aktive IP-Mutes konnten nicht gelesen werden.", e);
-        }
-        return eintraege;
     }
 
     public void beantworteHello(RegisteredServer server, String serverName, int version,
