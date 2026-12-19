@@ -4306,332 +4306,363 @@ Verstöße: %punish_verstoss_punkte%</pre>
 <section class="page" id="changelogVersions" data-id="changelog" data-group="Betrieb" data-title="Changelog">
   <h1>Changelog</h1>
 <div class="command-tools" role="search" aria-label="Versionen filtern"><label for="changelogFilter">Versionen filtern</label><div class="command-filter-row"><input id="changelogFilter" type="search" placeholder="Version, Stichwort oder Kategorie" autocomplete="off" spellcheck="false" aria-controls="changelogVersions" aria-describedby="changelogFilterHint"><button type="button" id="changelogReset">Zurücksetzen</button></div><p id="changelogFilterHint">Mehrere Begriffe grenzen die Treffer ein.</p><p id="changelogCount" role="status"></p></div><p id="changelogEmpty" class="empty" hidden>Keine passenden Treffer. Filter zurücksetzen.</p>
-<h2 class="cl-entry" data-anchor="v4-6-4" data-cats="sicherheit netzwerk speicher stabilitaet chatfilter"><span class="cl-ver">v4.6.4</span> <span class="cl-title">Neue Sitzungsschlüssel und MySQL-Abgleich für Banns</span></h2>
-<p><time datetime="2026-12-19">19.12.2026</time> · Stabile Version</p>
+<h2 class="cl-entry" data-anchor="v4-6-4" data-cats="sicherheit netzwerk speicher stabilitaet chatfilter"><span class="cl-ver">v4.6.4</span> <span class="cl-title">Gemeinsamer Bridge-Code und kleinere Klassen für Befehle und Strafabgleich</span></h2>
+<p><time datetime="2026-12-19">19.12.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.4" target="_blank" rel="noopener">Release und Downloads</a></p>
 <ul class="cl-highlights">
-  <li>Proxy und Bridge vereinbaren für jede Sitzung neue Schlüssel, sobald beide Seiten aktualisiert sind. Bestehende Backend-Secrets bleiben gültig.</li>
-  <li>Beim erneuten MySQL-Import bleiben unveränderte Banns erhalten. Der Import übernimmt neue und geänderte Banns und löscht alle, die im importierten Bestand fehlen.</li>
+  <li>Beide Paper-Varianten nutzen jetzt denselben Code für den Start und die Durchsetzung von Strafen. Eine Korrektur an dieser Stelle gilt damit für beide Versionen. Die Wahl der Update-Datei und das Zurücksetzen besetzter Fahrzeuge bleiben plattformspezifisch.</li>
+  <li>Die Anzeige und die Tab-Vorschläge von <code>/punish-edit</code>, der Strafabgleich und das Nachsenden verpasster Teammeldungen haben eigene Klassen erhalten. Für das Team bleiben Befehle und Rechte gleich.</li>
 </ul>
-<details class="cl-details" data-anchor="v4-6-4-details"><summary>Verbindung, Strafabgleich und KI-Chatfilter</summary>
+<details class="cl-details" data-anchor="v4-6-4-details"><summary>Sitzungsschlüssel, MySQL-Import und Ablaufzeiten</summary>
 <ul>
-  <li>Der Schlüsselaustausch per X25519 gilt für Direkttunnel und Plugin-Kanal. Mit älteren v8-Versionen funktioniert die Verbindung wie bisher.</li>
-  <li>Beim Strafabgleich prüft das Plugin alle Ablaufzeiten anhand derselben Uhrzeit.</li>
-  <li>Das Handbuch nennt jetzt die unterstützten Systeme für den KI-Chatfilter. Beide Bridges enthalten ONNX für Linux und Windows auf x64. Auf Linux ARM64 und macOS steht die Wortliste zur Verfügung.</li>
+  <li>Proxy und Bridge vereinbaren für jede Sitzung neue Schlüssel per X25519. Das gilt für den Direkttunnel und den Plugin-Kanal, sobald beide Seiten aktualisiert sind. Mit älteren v8-Gegenstellen bleibt das bisherige Verfahren aktiv.</li>
+  <li>Beim erneuten MySQL-Import schreibt das Plugin nur neue und geänderte Banns. Unveränderte Einträge bleiben stehen. <strong>Banns, die im importierten Bestand fehlen, werden aus MySQL gelöscht.</strong></li>
+  <li>Für alle Strafen eines Abgleichs gilt derselbe Prüfzeitpunkt. Ob eine Strafe als abgelaufen zählt, hängt damit nicht mehr von der Reihenfolge der Verarbeitung ab.</li>
+  <li>Das Handbuch erläutert, wo der KI-Chatfilter läuft. Beide Bridge-JARs enthalten ONNX für Linux und Windows auf x64. Auf Linux ARM64 und macOS kannst du die Wortliste nutzen.</li>
 </ul>
 </details>
-<h2 class="cl-entry" data-anchor="v4-6-3" data-cats="sicherheit netzwerk"><span class="cl-ver">v4.6.3</span> <span class="cl-title">27 VPN-Quellen und ein Link für Fehlmeldungen</span></h2>
-<p><time datetime="2026-12-18">18.12.2026</time> · Stabile Version</p>
+<p>Aktualisiere Proxy und alle Bridges gemeinsam, starte sie neu und prüfe die Verbindung mit <code>/punish-diagnostics</code>. Bestehende Backend-Secrets und Datenformate bleiben gültig. Eine erneute Migration entfällt.</p>
+<h2 class="cl-entry" data-anchor="v4-6-3" data-cats="sicherheit netzwerk"><span class="cl-ver">v4.6.3</span> <span class="cl-title">VPN-Schutz mit 27 Quellen und Meldeweg für irrtümliche Sperren</span></h2>
+<p><time datetime="2026-12-18">18.12.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.3" target="_blank" rel="noopener">Release und Downloads</a></p>
 <ul class="cl-highlights">
-  <li>Der Proxy prüft standardmäßig 27 statt 14 Quellen. Neu sind unter anderem Listen für ExpressVPN, CyberGhost und Hide.me.</li>
-  <li>Mit <code>vpn-schutz.fehlmeldungslink</code> kannst du abgewiesenen Spielern eine HTTPS-Adresse für Fehlmeldungen anzeigen.</li>
+  <li>Der Proxy nutzt standardmäßig 27 statt 14 Quellen. Neu sind unter anderem Adressen von ExpressVPN, CyberGhost und Hide.me. Bitdefender VPN wird nur erfasst, wenn es gelistete Infrastruktur mitnutzt.</li>
+  <li>Über <code>vpn-schutz.fehlmeldungslink</code> kannst du abgewiesenen Spielern eine öffentliche HTTPS-Adresse anzeigen, unter der sie eine falsche Sperre melden können. Das Feld ist zunächst leer.</li>
 </ul>
-<details class="cl-details" data-anchor="v4-6-3-details"><summary>VPN-Modi und eigene Quellen</summary>
+<details class="cl-details" data-anchor="v4-6-3-details"><summary>Welche Adressen die neuen Listen erfassen</summary>
 <ul>
-  <li>Im Modus <code>streng</code> sperrt der Proxy zusätzlich bekannte Proton-Austrittsnetze. Im Modus <code>ausgewogen</code> meldet er reine Routing-Treffer, lässt den Login aber zu.</li>
-  <li>Du kannst bis zu 32 Quellen eintragen. Nach einem Ausfall lädt der Proxy nur die fälligen Listen erneut.</li>
+  <li>Neun CSV-Listen liefern aktive Einzeladressen. Der Proxy überspringt ausgemusterte Einträge. Weitere Quellen liefern unter anderem Proton-Austrittsadressen und die zugehörigen /24-Netze.</li>
+  <li>Im Modus <code>streng</code> sperrt der Proxy auch diese Proton-Netze. Im Modus <code>ausgewogen</code> meldet er reine Routing-Treffer und lässt den Login zu. Freigaben gelten weiter.</li>
+  <li>Du kannst bis zu 32 Quellen eintragen. Nach Teilausfällen ruft der Proxy nur fällige Listen erneut ab. Mit <code>/punish-vpn status</code> prüfst du den Download und mit <code>/punish-vpn check &lt;IP&gt;</code> die Entscheidung für eine Adresse.</li>
 </ul>
 </details>
 <p>Unveränderte Standardlisten mit 3, 4 oder 14 URLs wachsen automatisch auf 27 Quellen. Wenn du das verhindern möchtest, setze vor dem Update in <code>config/general.yml</code> den Schalter <code>vpn-schutz.standardquellen-ergaenzen</code> auf <code>false</code>. Eigene Listen ergänzt du selbst.</p>
-<h2 class="cl-entry" data-anchor="v4-6-2" data-cats="speicher netzwerk stabilitaet bedienung chatfilter update"><span class="cl-ver">v4.6.2</span> <span class="cl-title">Schutz vor Datenverlust und falschen Auto-Banns</span></h2>
-<p><time datetime="2026-12-06">06.12.2026</time> · Stabile Version</p>
+<h2 class="cl-entry" data-anchor="v4-6-2" data-cats="speicher netzwerk stabilitaet bedienung chatfilter update"><span class="cl-ver">v4.6.2</span> <span class="cl-title">Schutz vor Datenverlust bei YAML-Fehlern und vor falschen Auto-Banns</span></h2>
+<p><time datetime="2026-12-06">06.12.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.2" target="_blank" rel="noopener">Release und Downloads</a></p>
 <ul class="cl-highlights">
-  <li>Enthält eine YAML-Datei anstelle einer Liste einen anderen Wert, bleibt der bisherige Bestand erhalten. Das Log nennt die betroffene Datei.</li>
-  <li>Nach einem Pardon oder einer Bearbeitung zählen abgelaufene Verstöße nicht mehr für einen Auto-Bann.</li>
+  <li>Steht in einer YAML-Datei ein falscher Wert anstelle einer Liste, behält das Plugin den bisherigen Bestand und nennt die Datei im Log. Zuvor konnte das nächste Speichern den Verlauf, Verstöße oder IP-Strafen mit einer leeren Liste überschreiben.</li>
+  <li>Nach einem Pardon oder einer Bearbeitung entfernt das Plugin abgelaufene Verstöße, bevor es die Auto-Bann-Schwelle erneut prüft.</li>
+  <li>Bei Kick, Warnung, Verstoß und Notiz öffnet die GUI direkt die Bestätigung. Die bisherige Serverauswahl hatte auf diese Aktionen keinen Einfluss.</li>
 </ul>
-<details class="cl-details" data-anchor="v4-6-2-details"><summary>Reports, Befehle und Synchronisierung</summary>
+<details class="cl-details" data-anchor="v4-6-2-details"><summary>Reports, Bearbeitung, Teammeldungen und Verbindungsfehler</summary>
 <ul>
-  <li>Report und Zähler werden gemeinsam gespeichert. Scheitert ein Schritt, werden beide Änderungen zurückgenommen.</li>
-  <li>Bei Kick, Warnung, Verstoß und Notiz öffnet sich direkt die Bestätigung. Die Serverauswahl entfällt.</li>
-  <li>Die Tab-Vervollständigung findet aktive Strafen auch in langen Listen. Beim Bearbeiten werden ungültige Angaben zu Dauer oder Stufe gemeldet.</li>
-  <li>Scheitert die Zustellung an ein Teammitglied, erhalten die anderen die Meldung trotzdem.</li>
-  <li>Nach einem abgebrochenen Vollabgleich warnt der Proxy und versucht es beim nächsten Verbindungsaufbau erneut.</li>
-  <li>Der Updater bricht zu lange Hangar-Abfragen ab und lehnt Weiterleitungen mit Zugangsdaten oder einem anderen Port als 443 ab.</li>
+  <li>MySQL speichert Report und Zähler in einer Transaktion. Scheitert der Zähler, bleibt kein Report ohne passende Nummer zurück.</li>
+  <li>Die Tab-Vervollständigung filtert vor dem Kürzen der Liste. So findest du aktive Strafen auch jenseits der ersten 50 Einträge und IP-Mutes jenseits der ersten 25.</li>
+  <li><code>/punish-edit</code> meldet ungültige Werte für <code>dauer=</code> und <code>level=</code> und weist Aufrufe ohne Änderung zurück. Beim Kürzen von Gründen bleiben einzelne Emoji-Zeichen ganz.</li>
+  <li>Scheitert die Zustellung an ein Teammitglied, erhalten die anderen die Meldung trotzdem. Beim Nachsenden liest der Schreibauftrag den aktuellen Stand der verpassten Meldungen.</li>
+  <li>Die GUI reserviert Platz für die Übertragung im Tunnel. Bricht ein Vollabgleich ab, warnt der Proxy und versucht es beim nächsten HELLO erneut.</li>
+  <li>Der Updater begrenzt die Wartezeit für die gesamte Hangar-Antwort und lehnt Weiterleitungen mit Zugangsdaten oder einem anderen Port als 443 ab.</li>
 </ul>
 <p><a href="https://github.com/thelightrixx/PunishSystem/blob/f96e18176fa384b5d6ef81d61da69e5d78efe7ae/docs/audit-v4.6.2.md">Auditbericht zu v4.6.2</a></p>
 </details>
 <details class="cl-details" data-anchor="v4-6-2-update"><summary>Chatfilter und VPN nach dem Neustart</summary>
 <p>Gespeicherte <code>/chatfilter</code>-Schalter gelten auch nach einem Neustart. Leere Einträge in Quellen und Freigaben deaktivieren den VPN-Schutz nicht mehr.</p>
 </details>
-<h2 class="cl-entry" data-anchor="v4-6-1" data-cats="sicherheit speicher netzwerk stabilitaet bedienung"><span class="cl-ver">v4.6.1</span> <span class="cl-title">Menüs ignorieren Befehle in Gründen und Notizen</span></h2>
-<p><time datetime="2026-12-06">06.12.2026</time> · Stabile Version</p>
+<h2 class="cl-entry" data-anchor="v4-6-1" data-cats="sicherheit speicher netzwerk stabilitaet bedienung chatfilter"><span class="cl-ver">v4.6.1</span> <span class="cl-title">Sichere Menüklicks, vollständiger Strafkatalog und Schutz bei Speicherfehlern</span></h2>
+<p><time datetime="2026-12-06">06.12.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.1" target="_blank" rel="noopener">Release und Downloads</a></p>
 <ul class="cl-highlights">
-  <li>Ein Klick führt nur die im Menü hinterlegte Aktion aus. Texte in Gründen oder Notizen können keine Befehle mehr auslösen.</li>
-  <li>Der Strafkatalog zeigt alle Einträge. Bisher fehlten beim Blättern bis zu neun pro Seite.</li>
+  <li>Ein Klick führt nur die Aktion aus, die das Menü für diesen Platz hinterlegt hat. Befehle in angezeigten Gründen oder Notizen bleiben wirkungslos.</li>
+  <li>Der Strafkatalog blättert jetzt in Schritten von 45 sichtbaren Einträgen. Zuvor übersprang er bis zu neun Einträge pro Seite.</li>
+  <li>Das Plugin sichert beschädigte YAML-Dateien und verschiebt sie in Quarantäne. Zur Wiederherstellung verwendet es nur Sicherungen mit Inhalt.</li>
 </ul>
-<details class="cl-details" data-anchor="v4-6-1-details"><summary>Strafen, Daten und Synchronisierung</summary>
+<details class="cl-details" data-anchor="v4-6-1-details"><summary>Banns, Warnungen, große Datenmengen und Chatfilter</summary>
 <ul>
-  <li>Auch sehr hohe Punktestände bleiben positiv. Beim Rückgängigmachen einer Warnung prüft das Plugin, welche von mehreren gleichlautenden Warnungen gemeint ist.</li>
-  <li>Beschädigte YAML-Dateien werden gesichert und isoliert. Scheitert das Speichern eines Banns oder Pardons in einer Transaktion, wird die Änderung zurückgenommen.</li>
-  <li>Ist der vollständige Abgleich zu groß für den Plugin-Kanal, überträgt der Proxy die Strafen einzeln.</li>
-  <li>Verspätete Antworten überschreiben keine neueren Platzhalterwerte. Gleichzeitige Änderungen an der Wortliste bleiben erhalten.</li>
+  <li>Bei einem Bann oder Pardon innerhalb einer Transaktion entscheidet erst deren Abschluss, ob die Änderung bestehen bleibt. Bei einem Teilfehler nimmt das Plugin sie zurück.</li>
+  <li>Sehr hohe Punktestände bleiben am Höchstwert, statt ins Negative umzuschlagen. Die Auto-Bann-Schwelle bleibt damit überschritten.</li>
+  <li>Beim Rückgängigmachen gleichlautender Warnungen prüft das Plugin Zeitpunkt und Zuordnung. Es ersetzt keine bereits gelöschte Warnung durch eine andere.</li>
+  <li>Passt der Vollabgleich nicht durch den Plugin-Kanal, sendet der Proxy die Strafen einzeln. Für lange Gründe zählt die GUI die tatsächlich übertragenen Bytes.</li>
+  <li>Die Bridge speichert Platzhalterwerte getrennt nach Betrachter und Ziel. Verspätete Antworten überschreiben keine neueren Werte.</li>
+  <li>Die Wortliste verarbeitet parallele Änderungen und Neuladevorgänge nacheinander. Fehlt die native ONNX-Bibliothek, meldet der Chatfilter den Ausfall der KI.</li>
 </ul>
 <p><a href="https://github.com/thelightrixx/PunishSystem/blob/f96e18176fa384b5d6ef81d61da69e5d78efe7ae/docs/audit-v4.6.1.md">Auditbericht zu v4.6.1</a></p>
 </details>
 <h3 class="cl-toc-sub">Nach einer früheren Konfigurationsumstellung</h3>
 <p>Wer seit v4.5.0 von einer einzelnen <code>config.yml</code> umgestiegen ist, sollte <code>strafkatalog</code> und <code>discord</code> in <code>config/general.yml</code> prüfen. Übernimm fehlende Abschnitte aus <code>config.yml.vor-config-split.bak</code>. Die korrigierte Migration greift nur bei neuen Umstellungen.</p>
-<h2 class="cl-entry" data-anchor="v4-6-0" data-cats="speicher netzwerk bedienung"><span class="cl-ver">v4.6.0</span> <span class="cl-title">Strafabgleich ohne Spieler über Tunnel v8</span></h2>
-<p><time datetime="2026-12-05">05.12.2026</time> · Stabile Version</p>
+<h2 class="cl-entry" data-anchor="v4-6-0" data-cats="speicher netzwerk bedienung chatfilter sicherheit update stabilitaet"><span class="cl-ver">v4.6.0</span> <span class="cl-title">Bestätigte Speicherung und Strafabgleich auf leeren Servern mit Tunnel v8</span></h2>
+<p><time datetime="2026-12-05">05.12.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.0" target="_blank" rel="noopener">Release und Downloads</a></p>
 <ul class="cl-highlights">
-  <li>Das Plugin bestätigt Strafen erst nach erfolgreichem Speichern. Bei Fehlern nimmt es die betroffenen Änderungen zurück. Auch Verlauf und Kicks richten sich nach dem gespeicherten Stand.</li>
-  <li>Über den optionalen <a href="#/config-general/direkttunnel">TCP-Direkttunnel</a> gleichen Proxy und Bridges Daten auch auf leeren Servern ab.</li>
+  <li>Das Team erhält die Bestätigung für eine Strafe erst, wenn das Speichern gelungen ist. Auch Verlauf, Cache und verzögerte Kicks folgen diesem Stand. Scheitert ein Teilschritt, nimmt das Plugin die zusammengehörigen Änderungen zurück.</li>
+  <li>Über den optionalen verschlüsselten TCP-Direkttunnel erreichen Strafen und Verteilungen auch Backends ohne Spieler. Der Direkttunnel ist zunächst ausgeschaltet. Bei Verbindungsproblemen kann der Plugin-Kanal einspringen.</li>
 </ul>
-<details class="cl-details" data-anchor="v4-6-0-details"><summary>Tunnel v8 und Änderungen an Strafen</summary>
+<details class="cl-details" data-anchor="v4-6-0-details"><summary>Zusammengehörige Änderungen, Rücknahmen und Tunnel v8</summary>
 <ul>
-  <li>Tunnel v8 schützt vor erneut gesendeten Nachrichten aus früheren Sitzungen. Der Direkttunnel ist standardmäßig aus. Bei Verbindungsproblemen kann der Plugin-Kanal einspringen.</li>
-  <li>Bearbeiten und Rückgängigmachen berücksichtigen auch Massen-Mutes und Massen-Timeouts. Ein Timeout für einen Server trennt keine Spieler auf anderen Servern.</li>
-  <li>Änderungen an LuckPerms-Kontexten gelten sofort. Fehlgeschlagene Chatfilter-Aktionen werden beim nächsten Treffer erneut versucht.</li>
+  <li>Das Plugin speichert Katalogstrafe und Falldokumentation gemeinsam. Dasselbe gilt für Chatfilter-Folgeaktionen und ihre Korrekturen. Scheitert ein Eintrag im Verlauf, bleiben ältere Archive erhalten.</li>
+  <li>Bearbeiten und Rückgängigmachen erfassen auch Massen-Mutes und Massen-Timeouts. Eine Rücknahme prüft die ursprüngliche UUID und zwischenzeitliche Änderungen. Ein serverspezifischer Timeout trennt keine Spieler auf anderen Backends.</li>
+  <li>Verschwindet ein ausgewählter Server, wechselt die GUI nicht mehr unbemerkt auf eine globale Strafe. Eine verspätete Katalogantwort überschreibt kein inzwischen geöffnetes Menü mehr.</li>
+  <li>Tunnel v8 bestätigt jede neue Sitzung auf beiden Übertragungswegen und weist wiederholte Nachrichten aus älteren Sitzungen ab. Die Diagnose erkennt auch bestätigten Kontakt ohne Vollabgleich.</li>
+  <li>Änderungen an LuckPerms-Kontexten gelten sofort. Mit <code>punish.verstoss.edit</code> kannst du Verstöße auch am Proxy bearbeiten. Die Teamstatistik zählt IP-Banns mit.</li>
+  <li>Der Chatfilter versucht fehlgeschlagene Staffelaktionen beim nächsten Treffer erneut. Seine Rückmeldung unterscheidet zwischen einem gesendeten Befehl und dem tatsächlich aktiven Zustand auf dem Backend.</li>
 </ul>
 <p><a href="https://github.com/thelightrixx/PunishSystem/blob/f96e18176fa384b5d6ef81d61da69e5d78efe7ae/docs/audit-v4.6.0.md">Auditbericht zu v4.6.0</a></p>
 </details>
 <h3 class="cl-toc-sub">Voraussetzungen für v4.6.0</h3>
-<p><strong>MySQL muss mindestens in Version 8.4 laufen.</strong> Wenn du MySQL 8.0 nutzt, sichere die Datenbank und aktualisiere den Datenbankserver vor dem Plugin. Der Ingame-Updater übernimmt das nicht.</p>
-<p>Aktualisiere Proxy und alle Bridges zusammen. Tunnel v8 ist mit älteren Protokollen inkompatibel.</p>
-<h2 class="cl-entry" data-anchor="v4-5-3" data-cats="netzwerk update"><span class="cl-ver">v4.5.3</span> <span class="cl-title">Bridges laden Updates auch auf leeren Servern</span></h2>
-<p><time datetime="2026-12-03">03.12.2026</time> · Stabile Version</p>
+<p><strong>Mit Connector/J 26.10.0 muss MySQL mindestens in Version 8.4 laufen.</strong> Wenn du MySQL 8.0 nutzt, sichere die Datenbank und aktualisiere den Datenbankserver vor dem Plugin. Der Ingame-Updater übernimmt das nicht.</p>
+<p>Aktualisiere Proxy und alle Bridges zusammen. Starte anschließend alle neu. Tunnel v8 ist mit älteren Protokollen inkompatibel. Für den Direkttunnel richte Host, Port, Servernamen und Backend-Secret ein.</p>
+<h2 class="cl-entry" data-anchor="v4-5-3" data-cats="netzwerk update"><span class="cl-ver">v4.5.3</span> <span class="cl-title">Bridges laden ihre Updates selbst, auch ohne Spieler</span></h2>
+<p><time datetime="2026-12-03">03.12.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.3" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Jede Bridge lädt die passende JAR direkt von GitHub, prüft die SHA-256-Prüfsumme und installiert das Update beim nächsten Start. Dafür muss kein Spieler online sein.</li>
+  <li>Jede laufende Bridge prüft beim Start und danach regelmäßig die stabilen GitHub-Releases. Sie lädt die passende JAR per HTTPS und prüft die SHA-256-Summe. Erst beim nächsten regulären Start wird die neue Version aktiv.</li>
+  <li>Der Download ist standardmäßig aktiv und unabhängig von der Update-Freigabe am Proxy. Mit <code>backend-update.auto-download: false</code> schaltest du ihn pro Backend aus. Der Textabgleich mit dem Proxy erhält diese Einstellung.</li>
 </ul>
-<details class="cl-details" data-anchor="v4-5-3-details"><summary>Automatische Downloads steuern</summary>
+<details class="cl-details" data-anchor="v4-5-3-details"><summary>Fehlende Updates nachliefern und falsche JARs abweisen</summary>
 <ul>
-  <li>Der Download läuft unabhängig von der Update-Freigabe am Proxy. Mit <code>backend-update.auto-download: false</code> schaltest du ihn pro Backend aus.</li>
-  <li><code>/punish-update apply confirm</code> kann fehlende Bridge-Updates erneut verteilen, auch wenn der Proxy schon aktuell ist.</li>
-  <li>Paper 1.21 erhält nur vollständig geprüfte Dateien für die passende Plattform.</li>
+  <li><code>/punish-update apply confirm</code> verteilt fehlende Bridge-Updates erneut, auch wenn der Proxy schon aktuell ist. Aktuelle oder neuere gemeldete Bridges werden übersprungen. Eine neuere vorgemerkte JAR bleibt erhalten.</li>
+  <li>Auf Paper 1.21 liegen laufende Übertragungen außerhalb des Update-Ordners. Erst nach vollständiger Prüfung gibt die Bridge die JAR frei. Dateien für die falsche Plattform weist sie ab.</li>
+  <li>HELLO und der übrige Datenabgleich laufen in dieser Version weiter über den Plugin-Kanal. Leere Server erzeugen keine wiederholten HELLO-Warnungen mehr.</li>
 </ul>
 </details>
 <h3>Umstieg von älteren Versionen</h3>
 <p>Für den ersten Wechsel auf v4.5.3 musst du die JARs bei gestoppten Servern manuell ersetzen. Danach laden die Bridges Updates selbst.</p>
 </details>
-<h2 class="cl-entry" data-anchor="v4-5-2" data-cats="bedienung"><span class="cl-ver">v4.5.2</span> <span class="cl-title">/ps als Kurzform für /punish</span></h2>
-<p><time datetime="2026-12-01">01.12.2026</time> · Stabile Version</p>
+<h2 class="cl-entry" data-anchor="v4-5-2" data-cats="bedienung update"><span class="cl-ver">v4.5.2</span> <span class="cl-title">Strafvorlagen mit /ps auf Proxy und Backends anwenden</span></h2>
+<p><time datetime="2026-12-01">01.12.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.2" target="_blank" rel="noopener">Release und Downloads</a></p>
 <p class="callout note">Die zurückgezogene Erstausgabe von v4.5.2 enthielt noch kein <code>/ps</code>. Für den Wechsel auf die korrigierte v4.5.2 musst du die JARs manuell ersetzen. Der Updater überspringt identische Versionsnummern.</p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Mit <code>/ps</code> kannst du auf Velocity und beiden Paper-Bridges Strafvorlagen anwenden.</li>
+  <li>Mit <code>/ps</code> rufst du auf Velocity und beiden Paper-Bridges dieselben Vorlagen wie mit <code>/punish</code> auf. Spieler, Vorlagenname und optionaler Zusatztext bleiben in derselben Reihenfolge.</li>
 </ul>
-<details class="cl-details" data-anchor="v4-5-2-details"><summary>Argumente und Rechte</summary>
+<details class="cl-details" data-anchor="v4-5-2-details"><summary>Was der Alias übernimmt</summary>
 <ul>
-  <li>Spieler, Vorlage und Zusatztext gibst du wie bei <code>/punish</code> an. Beide Befehle verwenden dieselben Rechte und Tab-Vorschläge.</li>
+  <li>Beide Namen verwenden dieselben Rechte und Tab-Vorschläge. Für die Kurzform musst du weder die Konfiguration noch die Strafdaten ändern.</li>
 </ul>
 </details>
 </details>
-<h2 class="cl-entry" data-anchor="v4-5-1" data-cats="update bedienung"><span class="cl-ver">v4.5.1</span> <span class="cl-title">Versionen von Proxy und Backends vergleichen</span></h2>
-  <p><time datetime="2026-11-25">25.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.1" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-5-1" data-cats="update bedienung"><span class="cl-ver">v4.5.1</span> <span class="cl-title">Abweichende Bridge-Versionen bei der Update-Prüfung erkennen</span></h2>
+<p><time datetime="2026-11-25">25.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.1" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li><code>/punish-version</code> zeigt die Version des Proxys und die von den Bridges gemeldeten Versionen. <code>/punish-update check</code> nennt abweichende Server samt Version.</li>
+  <li><code>/punish-update check</code> vergleicht jetzt auch die von den Bridges gemeldeten Versionen. Bei Abweichungen siehst du direkt, welcher Server welche Version verwendet.</li>
+  <li><code>/punish-version</code> zeigt Proxy und gemeldete Backends zusammen. Mit <code>proxy</code> oder <code>server</code> grenzt du die Ausgabe ein. Fehlen Bridge-Meldungen, nennt <code>/punish-version server</code> einen möglichen Grund.</li>
 </ul>
-<details class="cl-details" data-anchor="v4-5-1-details"><summary>Anzeige einschränken</summary>
+<details class="cl-details" data-anchor="v4-5-1-details"><summary>Tab-Vorschläge und eigene Nachrichtentexte</summary>
 <ul>
-  <li>Mit <code>/punish-version proxy</code> siehst du nur den Proxy, mit <code>/punish-version server</code> nur die Backends.</li>
+  <li>Die Tab-Taste ergänzt beide Argumente. Der Konfigurationsabgleich fügt die neuen Meldungen in <code>messages.yml</code> ein und erhält eigene Texte. Die Verteilung über <code>/punish-update apply</code> bleibt unverändert.</li>
 </ul>
 </details>
 </details>
-<h2 class="cl-entry" data-anchor="v4-5-0" data-cats="bedienung chatfilter sicherheit"><span class="cl-ver">v4.5.0</span> <span class="cl-title">Moderationsfälle, Strafkatalog und Discord-Meldungen</span></h2>
-  <p><time datetime="2026-11-25">25.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.0" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-5-0" data-cats="bedienung chatfilter sicherheit speicher"><span class="cl-ver">v4.5.0</span> <span class="cl-title">Reports als Fälle bearbeiten, Strafen vorschlagen und Chatfilter-Treffer prüfen</span></h2>
+<p><time datetime="2026-11-25">25.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.5.0" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Jeder neue Report erhält einen Fall mit Notizen, Beweislinks und Verweisen auf den Strafverlauf.</li>
-  <li>Der Strafkatalog schlägt anhand früherer Verstöße eine Strafe vor. Du musst sie vor der Ausführung bestätigen.</li>
+  <li>Jeder neue Report erhält eine Fallnummer. Im Dossier und mit <code>/punish-fall</code> findest du Notizen, HTTPS-Beweislinks und Strafentscheidungen zum selben Fall.</li>
+  <li><code>/punish-katalog</code> schlägt anhand früherer bestätigter Katalogstrafen die nächste Stufe vor. Bei der Beispielregel <code>spam</code> folgt auf eine Verwarnung ein Mute von 15 Minuten. Jede Strafe erfordert deine Bestätigung.</li>
+  <li>Das Team kann Fehlalarme aus der Chatfilter-Staffel nehmen und unveränderte automatische Warnungen oder Mutes nach Bestätigung korrigieren. Prüfe verknüpfte Folgeaktionen separat.</li>
 </ul>
-<details class="cl-details" data-anchor="v4-5-0-details"><summary>Chatfilter, Discord und Speicherung</summary>
+<details class="cl-details" data-anchor="v4-5-0-details"><summary>Beobachtungsmodus, Discord und Sicherungen</summary>
 <ul>
-  <li>Das Team kann Fehlalarme aus der Strafstaffel entfernen. Der Prüfverlauf speichert Treffer standardmäßig sieben Tage.</li>
-  <li>Im Beobachtungsmodus meldet der Chatfilter Treffer, ohne Nachrichten zu blockieren oder Strafen zu verhängen.</li>
-  <li>Du kannst einzelne Ereignisse an Discord senden. Stille Aktionen mit <code>-s</code> bleiben dort unsichtbar. Discord und Beobachtungsmodus sind zunächst aus.</li>
-  <li>Die neuen Moderationsdaten liegen in zwei zusätzlichen YAML-Dateien oder in der MySQL-Tabelle <code>punish_moderation</code>.</li>
+  <li>Im Beobachtungsmodus erfasst der Filter Treffer, ohne Nachrichten zu blockieren oder Staffelstrafen auszulösen. Bestehende Mutes und Freezes gelten weiter. Der Prüfverlauf speichert Treffer standardmäßig sieben Tage.</li>
+  <li>Du kannst ausgewählte Ereignisse per Webhook an Discord senden. Die Adresse bleibt auf dem Proxy. Stille Aktionen mit <code>-s</code> und daraus folgende Auto-Banns bleiben auch dort stumm. Discord und Beobachtungsmodus sind zunächst aus.</li>
+  <li>Nimm bei YAML <code>data/faelle.yml</code> und <code>data/chatfilter-pruefung.yml</code> in deine Sicherungen auf, bei MySQL die automatisch angelegte Tabelle <code>punish_moderation</code>. Der JSON-Export reicht als Vollsicherung nicht aus. Für den YAML-Prüfverlauf gibt es keine rotierenden internen Sicherungen.</li>
 </ul>
 </details>
 <p>Die Standardränge enthalten die neuen Rechte ab Moderator. Ergänze eigene Rangbündel bei Bedarf um <code>punish.fall</code>, <code>punish.fall.bearbeiten</code>, <code>punish.katalog</code>, <code>punish.chatfilter.pruefung</code> und <code>punish.chatfilter.pruefung.bearbeiten</code>.</p>
 </details>
-<h2 class="cl-entry" data-anchor="v4-4-3" data-cats="chatfilter stabilitaet"><span class="cl-ver">v4.4.3</span> <span class="cl-title">KI-Ausnahmen für 31 Minecraft-Begriffe</span></h2>
-  <p><time datetime="2026-11-23">23.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.4.3" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-4-3" data-cats="chatfilter stabilitaet"><span class="cl-ver">v4.4.3</span> <span class="cl-title">Weniger KI-Fehlalarme bei Minecraft-Begriffen und korrigierte Texterkennung</span></h2>
+<p><time datetime="2026-11-23">23.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.4.3" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Nachrichten wie <code>XP-Farm!</code> oder <code>redstone</code> sind von der KI-Prüfung ausgenommen. Steht weiterer Text dabei, prüft die KI die ganze Nachricht. Die Sperrwortliste hat immer Vorrang.</li>
+  <li>Die 31 Standardfreigaben gelten für ganze Nachrichten. So bleiben <code>xpfarm</code>, <code>-xpfarm</code> und <code>XP-Farm!</code> ohne KI-Meldung und Staffelpunkt. Bei zusätzlichem Text prüft die KI die gesamte Nachricht. Die Sperrwortliste hat Vorrang.</li>
+  <li>Der Filter verarbeitet unsichtbare Zeichen, Unicode-Leerzeichen und zusammengesetzte Umlaute nach den Regeln des Modells. Japanische und koreanische Texte zerlegt er nicht mehr fälschlich wie chinesische Schriftzeichen.</li>
 </ul>
-<details class="cl-details" data-anchor="v4-4-3-details"><summary>Freigaben und Fehler bei der KI-Prüfung</summary>
+<details class="cl-details" data-anchor="v4-4-3-details"><summary>Eigene Freigaben verteilen und die KI prüfen</summary>
 <ul>
-  <li>Bearbeite die <a href="#/chatfilter/minecraft-freigaben">Minecraft-Freigaben</a> unter <code>chatfilter.ki-freigaben</code> am Proxy und verteile sie mit <code>/punish-reload</code>. Eigene Listen bleiben unverändert.</li>
-  <li>Der Filter verarbeitet unsichtbare Zeichen und Umlaute zuverlässiger. Ungültige Modellwerte zählen als Ausfall und lösen keine Strafe aus.</li>
+  <li>Pflege Begriffe oder vollständige Phrasen am Proxy unter <code>chatfilter.ki-freigaben</code>. Eine leere Liste <code>[]</code> schaltet die Ausnahmen ab. Eigene Listen bleiben erhalten.</li>
+  <li>Verteile Änderungen mit <code>/punish-reload</code>. In dieser Version braucht jedes Backend dafür einen verbundenen Spieler. Teste im Chat ohne Bypass. <code>/chatfilter test</code> prüft nur die Wortliste.</li>
+  <li>Ungültige Modellwerte gelten als KI-Ausfall. Sie lösen keine Strafe aus und gelangen nicht in den Cache.</li>
 </ul>
 </details>
-<p>Die erste Ausgabe dieser Korrektur trug irrtümlich die Nummer v4.5.0. Die spätere v4.5.0 vom 25.11.2026 mit Moderationsfällen ist davon unabhängig.</p>
+<p>Die erste Ausgabe dieser Korrektur trug irrtümlich die Nummer v4.5.0. Beim damaligen Wechsel auf v4.4.3 mussten die JARs manuell ersetzt werden, weil der Updater keine niedrigere Version anbietet. Die spätere v4.5.0 vom 25.11.2026 mit Moderationsfällen ist davon unabhängig.</p>
 </details>
-<h2 class="cl-entry" data-anchor="v4-4-2" data-cats="update stabilitaet"><span class="cl-ver">v4.4.2</span> <span class="cl-title">Fehlende Einstellungen werden automatisch ergänzt</span></h2>
-  <p><time datetime="2026-11-22">22.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.4.2" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-4-2" data-cats="update stabilitaet"><span class="cl-ver">v4.4.2</span> <span class="cl-title">Proxy und Bridges ergänzen fehlende Einstellungen und sichern das Original</span></h2>
+<p><time datetime="2026-11-22">22.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.4.2" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Beim Start und Neuladen ergänzen Proxy und Bridges fehlende Einstellungen. Eigene Werte, Listen und Verbindungsdaten bleiben erhalten.</li>
+  <li>Beim Start und Neuladen gleichen Proxy und Bridges vorhandene YAML-Dateien mit den mitgelieferten Vorlagen ab. So erscheinen neue Optionen und Erklärungen auch in älteren Installationen.</li>
+  <li>Eigene Werte, Nachrichtentexte, zusätzliche Schlüssel und ausdrücklich leere Listen bleiben erhalten. Neue Anbieter oder Rechte musst du in eigenen Listen selbst ergänzen.</li>
 </ul>
-<details class="cl-details" data-anchor="v4-4-2-details"><summary>Sicherung und Kommentare</summary>
+<details class="cl-details" data-anchor="v4-4-2-details"><summary>Welche Dateien sich ändern und wann der Abgleich stoppt</summary>
 <ul>
-  <li>Vor dem <a href="#/config-uebersicht/config-abgleich">Konfigurationsabgleich</a> wird das Original mit der Endung <code>.vor-config-update.bak</code> gesichert. Neue Standardkommentare können eigene Kommentare ersetzen.</li>
-  <li>Leere oder fehlerhafte Dateien und Dateien mit doppelten Schlüsseln bleiben unangetastet.</li>
+  <li>Der Abgleich umfasst <code>general.yml</code>, <code>messages.yml</code>, <code>screens.yml</code>, <code>broadcasts.yml</code> und <code>gui.yml</code>, auf den Bridges zusätzlich <code>chatfilter.yml</code>. Strafdaten, Wortlisten und Datenbank bleiben unberührt.</li>
+  <li>Vor einer Änderung legt das Plugin neben der Datei eine Kopie mit der Endung <code>.vor-config-update.bak</code> an. Ersetzen neue Standardhinweise deine Kommentare, findest du die ursprünglichen Texte in der Sicherung.</li>
+  <li>Scheitert die Sicherung oder ist eine Datei leer, fehlerhaft oder enthält doppelte Schlüssel, bleibt das Original erhalten. Den Grund findest du im Log. Unveränderte Dateien schreibt das Plugin nicht erneut.</li>
 </ul>
 </details>
 </details>
-<h2 class="cl-entry" data-anchor="v4-4-1" data-cats="sicherheit"><span class="cl-ver">v4.4.1</span> <span class="cl-title">Jede VPN-Ablehnung erscheint im Proxy-Log</span></h2>
-  <p><time datetime="2026-11-22">22.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.4.1" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-4-1" data-cats="sicherheit"><span class="cl-ver">v4.4.1</span> <span class="cl-title">Wiederholte VPN-Sperren erscheinen einzeln im Log und im Team-Chat</span></h2>
+<p><time datetime="2026-11-22">22.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.4.1" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Auch wiederholte Loginversuche derselben IP stehen mit Spielername, UUID, vollständiger IP und Quelle im Log. Nur reine Routing-Hinweise werden weiterhin gedrosselt.</li>
+  <li>Auch wenn dieselbe IP sofort wieder versucht beizutreten, protokolliert der Proxy jede VPN-Ablehnung mit Spielername, UUID, vollständiger IP und passenden Quellen und Netzbereichen.</li>
+  <li>Bei aktivierten Teammeldungen sieht das Team jede Ablehnung. Die Wartezeit je IP und das globale Meldelimit gelten im Modus <code>ausgewogen</code> weiterhin für reine Routing-Hinweise.</li>
 </ul>
-<details class="cl-details" data-anchor="v4-4-1-details"><summary>Meldungen im Team-Chat</summary>
+<details class="cl-details" data-anchor="v4-4-1-details"><summary>Empfänger und sichtbare IP-Daten</summary>
 <ul>
-  <li>Mit <code>vpn-schutz.team-meldungen: true</code> sieht das Team jede Ablehnung des <a href="#/config-general/vpn-schutz">VPN-Schutzes</a>. Dafür braucht es <code>punish.message.vpn</code>, für vollständige IPs und Netzbereiche zusätzlich <code>punish.alts</code>.</li>
+  <li>Aktiviere <code>vpn-schutz.team-meldungen</code> und vergib <code>punish.message.vpn</code>. Ohne zusätzliches <code>punish.alts</code> bleiben IPs im Chat gekürzt und Netzbereiche verborgen.</li>
+  <li>Schaltest du Teammeldungen ab, protokolliert der Proxy die Ablehnungen weiterhin vollständig.</li>
 </ul>
 </details>
 </details>
-<h2 class="cl-entry" data-anchor="v4-4-0" data-cats="sicherheit"><span class="cl-ver">v4.4.0</span> <span class="cl-title">VPN-Treffer prüfen und zwischen zwei Modi wählen</span></h2>
-  <p><time datetime="2026-11-21">21.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.4.0" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-4-0" data-cats="sicherheit chatfilter bedienung"><span class="cl-ver">v4.4.0</span> <span class="cl-title">VPN-Treffer erklären, Sperrmodus wählen und Chat vor VentureChat prüfen</span></h2>
+<p><time datetime="2026-11-21">21.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.4.0" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li><code>/punish-vpn check &lt;IP&gt;</code> zeigt, warum eine Adresse gesperrt oder freigegeben ist. <code>/punish-vpn status</code> zeigt Quellen, Downloadzeiten und Fehler.</li>
-  <li>Im Standardmodus <code>streng</code> sperrt der Proxy auch reine Routing-Treffer. Im Modus <code>ausgewogen</code> meldet er diese nur. Treffer aus VPN-Listen sperren in beiden Modi.</li>
+  <li><code>/punish-vpn check &lt;IP&gt;</code> zeigt die Entscheidung mit Freigabe, Quellen und Netzbereichen. <code>/punish-vpn status</code> zeigt verfügbare Listen, Abrufzeiten und Fehler. Beide Befehle nutzen den lokalen Datenbestand.</li>
+  <li>Im Standardmodus <code>streng</code> sperrt der Proxy auch bei reinen Routing-Treffern. Im Modus <code>ausgewogen</code> meldet er diese nur. Treffer aus VPN-Listen führen in beiden Modi zur Sperre.</li>
+  <li>Die Bridge prüft Nachrichten vor dem Versand durch VentureChat v3.8.1. Bei synchronem Chat greift die Wortliste sofort. Die KI prüft anschließend, ohne den Serverthread aufzuhalten.</li>
 </ul>
-<details class="cl-details" data-anchor="v4-4-0-details"><summary>Anbieter, Rechte und VentureChat</summary>
+<details class="cl-details" data-anchor="v4-4-0-details"><summary>Quellen, Ausfälle und Teammeldungen</summary>
 <ul>
-  <li>Zehn Anbieterlisten ergänzen den <a href="#/config-general/vpn-schutz">VPN-Schutz</a>, darunter NordVPN, Mullvad und Surfshark.</li>
-  <li>Der <a href="#/chatfilter">Chatfilter</a> prüft Nachrichten wieder vor VentureChat v3.8.1.</li>
+  <li>Zehn Anbieterlisten erweitern den <a href="#/config-general/vpn-schutz">VPN-Schutz</a> von vier auf 14 Standardquellen, darunter NordVPN, Mullvad und Surfshark. Ohne gültige Listen lässt der VPN-Schutz Logins zu. Bei späteren Downloadfehlern gilt der letzte gültige Stand.</li>
+  <li>Log und Team-Chat nennen die Quelle eines Treffers. In dieser Version begrenzen eine Wartezeit je IP und ein globales Limit wiederholte Meldungen. Die Sperre greift bei jedem Versuch.</li>
+  <li>Die neuen Standardränge enthalten Diagnose und Meldungen ab Moderator. Für vollständige IPs und Netzbereiche im Team-Chat ist zusätzlich <code>punish.alts</code> nötig.</li>
 </ul>
 </details>
-<p>Ergänze eigene Quellenlisten um die gewünschten Anbieter und eigene Rangbündel bei Bedarf um <code>punish.vpn</code> und <code>punish.message.vpn</code>.</p>
+<p>Ergänze eigene Quellenlisten um die gewünschten Anbieter und lade sie mit <code>/punish-reload</code> neu. Ergänze eigene Rangbündel bei Bedarf um <code>punish.vpn</code> und <code>punish.message.vpn</code>.</p>
 </details>
-<h2 class="cl-entry" data-anchor="v4-3-1" data-cats="sicherheit"><span class="cl-ver">v4.3.1</span> <span class="cl-title">VPN-Schutz erkennt weitere Proton-Netze</span></h2>
-  <p><time datetime="2026-11-21">21.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.3.1" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-3-1" data-cats="sicherheit"><span class="cl-ver">v4.3.1</span> <span class="cl-title">Vierte VPN-Liste erfasst weitere Proton-Netze</span></h2>
+<p><time datetime="2026-11-21">21.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.3.1" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Eine neue Quelle erfasst ganze Netzbereiche von Proton VPN. Dazu können auch IPs gehören, die andere Dienste nutzen.</li>
+  <li>Eine vierte Standardquelle erfasst ganze Netzbereiche mit Bezug zu Proton VPN. So erfasst sie etwa die gemeldete IP <code>190.2.154.240</code> über das Netz <code>190.2.128.0/19</code> mit 8.192 Adressen.</li>
+  <li>Der Proxy lädt und speichert die zusätzliche Liste im Hintergrund. Andere Dienste können Adressen aus denselben Netzen nutzen. Einzelne IPs kannst du unter <code>vpn-schutz.freigaben</code> zulassen.</li>
 </ul>
 <details class="cl-details" data-anchor="v4-3-1-details"><summary>Eigene Quellen und Ausnahmen</summary>
 <ul>
-  <li>Einzelne IPs kannst du unter <code>vpn-schutz.freigaben</code> zulassen.</li>
   <li>Wenn du <code>vpn-schutz.quellen</code> selbst pflegst, ergänze bei Bedarf <code>https://raw.githubusercontent.com/tn3w/ProtonVPN-IPs/master/protonvpn_entry_ip_ranges.txt</code> und führe <code>/punish-reload</code> aus.</li>
+  <li>Bei der Veröffentlichung war die Liste abrufbar. Die letzten Versuche des Anbieters, sie neu zu erzeugen, waren fehlgeschlagen.</li>
 </ul>
 </details>
+<p>Aktualisiere den Proxy und alle Bridges gemeinsam und starte sie neu.</p>
 </details>
-<h2 class="cl-entry" data-anchor="v4-3-0" data-cats="sicherheit"><span class="cl-ver">v4.3.0</span> <span class="cl-title">Der Proxy prüft Logins lokal auf VPN-Nutzung</span></h2>
-  <p><time datetime="2026-11-21">21.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.3.0" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-3-0" data-cats="sicherheit"><span class="cl-ver">v4.3.0</span> <span class="cl-title">Velocity blockiert bekannte VPN-Adressen beim Login</span></h2>
+<p><time datetime="2026-11-21">21.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.3.0" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Der Proxy vergleicht IPv4- und IPv6-Adressen mit lokalen VPN-Listen. Bei einem Treffer lehnt er den Login ohne Bann ab. Spieler-IPs bleiben auf dem Proxy.</li>
+  <li>Der Proxy gleicht IPv4- und IPv6-Adressen beim Login mit drei VPN-Listen ab. Bei einem Treffer lehnt er den Login ohne Bann ab. Die Prüfung läuft lokal auf dem Proxy.</li>
+  <li>Freigaben für einzelne IPs und Netzbereiche gelten nur für den VPN-Filter. UUID- und IP-Banns greifen weiterhin.</li>
 </ul>
 <details class="cl-details" data-anchor="v4-3-0-details"><summary>Aktualisierung der Listen</summary>
 <ul>
-  <li>Der Proxy lädt die Listen beim Start und standardmäßig alle sechs Stunden. Schlägt ein Download fehl, gilt die letzte gültige Liste. Ohne gültige Listen bleiben Logins erlaubt.</li>
+  <li>Der Proxy lädt die Listen beim Start, nach <code>/punish-reload</code> und standardmäßig alle sechs Stunden. Er speichert pro Quelle den letzten gültigen Stand auf der Festplatte.</li>
+  <li>Nach einem fehlgeschlagenen Download versucht es der Proxy nach fünf Minuten erneut. Verfügbare Listen bleiben wirksam. Ohne gültige Liste bleiben Logins erlaubt.</li>
 </ul>
 </details>
-<p>Der <a href="#/config-general/vpn-schutz">VPN-Schutz</a> ist auch bei bestehenden Installationen sofort aktiv. Mit <code>vpn-schutz.aktiv: false</code> schaltest du ihn aus.</p>
+<p>Aktualisiere Proxy und Bridges gemeinsam und starte sie neu. Der <a href="#/config-general/vpn-schutz">VPN-Schutz</a> ist auch bei bestehenden Installationen standardmäßig aktiv. Zum Abschalten setze <code>vpn-schutz.aktiv: false</code> und führe <code>/punish-reload</code> aus.</p>
 </details>
-<h2 class="cl-entry" data-anchor="v4-2-1" data-cats="bedienung"><span class="cl-ver">v4.2.1</span> <span class="cl-title">Beta-Zusatz bei Chatfilter und Alt-Accounts entfernt</span></h2>
-  <p><time datetime="2026-11-21">21.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.2.1" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-2-1" data-cats="bedienung"><span class="cl-ver">v4.2.1</span> <span class="cl-title">PunishGUI, Chatfilter und Alt-Accounts ohne Beta-Zusatz</span></h2>
+<p><time datetime="2026-11-21">21.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.2.1" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Menüs, Hilfe und Meldungen zeigen Chatfilter, KI und Alt-Accounts ohne Beta-Zusatz an.</li>
+  <li>Der Titel der PunishGUI sowie Hilfe und Meldungen zu Chatfilter, KI und Alt-Accounts erscheinen ohne Beta-Zusatz.</li>
 </ul>
 <details class="cl-details" data-anchor="v4-2-1-details"><summary>Eigene Nachrichtentexte</summary>
 <ul>
-  <li>Der Zusatz entfällt erst bei der Ausgabe. Deine <code>messages.yml</code> bleibt unverändert. <code>/alts</code> weist weiterhin darauf hin, dass eine gemeinsame IP kein Beweis ist.</li>
+  <li>Bekannte Beta-Zusätze aus vorhandenen Texten werden erst bei der Ausgabe entfernt. Deine <code>messages.yml</code> bleibt erhalten. GUI und Chat weisen weiterhin darauf hin, dass eine gemeinsame IP kein Beweis für einen Zweitaccount ist.</li>
 </ul>
 </details>
+<p>Ab v4.2.0 kannst du den eingerichteten Update-Ablauf mit <code>/punish-update apply confirm</code> verwenden. Prüfe mit <code>/punish-update status</code> die Verteilung und starte Backends und Proxy neu. Beim Wechsel von älteren Versionen tausche die JARs manuell aus.</p>
 </details>
-<h2 class="cl-entry" data-anchor="v4-2-0" data-cats="update netzwerk"><span class="cl-ver">v4.2.0</span> <span class="cl-title">Updates beim Serverstart installieren</span></h2>
-  <p><time datetime="2026-11-18">18.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.2.0" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-2-0" data-cats="update netzwerk"><span class="cl-ver">v4.2.0</span> <span class="cl-title">Bridge- und Proxy-Updates beim nächsten Start installieren</span></h2>
+<p><time datetime="2026-11-18">18.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.2.0" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Beide Bridges legen die geprüfte JAR im Update-Ordner ab. Das Backend übernimmt sie beim nächsten Start.</li>
-  <li>Auf Linux und unter Pelican/Docker kann ein Start-Hook die Proxy-JAR vor dem Java-Start ersetzen.</li>
+  <li>Beide Bridges legen die geprüfte JAR unter ihrem bisherigen Dateinamen im konfigurierten Update-Ordner ab. Das Backend übernimmt sie beim nächsten Start.</li>
+  <li>Auf Linux und unter Pelican/Docker kann ein Start-Hook die Proxy-JAR vor Java austauschen. <code>/punish-update status</code> zeigt, ob der Hook aktiv ist und welche Backends die Verteilung quittiert haben.</li>
 </ul>
 <details class="cl-details" data-anchor="v4-2-0-details"><summary>Prüfung der Proxy-JAR</summary>
 <ul>
-  <li>Der Hook prüft die SHA-256-Prüfsumme erneut und sichert die bisherige JAR. Bei einem Fehler stoppt der Start. Ohne Hook bleibt das Proxy-Update vorgemerkt.</li>
+  <li>Der Hook prüft die SHA-256-Prüfsumme erneut und sichert die bisherige JAR unter <code>plugins/update-pending/previous.jar.bak</code>. Bei einem Fehler stoppt der Start. Ohne Hook bleibt das Proxy-Update vorgemerkt.</li>
 </ul>
 </details>
-<p>Installiere v4.2.0 einmalig manuell. Für automatische Proxy-Updates richte anschließend den <a href="#/betrieb/start-hook-fuer-linux-und-pelican-einrichten">Start-Hook</a> ein.</p>
+<p>Installiere v4.2.0 auf Proxy und Backends einmalig manuell und richte den <a href="#/betrieb/start-hook-fuer-linux-und-pelican-einrichten">Start-Hook</a> ein. Für spätere Updates über den Plugin-Kanal muss auf jedem Backend ein Spieler verbunden sein. Warte vor dem Neustart auf die Quittungen oder aktualisiere die betroffenen Backends manuell.</p>
 </details>
-<h2 class="cl-entry" data-anchor="v4-1-1" data-cats="netzwerk stabilitaet"><span class="cl-ver">v4.1.1</span> <span class="cl-title">Keine wiederholten Warnungen bei leeren Backends</span></h2>
-  <p><time datetime="2026-11-18">18.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.1.1" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-1-1" data-cats="netzwerk stabilitaet"><span class="cl-ver">v4.1.1</span> <span class="cl-title">Leere Backends erzeugen keine HELLO-Warnungen mehr</span></h2>
+<p><time datetime="2026-11-18">18.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.1.1" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Solange niemand online ist, warnt die Bridge nicht mehr laufend vor einer fehlenden Verbindung. Beim nächsten Beitritt startet der Abgleich automatisch.</li>
+  <li>Beide Bridges überspringen die HELLO-Nachricht beim Start und bei regelmäßigen Meldeversuchen, solange kein Spieler sie übertragen kann. Beim nächsten Beitritt läuft der Abgleich automatisch weiter.</li>
 </ul>
 <details class="cl-details" data-anchor="v4-1-1-details"><summary>Fehler im Log</summary>
 <ul>
-  <li>Versandfehler und falsche Einstellungen erscheinen weiterhin im Log, auch bei aktiver Whitelist.</li>
+  <li>Ausbleibende HELLO-Nachrichten auf leeren oder durch eine Whitelist gesperrten Backends erzeugen keine Warnung mehr. Tatsächliche Versand- und Konfigurationsfehler stehen weiterhin im Log.</li>
 </ul>
 </details>
+<p>Aktualisiere Proxy und Bridges gemeinsam und starte sie neu. Die bestehende Konfiguration kann weiterverwendet werden.</p>
 </details>
-<h2 class="cl-entry" data-anchor="v4-1-0" data-cats="speicher netzwerk stabilitaet"><span class="cl-ver">v4.1.0</span> <span class="cl-title">Korrekte Strafverläufe und vollständiger Bridge-Abgleich</span></h2>
-  <p><time datetime="2026-11-18">18.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.1.0" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-1-0" data-cats="speicher netzwerk stabilitaet"><span class="cl-ver">v4.1.0</span> <span class="cl-title">Parallele Strafaufhebungen, Warneskalationen und Mute-Abgleich korrigiert</span></h2>
+<p><time datetime="2026-11-18">18.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.1.0" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Gleichzeitige Änderungen und abgelaufene Strafen erscheinen nicht mehr fälschlich als Aufhebungen im Verlauf.</li>
-  <li>Die Bridge erhält auch gleichzeitig geänderte Mutes. Der Abgleich einer Strafart löscht keine anderen Strafen mehr.</li>
+  <li>Wenn dieselbe Strafe parallel aufgehoben oder als abgelaufen entfernt wird, entstehen keine falschen Einträge im Verlauf.</li>
+  <li>Der Mute-Abgleich erfasst auch schrumpfende Bestände vollständig. Beim Ausweichen auf Einzelpakete überträgt der Proxy alle Strafarten in einem gemeinsamen Abgleich.</li>
 </ul>
 <details class="cl-details" data-anchor="v4-1-0-details"><summary>Warnungen, Vorab-Strafen und Platzhalter</summary>
 <ul>
-  <li>Vor einer Eskalation prüft das Plugin erneut, welche Warnungen und Schwellen noch gelten. Dieselbe Eskalation wird nur einmal ausgeführt.</li>
-  <li>Frühere Namensinhaber verdecken keine Vorab-Strafen mehr. Ein lokaler Mute verhindert beim Login keinen globalen Vorab-Mute.</li>
-  <li>PlaceholderAPI blendet abgelaufene Strafen sofort aus. Der Buchfilter prüft auch Titel von Büchern ohne Seiten.</li>
-  <li>Wartungsaufgaben laufen seltener. Bei IP-Strafen prüft das Plugin nur die Rechte von Spielern mit der betroffenen IP.</li>
+  <li>Beim Nachholen einer Warneskalation prüft das Plugin erneut, ob Anzahl und Eskalationsstufe noch passen. Parallele Versuche lösen dieselbe Eskalation nur einmal aus.</li>
+  <li>Vorab-Banns, -Mutes und -Timeouts werden auch bei wiederverwendeten Namen gefunden. Beim Login kann ein globaler Vorab-Mute trotz lokalem Mute übernommen werden.</li>
+  <li>PlaceholderAPI behält beim Aktualisieren gültige Werte und zeigt abgelaufene Strafen sofort als inaktiv an. Der Buchfilter prüft auch Titel von Büchern ohne Seiten.</li>
+  <li>Ablaufbereinigung und Speicherüberwachung laufen alle fünf Minuten. Bei IP-Strafen prüft das Plugin nur die Rechte von Spielern mit der betroffenen IP.</li>
 </ul>
 </details>
+<p>Aktualisiere Proxy und Bridges gemeinsam und starte sie neu. Konfiguration und Datenbankschema sind kompatibel.</p>
 </details>
-<h2 class="cl-entry" data-anchor="v4-0-2" data-cats="bedienung stabilitaet"><span class="cl-ver">v4.0.2</span> <span class="cl-title">Bridge-Zählung bei Großbuchstaben im Servernamen korrigiert</span></h2>
-  <p><time datetime="2026-11-17">17.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.0.2" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-0-2" data-cats="bedienung stabilitaet"><span class="cl-ver">v4.0.2</span> <span class="cl-title">Proxy-Diagnose zählt gemeldete Bridges korrekt</span></h2>
+<p><time datetime="2026-11-17">17.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.0.2" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li><code>/psdiagnostics</code> zählt gemeldete Bridges auch dann richtig, wenn der Velocity-Servername Großbuchstaben enthält.</li>
+  <li><code>/psdiagnostics</code> ermittelt die Zahl der gemeldeten Bridges anhand ihrer HELLO-Meldungen. Zuvor konnte die Anzeige trotz mehrerer Backends bei <code>0/8</code> oder <code>1/8</code> stehen. Die Diagnose gleicht Servernamen einheitlich ab und ordnet damit etwa <code>Lobby</code> und <code>lobby</code> derselben Bridge zu.</li>
 </ul>
 <details class="cl-details" data-anchor="v4-0-2-details"><summary>Welche Bridges zählen mit?</summary>
 <ul>
-  <li>Die Diagnose zählt alle Bridges, die sich seit dem Proxy-Start gemeldet haben. Über den Plugin-Kanal ist das erst mit einem Spieler auf dem Backend möglich.</li>
+  <li>Die Diagnose zählt die konfigurierten Backends, deren Bridge seit dem Start des Proxy-Plugins ein HELLO gesendet hat. Auf einem zunächst leeren Backend ist das erst beim nächsten Beitritt möglich.</li>
 </ul>
 </details>
+<p>Aktualisiere den Proxy und alle installierten Bridges auf v4.0.2.</p>
 </details>
-<h2 class="cl-entry" data-anchor="v4-0-1" data-cats="update stabilitaet"><span class="cl-ver">v4.0.1</span> <span class="cl-title">Versionsanzeigen verwenden das kleine v</span></h2>
-  <p><time datetime="2026-11-17">17.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.0.1" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-0-1" data-cats="update stabilitaet"><span class="cl-ver">v4.0.1</span> <span class="cl-title">Einheitliche Versionsnummern in Builds und Update-Meldungen</span></h2>
+<p><time datetime="2026-11-17">17.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.0.1" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Anzeigen und Update-Meldungen nennen die vollständige Version, zum Beispiel <code>v4.0.1</code>.</li>
+  <li>Versionsanzeigen, Maven und Plugin-Metadaten verwenden das kleine <code>v</code>, zum Beispiel <code>v4.0.1</code>.</li>
+  <li>Der Windows-Build gleicht die Version auch mit <code>nobump</code> in allen Modulen ab. Das Versionsskript kann Patch oder Minor erhöhen. GitHub prüft den Release-Tag gegen die Projektversion.</li>
 </ul>
 <details class="cl-details" data-anchor="v4-0-1-details"><summary>Ältere Dateinamen</summary>
 <ul>
-  <li>Der Updater erkennt weiterhin frühere JAR-Namen und Versionsnummern ohne <code>v</code>.</li>
+  <li>Der Updater findet weiterhin die bisherigen JAR-Dateinamen und vergleicht auch ältere Versionsnummern ohne <code>v</code>.</li>
 </ul>
 </details>
+<p>Nutze für die Update-Suche den Kanal <code>Release</code>. <code>/punish-update apply confirm</code> stellt die geprüften JARs für den manuellen Austausch bereit.</p>
 </details>
-<h2 class="cl-entry" data-anchor="v4-0-0" data-cats="update netzwerk"><span class="cl-ver">v4.0.0</span> <span class="cl-title">Separate JARs für Velocity und zwei Paper-Versionen</span></h2>
-  <p><time datetime="2026-11-17">17.11.2026</time> · Stabile Veröffentlichung · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.0.0" target="_blank" rel="noopener">Release und Downloads</a></p>
+<h2 class="cl-entry" data-anchor="v4-0-0" data-cats="update netzwerk"><span class="cl-ver">v4.0.0</span> <span class="cl-title">Erste stabile v4 für Velocity und beide Paper-Reihen</span></h2>
+<p><time datetime="2026-11-17">17.11.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.0.0" target="_blank" rel="noopener">Release und Downloads</a></p>
 <details class="cl-details cl-archiv">
 <summary>Änderungen anzeigen</summary>
 <ul class="cl-highlights">
-  <li>Die erste stabile v4-Version enthält netzwerkweite und serverbezogene Strafen, PunishGUI, Verlauf, Suche, Export, MySQL mit YAML-Migration und einen optionalen lokalen Chatfilter.</li>
-  <li><code>/punish-diagnostics</code> funktioniert auch in der Serverkonsole. Spieler brauchen <code>punish.diagnostics</code>.</li>
+  <li>Die erste stabile v4 bündelt netzwerkweite und serverbezogene Strafen, PunishGUI, Verlauf, Suche und Export. MySQL kann bestehende YAML-Daten übernehmen. Der lokale Chatfilter ist optional.</li>
+  <li>Beide Bridges lassen <code>/punish-diagnostics</code> direkt in der Serverkonsole zu. Die Spielerberechtigung <code>punish.diagnostics</code> prüft der Befehl selbst.</li>
 </ul>
 <details class="cl-details" data-anchor="v4-0-0-details"><summary>Die passende JAR auswählen</summary>
 <ul>
-  <li>Für Velocity, Paper/Purpur 1.21.x und Paper/Purpur 26.1+ gibt es jeweils eine eigene JAR mit SHA-256-Prüfsumme.</li>
+  <li>Verwende die Velocity-JAR für Velocity ab 3.4.0 mit Java 21. Für Paper/Purpur 1.21.x gibt es die Bridge für Java 21 und für Paper/Purpur ab 26.1 die Bridge für Java 25.</li>
+  <li>Installiere je Backend genau eine passende Bridge in derselben Plugin-Version wie auf dem Proxy. <code>SHA256SUMS.txt</code> enthält die Prüfsummen aller drei JARs.</li>
 </ul>
 </details>
-<p>Sichere vor dem Wechsel von v3 den Plugin-Ordner und die Datenbank. Die Anleitungen für <a href="#/installation">Installation</a> und <a href="#/betrieb">Updates</a> beschreiben den Ablauf.</p>
+<p>Sichere vor dem Wechsel den Plugin-Ordner und bei MySQL zusätzlich die Datenbank. Die Anleitungen für <a href="#/installation">Installation</a> und <a href="#/betrieb">Updates</a> beschreiben den Ablauf.</p>
   <div class="callout">
     <div><span class="ttl">Vergleich zur v3-Reihe</span>
     <p>Für diese Version liegt kein vollständiger Änderungsvergleich zur v3-Reihe vor.</p></div>
