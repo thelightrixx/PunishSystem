@@ -146,7 +146,9 @@ class TemplateSyncTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.workspace = Path(temporary.name)
+        # Der Windows-Runner kann TEMP in Kurzform liefern. Dieselben absoluten
+        # Pfade wie sync() verwenden, damit die simulierten Fehler ihr Ziel treffen.
+        self.workspace = Path(temporary.name).resolve()
         self.sync = importlib.import_module("sync-standard")
         for project in ("PunishSystem", "Beispiel"):
             root = self.workspace / project

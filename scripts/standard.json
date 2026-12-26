@@ -12,7 +12,7 @@
     "scripts/build.ps1": "48d9c98e8ac73cb8ea4d0002b89fd63ba1bfe898f347ebb2ff66ed788dcf37b0",
     "scripts/bump-build.ps1": "2d641a5337147a0c637ddd9b164ec89601da3124a05e3ce8f3c6a713806ce8aa",
     "scripts/project_tools.py": "8a251db8bbbeebc8bec4e11cecebb228550a9847f459185887178ce2cc156398",
-    "scripts/test_project_tools.py": "63e509dbc6e93db466dc43e7bdd594f1c37ebe497e6d20ac5b230df0f3c6e127",
+    "scripts/test_project_tools.py": "f67fa8d2c3a5cad14609dff558eb4e2137a84e095710f87da44aa00cdf6b9ee7",
     "scripts/check-version.py": "ae131c3228ace7e46f5d3b9755223e0a5ec4ad375e08856a4a6480fec318c397",
     "scripts/check-docs.py": "e5591186e6ba6095b2eef013c8c3ad45e1e6552b42e187e31afd8ee9bf83f0a5",
     "scripts/prepare-release.py": "58d4f3a821f2215827a1d3290e127dbcf150a0ec47726b80cb3f20f5c7609cce",
