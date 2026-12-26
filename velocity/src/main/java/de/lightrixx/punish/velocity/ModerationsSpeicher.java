@@ -29,6 +29,7 @@ public final class ModerationsSpeicher {
     private final String bereich;
     private volatile Map<Long, Map<String, Object>> daten = new LinkedHashMap<>();
     private long zaehler;
+    private boolean metaGeladen;
 
     public ModerationsSpeicher(File ordner, YamlSpeicher yaml, IoExecutor io,
                                MysqlVerbindung mysql, String bereich) {
@@ -48,7 +49,7 @@ public final class ModerationsSpeicher {
                  var sql = verbindung.prepareStatement("SELECT id,daten,zaehler FROM "
                          + MysqlSchema.T_MODERATION + " WHERE bereich=? ORDER BY id")) {
                 sql.setString(1, bereich);
-                boolean metaGeladen = false;
+                metaGeladen = false;
                 Map<Long, Map<String, Object>> geladen = new LinkedHashMap<>();
                 long neuZaehler = 0;
                 try (var rs = sql.executeQuery()) {
@@ -64,29 +65,9 @@ public final class ModerationsSpeicher {
                         }
                     }
                 }
-                if (metaGeladen || !geladen.isEmpty()) {
-                    bestand().clear();
-                    bestand().putAll(geladen);
-                    zaehler = Math.max(zaehler, neuZaehler);
-                    return;
-                }
-                // Der Meta-Eintrag verhindert einen erneuten Import nach späteren Löschungen.
-                var status = YamlSpeicher.status(yaml, datei);
-                if (status.fehler()) {
-                    throw new IllegalStateException("Moderationsdaten für den MySQL-Import unlesbar.");
-                }
-                ladeYaml(status.daten());
-                verbindung.setAutoCommit(false);
-                try {
-                    for (var eintrag : bestand().entrySet()) {
-                        upsert(verbindung, eintrag.getKey(), eintrag.getValue());
-                    }
-                    schreibeZaehler(verbindung, zaehler);
-                    verbindung.commit();
-                } catch (Exception e) {
-                    verbindung.rollback();
-                    throw e;
-                }
+                bestand().clear();
+                bestand().putAll(geladen);
+                zaehler = Math.max(zaehler, neuZaehler);
             } catch (Exception e) {
                 throw new IllegalStateException("Moderationsspeicher '" + bereich + "' konnte nicht geladen werden.", e);
             }
@@ -99,11 +80,45 @@ public final class ModerationsSpeicher {
         }
     }
 
+    /** Nur der zentrale Import darf auf YAML zurückgreifen. Die Prüfung beider Bereiche geht jedem Write voraus. */
+    int bereiteMigrationVor() {
+        if (mysql == null || !SpeicherTransaktion.istAktiv()) {
+            throw new IllegalStateException("Moderationsimport ohne gemeinsame MySQL-Transaktion.");
+        }
+        var status = yaml.ladenOhneWiederherstellung(datei);
+        if (status.fehler()) { throw new IllegalStateException("Unlesbare Quelle " + datei); }
+        ladeYaml(status.daten());
+        var alt = new ModerationsSpeicher(datei.getParentFile(), yaml, io, mysql, bereich);
+        alt.laden();
+        // Selbst eine leere Bereichsmarke kann eine frühere bewusste Löschung belegen.
+        if (alt.metaGeladen && alt.daten.isEmpty() && alt.zaehler == 0) { return 0; }
+        if (alt.zaehler > zaehler || !daten.entrySet().containsAll(alt.daten.entrySet())) {
+            throw new IllegalStateException("Abweichender Moderationsbestand in MySQL für " + bereich);
+        }
+        io.ausfuehren(() -> {
+            try (var verbindung = mysql.verbindung()) {
+                for (var eintrag : daten.entrySet()) {
+                    upsert(verbindung, eintrag.getKey(), eintrag.getValue());
+                }
+                schreibeZaehler(verbindung, zaehler);
+            } catch (Exception e) {
+                throw new IllegalStateException("Moderationsimport fehlgeschlagen für " + bereich, e);
+            }
+            var kontrolle = new ModerationsSpeicher(datei.getParentFile(), yaml, io, mysql, bereich);
+            kontrolle.laden();
+            if (!kontrolle.metaGeladen || kontrolle.zaehler != zaehler || !kontrolle.daten.equals(daten)) {
+                throw new IllegalStateException("Rückleseprüfung fehlgeschlagen für " + bereich);
+            }
+        });
+        return daten.size();
+    }
+
     private void ladeYaml(Map<String, Object> roh) {
         if (!roh.isEmpty() && (!(roh.get("eintraege") instanceof List<?>) || !roh.containsKey("zaehler"))) {
             throw new IllegalStateException("Ungültige Struktur in " + datei.getName());
         }
-        long neuZaehler = Karten.zahl(roh, "zaehler", 0L);
+        long neuZaehler = roh.isEmpty() ? 0 : Karten.zahl(roh, "zaehler", -1L);
+        if (neuZaehler < 0) { throw new IllegalStateException("Ungültiger Zähler in " + datei.getName()); }
         Map<Long, Map<String, Object>> geladen = new LinkedHashMap<>();
         for (Object element : Karten.liste(roh, "eintraege")) {
             var eintrag = Karten.abschnitt(element);

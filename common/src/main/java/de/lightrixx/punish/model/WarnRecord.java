@@ -7,8 +7,27 @@ public record WarnRecord(
         String spielerName,
         String grund,
         String ausfuehrer,
-        long erstelltAm
+        long erstelltAm,
+        Vormerkung vormerkung
 ) {
+    public record Vormerkung(int schwelle, VerstossStufe stufe, boolean silent, String ausloeser) {
+        public Vormerkung {
+            Objects.requireNonNull(stufe);
+            Objects.requireNonNull(ausloeser);
+            if (schwelle <= 0 || ausloeser.length() > 1024) {
+                throw new IllegalArgumentException("Ungültige Warn-Vormerkung.");
+            }
+        }
+    }
+
+    public WarnRecord(int nummer, String spielerName, String grund, String ausfuehrer, long erstelltAm) {
+        this(nummer, spielerName, grund, ausfuehrer, erstelltAm, null);
+    }
+
+    public WarnRecord mitVormerkung(Vormerkung neu) {
+        return new WarnRecord(nummer, spielerName, grund, ausfuehrer, erstelltAm, neu);
+    }
+
     public WarnRecord {
         if (nummer < 1) {
             throw new IllegalArgumentException("Die Warnungs-Nummer muss mindestens 1 sein.");
@@ -27,7 +46,7 @@ public record WarnRecord(
     }
 
     public WarnRecord mitGrund(String neuerGrund) {
-        return new WarnRecord(nummer, spielerName, neuerGrund, ausfuehrer, erstelltAm);
+        return new WarnRecord(nummer, spielerName, neuerGrund, ausfuehrer, erstelltAm, vormerkung);
     }
 
     public boolean istAktiv(long jetztMillis, long gueltigkeitMillis) {

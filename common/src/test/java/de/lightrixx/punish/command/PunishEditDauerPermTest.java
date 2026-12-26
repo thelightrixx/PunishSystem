@@ -121,7 +121,7 @@ class PunishEditDauerPermTest {
 
         ArgumentCaptor<Long> dauer = ArgumentCaptor.forClass(Long.class);
         verify(ipBanService).ipBannBearbeiten(eq("1.2.3.4"), dauer.capture(), eq("Neu"),
-                anyString(), any(), anyString(), eq(false));
+                anyString(), any(), anyString(), eq(false), any(IpBanRecord.class));
         assertNotNull(dauer.getValue(), "Restdauer muss erhalten bleiben");
         assertTrue(dauer.getValue() > 0L && dauer.getValue() <= 60_000L,
                 "Reason-only darf nicht permanent machen: " + dauer.getValue());
@@ -141,7 +141,7 @@ class PunishEditDauerPermTest {
         ArgumentCaptor<Long> dauer = ArgumentCaptor.forClass(Long.class);
         ArgumentCaptor<String> grund = ArgumentCaptor.forClass(String.class);
         verify(ipBanService).ipBannBearbeiten(eq("1.2.3.4"), dauer.capture(), grund.capture(),
-                anyString(), any(), anyString(), eq(false));
+                anyString(), any(), anyString(), eq(false), any(IpBanRecord.class));
         assertEquals("1d Entschuldigung", grund.getValue(),
                 "Expliziter Grund darf nicht als Dauer interpretiert werden");
         assertNotNull(dauer.getValue(), "Restdauer muss erhalten bleiben");
@@ -163,7 +163,7 @@ class PunishEditDauerPermTest {
 
         ArgumentCaptor<String> grund = ArgumentCaptor.forClass(String.class);
         verify(ipBanService).ipBannBearbeiten(eq("1.2.3.4"), anyLong(), grund.capture(),
-                anyString(), any(), anyString(), eq(false));
+                anyString(), any(), anyString(), eq(false), any(IpBanRecord.class));
         assertEquals("2ter Verstoß", grund.getValue());
         verify(messages, never()).senden(any(), eq(MessageKeys.DAUER_UNGUELTIG));
     }
@@ -180,7 +180,7 @@ class PunishEditDauerPermTest {
 
         verify(messages).senden(any(), eq(MessageKeys.PUNISH_EDIT_KEIN_FELD));
         verify(ipBanService, never()).ipBannBearbeiten(anyString(), any(), any(),
-                anyString(), any(), anyString(), anyBoolean());
+                anyString(), any(), anyString(), anyBoolean(), any());
     }
 
     @Test
@@ -194,7 +194,7 @@ class PunishEditDauerPermTest {
         befehl.ausfuehren(sender(), new String[]{"ban-ip", "1.2.3.4", "grund=Neu"});
 
         verify(ipBanService).ipBannBearbeiten(eq("1.2.3.4"), isNull(), eq("Neu"),
-                anyString(), any(), anyString(), eq(false));
+                anyString(), any(), anyString(), eq(false), any(IpBanRecord.class));
         verify(messages, never()).senden(any(), eq(MessageKeys.PERM_NICHT_ERLAUBT));
     }
 
@@ -217,9 +217,9 @@ class PunishEditDauerPermTest {
 
         verify(messages).senden(any(), eq(MessageKeys.PERM_NICHT_ERLAUBT));
         verify(banService, never()).bearbeiten(any(), anyString(), anyLong(), any(),
-                anyString(), any(), anyString(), anyBoolean());
+                anyString(), any(), anyString(), anyBoolean(), any());
         verify(banService, never()).bearbeitenPermanent(any(), anyString(), any(),
-                anyString(), any(), anyString(), anyBoolean());
+                anyString(), any(), anyString(), anyBoolean(), any());
     }
 
     @Test

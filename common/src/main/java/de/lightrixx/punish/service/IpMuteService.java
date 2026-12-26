@@ -257,8 +257,14 @@ public final class IpMuteService {
 
     public Optional<IpMuteRecord> bearbeiten(String ip, long dauerMillis, String grund, String ausfuehrer,
                                              ServerScope scopeSelektor, String herkunft, boolean silent) {
+        return bearbeiten(ip, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent, null);
+    }
+
+    public Optional<IpMuteRecord> bearbeiten(String ip, long dauerMillis, String grund, String ausfuehrer,
+                                             ServerScope scopeSelektor, String herkunft, boolean silent,
+                                          IpMuteRecord erwartet) {
         if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(repository.ioExecutor(), () -> bearbeiten(ip, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent));
+            return SpeicherTransaktion.ausfuehren(repository.ioExecutor(), () -> bearbeiten(ip, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent, erwartet));
         }
         Objects.requireNonNull(scopeSelektor, "Der Scope-Selektor darf nicht null sein.");
         String kanonisch;
@@ -286,7 +292,7 @@ public final class IpMuteService {
         }
         Optional<IpMuteRecord> alt = repository.finden(kanonisch, scopeSelektor)
                 .filter(eintrag -> eintrag.istAktiv(jetzt));
-        if (alt.isEmpty()) {
+        if (alt.isEmpty() || (erwartet != null && !erwartet.equals(alt.get()))) {
             LOG.warn("ipMute-bearbeiten für {} abgewiesen: kein abdeckender Eintrag.", kanonisch);
             return Optional.empty();
         }

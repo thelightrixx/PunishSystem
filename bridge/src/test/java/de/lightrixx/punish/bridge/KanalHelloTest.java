@@ -64,7 +64,7 @@ class KanalHelloTest {
         }
         var isoliert = new ClassLoader(KanalClient.class.getClassLoader()) {
             Class<?> laden() throws java.io.IOException {
-                for (String name : List.of("TunnelAuthBremse", "TunnelAuthBremse$Zustand")) {
+                for (String name : List.of("TunnelAuthBremse", "TunnelAuthBremse$Zustand", "StrafAbgleich", "KanalVersand")) {
                     try (var in = KanalClient.class.getResourceAsStream(name + ".class")) {
                         byte[] daten = java.util.Objects.requireNonNull(in).readAllBytes();
                         defineClass("de.lightrixx.punish.bridge." + name, daten, 0, daten.length);

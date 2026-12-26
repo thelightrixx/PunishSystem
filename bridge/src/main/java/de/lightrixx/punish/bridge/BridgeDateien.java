@@ -1,5 +1,6 @@
 package de.lightrixx.punish.bridge;
 
+import de.lightrixx.punish.storage.DateiSicherung;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -83,53 +84,18 @@ final class BridgeDateien {
     }
 
     static void migriereLegacyOrdner(File neu) {
-        try {
-            File eltern = neu.getParentFile();
-            if (eltern == null) {
-                return;
-            }
-            if (neu.exists() && neu.isDirectory() && neu.list() != null && neu.list().length > 0) {
-                return;
-            }
-            String[] legacyNamen = {"PunishBridge", "PunishSystem-Bridge"};
-            for (String legacyName : legacyNamen) {
-                File alt = new File(eltern, legacyName);
-                if (alt.equals(neu) || !alt.isDirectory()) {
-                    continue;
-                }
-                try {
-                    java.nio.file.Files.move(alt.toPath(), neu.toPath(),
-                            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-                    LOG.info("Datenordner '{}' nach '{}' migriert.", alt.getName(), neu.getName());
-                    return;
-                } catch (Exception moveFehler) {
-                    LOG.debug("Atomarer Move fehlgeschlagen, versuche Kopie.", moveFehler);
-                    try {
-                        kopiereOrdnerRekursiv(alt.toPath(), neu.toPath());
-                        LOG.info("Datenordner '{}' nach '{}' kopiert (alt bleibt als Backup).",
-                                alt.getName(), neu.getName());
-                        return;
-                    } catch (Exception kopierFehler) {
-                        LOG.warn("Legacy-Datenordner '{}' konnte nicht migriert werden.", alt.getName(), kopierFehler);
-                    }
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("Legacy-Migration übersprungen.", e);
+        File eltern = neu.getParentFile();
+        if (eltern == null) {
+            return;
         }
-    }
-
-    private static void kopiereOrdnerRekursiv(java.nio.file.Path quelle, java.nio.file.Path ziel) throws java.io.IOException {
-        try (java.util.stream.Stream<java.nio.file.Path> stream = java.nio.file.Files.walk(quelle)) {
-            for (java.nio.file.Path pfad : (Iterable<java.nio.file.Path>) stream::iterator) {
-                java.nio.file.Path relativ = quelle.relativize(pfad);
-                java.nio.file.Path zielPfad = ziel.resolve(relativ);
-                if (java.nio.file.Files.isDirectory(pfad)) {
-                    java.nio.file.Files.createDirectories(zielPfad);
-                } else {
-                    java.nio.file.Files.createDirectories(zielPfad.getParent());
-                    java.nio.file.Files.copy(pfad, zielPfad, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        for (String legacyName : new String[]{"PunishBridge", "PunishSystem-Bridge"}) {
+            File alt = new File(eltern, legacyName);
+            try {
+                if (DateiSicherung.uebernehmeLegacyOrdner(alt.toPath(), neu.toPath())) {
+                    return;
                 }
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("Legacy-Datenordner konnte nicht sicher übernommen werden: " + alt, e);
             }
         }
     }

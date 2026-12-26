@@ -67,4 +67,38 @@ class LuckPermsZugangTest {
             assertFalse(schutz.istRanghoeher(senior, junior));
         }
     }
+
+    @Test
+    void fehlendeCachedDataIstKeineRechteentscheidung() {
+        var api = mock(LuckPerms.class, RETURNS_DEEP_STUBS);
+        var uuid = UUID.randomUUID();
+        var user = mock(User.class);
+        when(api.getUserManager().getUser(uuid)).thenReturn(user);
+        try (var provider = mockStatic(LuckPermsProvider.class)) {
+            provider.when(LuckPermsProvider::get).thenReturn(api);
+            var zugang = new LuckPermsZugang(() -> true, () -> false);
+            var schutz = LuckPermsZugang.OfflineStatus.UNBEKANNT;
+            assertEquals(schutz, zugang.offlineStatusCachedOnly(uuid, "punish.ignore.ban"));
+            assertEquals(java.util.List.of(schutz, schutz),
+                    zugang.offlineStatusFuerMehrere(uuid, java.util.List.of("punish.ignore.*", "punish.ignore.ban")));
+        }
+    }
+
+    @Test
+    void unterbrechungBeimLadenBleibtErhalten() {
+        var api = mock(LuckPerms.class, RETURNS_DEEP_STUBS);
+        var uuid = UUID.randomUUID();
+        when(api.getUserManager().getUser(uuid)).thenReturn(null);
+        when(api.getUserManager().loadUser(uuid)).thenReturn(new java.util.concurrent.CompletableFuture<>());
+        try (var provider = mockStatic(LuckPermsProvider.class)) {
+            provider.when(LuckPermsProvider::get).thenReturn(api);
+            var zugang = new LuckPermsZugang(() -> true, () -> false);
+            Thread.currentThread().interrupt();
+            assertEquals(LuckPermsZugang.OfflineStatus.UNBEKANNT,
+                    zugang.offlineStatusBlocking(uuid, "punish.ignore.ban"));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+    }
 }

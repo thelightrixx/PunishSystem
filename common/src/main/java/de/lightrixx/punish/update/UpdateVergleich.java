@@ -60,17 +60,8 @@ public final class UpdateVergleich {
     }
 
     private static int patchAus(String basis) {
-        try {
-            String ohneV = basis.startsWith("v") || basis.startsWith("V") ? basis.substring(1) : basis;
-            String kern = ohneV.split("-", 2)[0];
-            String[] teile = kern.split("\\.");
-            if (teile.length >= 3) {
-                return Integer.parseInt(teile[2]);
-            }
-        } catch (Exception e) {
-            return 0;
-        }
-        return 0;
+        String[] teile = basis.split("-", 2)[0].split("\\.");
+        return teile.length == 3 ? Integer.parseInt(teile[2]) : 0;
     }
 
     private static String normiere(String wert) {

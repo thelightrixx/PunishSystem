@@ -25,6 +25,9 @@ public final class Protokoll {
 
     /** Lässt unter Papers 32-KiB-Grenze Platz für Sequenz, Signatur und Sitzungsrahmen. */
     public static final int MAX_PLUGIN_PAKET = 32000;
+    public static final int SEQUENZ_RAHMEN_BYTES = 1 + Long.BYTES;
+    public static final int MAX_PLUGIN_NUTZPAKET = MAX_PLUGIN_PAKET - SEQUENZ_RAHMEN_BYTES
+            - TunnelSignatur.LAENGE - TunnelSitzung.DATEN_RAHMEN_BYTES;
 
     /**
      * Seit v7 trägt jede Tunnel-Nachricht eine pro Richtung
@@ -56,12 +59,12 @@ public final class Protokoll {
         if (sequenz <= 0) {
             throw new IOException("Ungültige Sequenz: " + sequenz);
         }
-        byte[] gerahmt = new byte[paket.length + 9];
+        byte[] gerahmt = new byte[paket.length + SEQUENZ_RAHMEN_BYTES];
         gerahmt[0] = (byte) SEQ_RAHMEN;
         for (int i = 0; i < 8; i++) {
             gerahmt[1 + i] = (byte) (sequenz >>> (56 - 8 * i));
         }
-        System.arraycopy(paket, 0, gerahmt, 9, paket.length);
+        System.arraycopy(paket, 0, gerahmt, SEQUENZ_RAHMEN_BYTES, paket.length);
         // Nach dem Rahmen ist der Kanal (MAX_NUTZDATEN) die Obergrenze; Signatur kommt noch dazu.
         if (gerahmt.length > MAX_NUTZDATEN) {
             throw new IOException("Gerahmtes Paket übersteigt die Kanalgröße: " + gerahmt.length);
@@ -199,6 +202,19 @@ public final class Protokoll {
     public static final long MAX_MODELL_DATEI_BYTES = 400L * 1024L * 1024L;
     /** Obergrenze pro Modell-Block (passt in MAX_NUTZDATEN). */
     public static final int MAX_MODELL_CHUNK_BYTES = MAX_NUTZDATEN - 512;
+
+    /** GUI_RECHTE verhandelt die Version im Filter. Danach trägt er die Sitzungs-ID.
+     * Bei AKTION enthält extra die Zeile und ziel die einmalige Revision bzw. Punktzahl. */
+    public static final String GUI_VERSION = "GUI-2";
+    public static final String GUI_AKTION = "AKTION";
+    public static final String GUI_VORSCHAU = "VORSCHAU";
+    public static final int MAX_GUI_BEFEHL = 500;
+
+    /** Lokaler Rückkanal des Proxybefehls. Auch asynchrone Schutzprüfungen binden. */
+    public interface GuiRueckmeldung {
+        void meldung(String schluessel);
+        void ausfuehren(UUID ziel, Runnable fortsetzung);
+    }
 
     public static final String GUI_STATUS = "STATUS";
     public static final String GUI_HISTORY = "HISTORY";
@@ -376,13 +392,19 @@ public final class Protokoll {
 
     public static byte[] hello(String serverName, String pluginVersion, String variante,
                                boolean vollSyncAngefordert) throws IOException {
+        return hello(serverName, pluginVersion, variante, vollSyncAngefordert, false);
+    }
+
+    public static byte[] hello(String serverName, String pluginVersion, String variante,
+                               boolean vollSyncAngefordert, boolean strafSnapshot) throws IOException {
         String version = kuerzeVersion(pluginVersion);
         String v = variante == null ? "" : variante.trim();
         if (v.length() > 32) {
             v = v.substring(0, 32);
         }
         String varianteFinal = v;
-        String session = java.util.UUID.randomUUID().toString();
+        String session = (strafSnapshot ? StrafSyncProtokoll.HELLO_PRAEFIX : "")
+                + java.util.UUID.randomUUID();
         return nachricht(HELLO, out -> {
             out.writeInt(VERSION);
             out.writeUTF(serverName == null ? "unbekannt" : serverName);
@@ -1053,8 +1075,20 @@ public final class Protokoll {
 
     public static final java.util.Set<String> UPDATE_VARIANTEN = java.util.Set.of("bridge", "bridge-1.21");
 
-    public record UpdateStand(String version, String variante) {
+    public record UpdateStand(String version, String variante, String vorgemerkt, String quelle) {
+        public UpdateStand(String version, String variante) {
+            this(version, variante, "unbekannt", "unbekannt");
+        }
+
         public UpdateStand {
+            if (vorgemerkt == null || vorgemerkt.length() > 64
+                    || !java.util.Set.of("keine", "unbekannt", "unklar").contains(vorgemerkt)
+                    && !de.lightrixx.punish.util.PluginVersion.istGueltig(vorgemerkt)) {
+                throw new IllegalArgumentException("Ungültige Vormerkung.");
+            }
+            if (!java.util.Set.of("HTTPS", "Proxy", "Datei", "unbekannt").contains(quelle)) {
+                throw new IllegalArgumentException("Ungültige Update-Quelle.");
+            }
             version = version == null ? "" : version.trim();
             if (version.length() > 64) {
                 version = version.substring(0, 64);
@@ -1453,6 +1487,11 @@ public final class Protokoll {
 
     public static byte[] helloAck(int proxyVersion, String kanonischerServerName,
                                   String proxyPluginVersion, String sessionId) throws IOException {
+        return helloAck(proxyVersion, kanonischerServerName, proxyPluginVersion, sessionId, false);
+    }
+
+    public static byte[] helloAck(int proxyVersion, String kanonischerServerName,
+                                  String proxyPluginVersion, String sessionId, boolean strafSnapshot) throws IOException {
         String name = kanonischerServerName == null ? "" : kanonischerServerName.trim();
         if (name.length() > 32) {
             name = name.substring(0, 32);
@@ -1465,6 +1504,9 @@ public final class Protokoll {
             out.writeUTF(finalName);
             out.writeUTF(finalVersion);
             out.writeUTF(finalSession);
+            if (strafSnapshot) {
+                out.writeBoolean(true);
+            }
         });
     }
 
@@ -1479,7 +1521,12 @@ public final class Protokoll {
     }
 
     public record HelloAck(int proxyVersion, String kanonischerServerName, String proxyPluginVersion,
-                           String sessionId) {
+                           String sessionId, boolean strafSnapshot) {
+
+        public HelloAck(int proxyVersion, String kanonischerServerName, String proxyPluginVersion,
+                        String sessionId) {
+            this(proxyVersion, kanonischerServerName, proxyPluginVersion, sessionId, false);
+        }
 
         public HelloAck(int proxyVersion, String kanonischerServerName, String proxyPluginVersion) {
             this(proxyVersion, kanonischerServerName, proxyPluginVersion, "");
@@ -1510,8 +1557,14 @@ public final class Protokoll {
         } catch (java.io.EOFException e) {
             LOG.debug("HELLO_ACK ohne Session-ID (Legacy-Format toleriert).", e);
         }
+        boolean strafSnapshot = false;
+        try {
+            strafSnapshot = in.readBoolean();
+        } catch (java.io.EOFException e) {
+            // Ein bisheriger Proxy beendet das ACK nach der Session-ID.
+        }
         return new HelloAck(version, name == null ? "" : name.trim(),
-                pluginVersion == null ? "" : pluginVersion.trim(), sessionId.trim());
+                pluginVersion == null ? "" : pluginVersion.trim(), sessionId.trim(), strafSnapshot);
     }
 
     public static byte[] syncBegin(long generation) throws IOException {

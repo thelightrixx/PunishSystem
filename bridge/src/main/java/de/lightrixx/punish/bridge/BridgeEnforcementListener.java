@@ -125,8 +125,15 @@ public final class BridgeEnforcementListener implements Listener {
         }
     }
 
-    private Optional<Protokoll.MuteEintrag> findeAktiv(UUID uuid) {
-        return muteCache.findeAktiv(uuid, aktuellerServer(), System.currentTimeMillis());
+    private record ChatStrafen(boolean erstSyncFehlt, Optional<Protokoll.FreezeEintrag> freeze,
+                               Optional<Protokoll.MuteEintrag> mute, Optional<Protokoll.IpMuteEintrag> ipMute) { }
+
+    private ChatStrafen chatStrafen(Player spieler) {
+        synchronized (muteCache) {
+            return new ChatStrafen(muteErstSyncFehlt(), findeAktivenFreeze(spieler),
+                    muteCache.findeAktiv(spieler.getUniqueId(), aktuellerServer(), System.currentTimeMillis()),
+                    findeAktivenIpMute(spieler));
+        }
     }
 
     private Optional<Protokoll.FreezeEintrag> findeAktivenFreeze(Player spieler) {
@@ -252,58 +259,41 @@ public final class BridgeEnforcementListener implements Listener {
         }
         long jetzt = System.currentTimeMillis();
         String server = aktuellerServer();
-        if (istSyncSperrfensterAktiv()) {
+        var grund = loginSperre(uuid, server, jetzt);
+        if (grund != null) {
             try {
-                event.disallow(org.bukkit.event.player.AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
-                        syncKick());
+                event.disallow(grund == LoginSperre.BANN
+                                ? org.bukkit.event.player.AsyncPlayerPreLoginEvent.Result.KICK_BANNED
+                                : org.bukkit.event.player.AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
+                        grund == LoginSperre.SYNC ? syncKick() : fallbackKick());
             } catch (Exception e) {
-                LOG.debug("Bridge-PreLogin-Disallow (Sync-Fenster) fehlgeschlagen.", e);
+                LOG.debug("Bridge-PreLogin-Disallow fehlgeschlagen.", e);
             }
-            return;
         }
-        try {
-            if (banCache != null && banCache.istJeSynchronisiert()) {
-                var bann = banCache.findeAktiv(uuid, server, jetzt);
-                if (bann.isPresent()) {
+    }
+
+    private enum LoginSperre { SYNC, BANN, SONSTIGE }
+
+    private LoginSperre loginSperre(UUID uuid, String server, long jetzt) {
+        synchronized (muteCache) {
+            if (istSyncSperrfensterAktiv()) {
+                return LoginSperre.SYNC;
+            }
+            try {
+                if (banCache != null && banCache.istJeSynchronisiert()
+                        && banCache.findeAktiv(uuid, server, jetzt).isPresent()) {
                     LOG.warn("Bridge-Fallback-Deny: gebannter Spieler {} abgewiesen (Direktjoin?).", uuid);
-                    try {
-                        event.disallow(org.bukkit.event.player.AsyncPlayerPreLoginEvent.Result.KICK_BANNED,
-                                fallbackKick());
-                    } catch (Exception e) {
-                        LOG.debug("Bridge-PreLogin-Disallow (Bann) fehlgeschlagen.", e);
-                    }
-                    return;
+                    return LoginSperre.BANN;
                 }
-            }
-        } catch (Exception e) {
-            LOG.warn("Bridge-Bann-Fallback-Check fehlgeschlagen – Login wird zur Sicherheit abgewiesen.", e);
-            try {
-                event.disallow(org.bukkit.event.player.AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
-                        fallbackKick());
-            } catch (Exception disallowFehler) {
-                LOG.debug("Bridge-PreLogin-Disallow (Bann-Fehler) fehlgeschlagen.", disallowFehler);
-            }
-        }
-        try {
-            if (timeoutCache != null && timeoutCache.istJeSynchronisiert()) {
-                var timeout = timeoutCache.findeAktiv(uuid, server, jetzt);
-                if (timeout.isPresent()) {
+                if (timeoutCache != null && timeoutCache.istJeSynchronisiert()
+                        && timeoutCache.findeAktiv(uuid, server, jetzt).isPresent()) {
                     LOG.warn("Bridge-Fallback-Deny: Timeout-Spieler {} abgewiesen (Direktjoin?).", uuid);
-                    try {
-                        event.disallow(org.bukkit.event.player.AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
-                                fallbackKick());
-                    } catch (Exception e) {
-                        LOG.debug("Bridge-PreLogin-Disallow (Timeout) fehlgeschlagen.", e);
-                    }
+                    return LoginSperre.SONSTIGE;
                 }
-            }
-        } catch (Exception e) {
-            LOG.warn("Bridge-Timeout-Fallback-Check fehlgeschlagen – Login wird zur Sicherheit abgewiesen.", e);
-            try {
-                event.disallow(org.bukkit.event.player.AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
-                        fallbackKick());
-            } catch (Exception disallowFehler) {
-                LOG.debug("Bridge-PreLogin-Disallow (Timeout-Fehler) fehlgeschlagen.", disallowFehler);
+                return null;
+            } catch (Exception e) {
+                LOG.warn("Bridge-Fallback-Check fehlgeschlagen – Login wird zur Sicherheit abgewiesen.", e);
+                return LoginSperre.SONSTIGE;
             }
         }
     }
@@ -444,24 +434,25 @@ public final class BridgeEnforcementListener implements Listener {
     }
 
     private void pruefeChat(Player spieler, Supplier<String> textLieferant, boolean asynchron, Runnable ablehnen) {
-        Optional<Protokoll.FreezeEintrag> freeze = findeAktivenFreeze(spieler);
+        var strafen = chatStrafen(spieler);
+        Optional<Protokoll.FreezeEintrag> freeze = strafen.freeze();
         if (freeze.isPresent()) {
             ablehnen.run();
             sendeFreezeBlockiert(spieler, freeze.get());
             return;
         }
-        if (muteErstSyncFehlt()) {
+        if (strafen.erstSyncFehlt()) {
             ablehnen.run();
             sendeSyncLaeuft(spieler);
             return;
         }
-        Optional<Protokoll.MuteEintrag> mute = findeAktiv(spieler.getUniqueId());
+        Optional<Protokoll.MuteEintrag> mute = strafen.mute();
         if (mute.isPresent()) {
             ablehnen.run();
             sendeBlockiert(spieler, mute.get());
             return;
         }
-        var ipMute = findeAktivenIpMute(spieler);
+        var ipMute = strafen.ipMute();
         if (ipMute.isPresent()) {
             ablehnen.run();
             sendeIpBlockiert(spieler, ipMute.get());
@@ -506,13 +497,14 @@ public final class BridgeEnforcementListener implements Listener {
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void beiBefehl(PlayerCommandPreprocessEvent event) {
         Player spieler = event.getPlayer();
-        Optional<Protokoll.FreezeEintrag> freeze = findeAktivenFreeze(spieler);
+        var strafen = chatStrafen(spieler);
+        Optional<Protokoll.FreezeEintrag> freeze = strafen.freeze();
         if (freeze.isPresent()) {
             event.setCancelled(true);
             sendeFreezeBlockiert(spieler, freeze.get());
             return;
         }
-        if (muteErstSyncFehlt()) {
+        if (strafen.erstSyncFehlt()) {
             event.setCancelled(true);
             sendeSyncLaeuft(spieler);
             return;
@@ -520,13 +512,13 @@ public final class BridgeEnforcementListener implements Listener {
         String befehl = extrahiereBefehl(event.getMessage().toLowerCase(Locale.ROOT));
         boolean muteRelevant = istMuteBlockiert(befehl);
         if (muteRelevant) {
-            Optional<Protokoll.MuteEintrag> mute = findeAktiv(spieler.getUniqueId());
+            Optional<Protokoll.MuteEintrag> mute = strafen.mute();
             if (mute.isPresent()) {
                 event.setCancelled(true);
                 sendeBlockiert(spieler, mute.get());
                 return;
             }
-            var ipMute = findeAktivenIpMute(spieler);
+            var ipMute = strafen.ipMute();
             if (ipMute.isPresent()) {
                 event.setCancelled(true);
                 sendeIpBlockiert(spieler, ipMute.get());
@@ -570,24 +562,25 @@ public final class BridgeEnforcementListener implements Listener {
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void beiBuch(PlayerEditBookEvent event) {
         Player spieler = event.getPlayer();
-        if (muteErstSyncFehlt()) {
+        var strafen = chatStrafen(spieler);
+        if (strafen.erstSyncFehlt()) {
             event.setCancelled(true);
             sendeSyncLaeuft(spieler);
             return;
         }
-        var freeze = findeAktivenFreeze(spieler);
+        var freeze = strafen.freeze();
         if (freeze.isPresent()) {
             event.setCancelled(true);
             sendeFreezeBlockiert(spieler, freeze.get());
             return;
         }
-        Optional<Protokoll.MuteEintrag> mute = findeAktiv(spieler.getUniqueId());
+        Optional<Protokoll.MuteEintrag> mute = strafen.mute();
         if (mute.isPresent()) {
             event.setCancelled(true);
             sendeBlockiert(spieler, mute.get());
             return;
         }
-        var ipMute = findeAktivenIpMute(spieler);
+        var ipMute = strafen.ipMute();
         if (ipMute.isPresent()) {
             event.setCancelled(true);
             sendeIpBlockiert(spieler, ipMute.get());
@@ -599,24 +592,25 @@ public final class BridgeEnforcementListener implements Listener {
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void beiSchild(SignChangeEvent event) {
         Player spieler = event.getPlayer();
-        if (muteErstSyncFehlt()) {
+        var strafen = chatStrafen(spieler);
+        if (strafen.erstSyncFehlt()) {
             event.setCancelled(true);
             sendeSyncLaeuft(spieler);
             return;
         }
-        var freeze = findeAktivenFreeze(spieler);
+        var freeze = strafen.freeze();
         if (freeze.isPresent()) {
             event.setCancelled(true);
             sendeFreezeBlockiert(spieler, freeze.get());
             return;
         }
-        Optional<Protokoll.MuteEintrag> mute = findeAktiv(spieler.getUniqueId());
+        Optional<Protokoll.MuteEintrag> mute = strafen.mute();
         if (mute.isPresent()) {
             event.setCancelled(true);
             sendeBlockiert(spieler, mute.get());
             return;
         }
-        var ipMute = findeAktivenIpMute(spieler);
+        var ipMute = strafen.ipMute();
         if (ipMute.isPresent()) {
             event.setCancelled(true);
             sendeIpBlockiert(spieler, ipMute.get());
@@ -630,14 +624,15 @@ public final class BridgeEnforcementListener implements Listener {
         if (!(event.getView().getPlayer() instanceof Player spieler)) {
             return;
         }
-        if (muteErstSyncFehlt()) {
+        var strafen = chatStrafen(spieler);
+        if (strafen.erstSyncFehlt()) {
             event.setResult(null);
             if (darfAmbossHinweis(spieler.getUniqueId())) {
                 sendeSyncLaeuft(spieler);
             }
             return;
         }
-        var freeze = findeAktivenFreeze(spieler);
+        var freeze = strafen.freeze();
         if (freeze.isPresent()) {
             event.setResult(null);
             sendeFreezeBlockiert(spieler, freeze.get());
@@ -646,7 +641,7 @@ public final class BridgeEnforcementListener implements Listener {
         if (event.getResult() == null) {
             return;
         }
-        Optional<Protokoll.MuteEintrag> mute = findeAktiv(spieler.getUniqueId());
+        Optional<Protokoll.MuteEintrag> mute = strafen.mute();
         if (mute.isPresent()) {
             event.setResult(null);
             if (darfAmbossHinweis(spieler.getUniqueId())) {
@@ -654,7 +649,7 @@ public final class BridgeEnforcementListener implements Listener {
             }
             return;
         }
-        var ipMute = findeAktivenIpMute(spieler);
+        var ipMute = strafen.ipMute();
         if (ipMute.isPresent()) {
             event.setResult(null);
             if (darfAmbossHinweis(spieler.getUniqueId())) {
@@ -1161,8 +1156,9 @@ public final class BridgeEnforcementListener implements Listener {
         if (!(event.getSender() instanceof Player spieler)) {
             return;
         }
+        var strafen = chatStrafen(spieler);
         try {
-            if (findeAktivenFreeze(spieler).isPresent()) {
+            if (strafen.freeze().isPresent()) {
                 event.setCompletions(List.of());
                 return;
             }
@@ -1180,8 +1176,8 @@ public final class BridgeEnforcementListener implements Listener {
             return;
         }
         try {
-            if (findeAktiv(spieler.getUniqueId()).isPresent()
-                    || findeAktivenIpMute(spieler).isPresent()) {
+            if (strafen.mute().isPresent()
+                    || strafen.ipMute().isPresent()) {
                 event.setCompletions(List.of());
             }
         } catch (Exception e) {

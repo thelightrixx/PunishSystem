@@ -120,7 +120,7 @@ class TextVerteilungTest {
 
     @Test
     void woerterIgnoriertKommentare() {
-        assertEquals(List.of("wortA"), verteilung.woerter());
+        assertEquals(List.of("worta"), verteilung.woerter());
     }
 
     @Test
@@ -158,9 +158,9 @@ class TextVerteilungTest {
         File wortliste = new File(new File(datenOrdner, "chatfilter"), "wortliste.txt");
         Files.writeString(wortliste.toPath(), "# kopf\nwortA\nwortB\n", StandardCharsets.UTF_8);
         assertTrue(verteilung.wortEntfernen("worta"));
-        assertFalse(verteilung.woerter().contains("wortA"));
-        assertTrue(verteilung.woerter().contains("wortB"));
+        assertEquals(List.of("wortb"), verteilung.woerter());
         String inhalt = Files.readString(wortliste.toPath(), StandardCharsets.UTF_8);
+        assertTrue(inhalt.contains("wortB"), "Nicht betroffene Zeile bleibt unverändert");
         assertTrue(inhalt.contains("# kopf"), "Kommentar/Header muss erhalten bleiben");
         assertFalse(verteilung.wortEntfernen("worta"), "zweites Entfernen muss false liefern");
     }
@@ -207,6 +207,38 @@ class TextVerteilungTest {
         assertTrue(inhalt.contains("neuwort") || inhalt.contains("NeuWort"));
         assertFalse(verteilung.wortHinzufuegen("  "));
         assertFalse(verteilung.wortHinzufuegen("a"));
+    }
+
+    @Test
+    void kanonischeWortlisteVerhindertDuplikateUndEntferntAlleVarianten() throws Exception {
+        Path datei = datenOrdner.toPath().resolve("chatfilter/wortliste.txt");
+        String vorher = "# gratis coins bleibt als Kommentar\ngratis-coins\nGrátis coins\nanderes\n";
+        Files.writeString(datei, vorher);
+        verteilung.laden();
+
+        assertTrue(verteilung.wortHinzufuegen("gratis coins"));
+        assertEquals(vorher, Files.readString(datei));
+        assertEquals(List.of("gratis coins", "anderes"), verteilung.woerter());
+        assertTrue(verteilung.wortEntfernen("GRÁTIS-COINS"));
+        assertEquals("# gratis coins bleibt als Kommentar\nanderes\n", Files.readString(datei));
+        assertTrue(new de.lightrixx.punish.chatfilter.WortlistenFilter(verteilung.woerter())
+                .ersterTreffer("Angebot: gratis-coins").isEmpty());
+    }
+
+    @Test
+    void uebergrosseWortlisteWirdNichtGeschrieben() throws Exception {
+        Path datei = datenOrdner.toPath().resolve("chatfilter/wortliste.txt");
+        int limit = de.lightrixx.punish.net.Protokoll.MAX_TEXT_DATEI_BYTES;
+        Files.writeString(datei, "#" + "x".repeat(limit - 8) + "\n");
+        verteilung.laden();
+        assertTrue(verteilung.wortHinzufuegen("worta"));
+        assertEquals(limit, Files.size(datei));
+        String hash = verteilung.paketHash();
+
+        assertFalse(verteilung.wortHinzufuegen("wortb"));
+        assertEquals(limit, Files.size(datei));
+        assertEquals(hash, verteilung.paketHash());
+        assertEquals(List.of("worta"), verteilung.woerter());
     }
 
     @Test

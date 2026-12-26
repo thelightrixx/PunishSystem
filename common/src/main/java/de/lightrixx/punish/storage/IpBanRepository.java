@@ -27,6 +27,7 @@ public final class IpBanRepository {
 
     private static final Logger LOG = LoggerFactory.getLogger(IpBanRepository.class);
     private static final String DATEI_NAME = "ipbans.yml";
+    private static final String QUARANTAENE = "quarantaene";
     private static final String SCHLUESSEL_LISTE = "ip-banns";
     private static final String SCHLUESSEL_IP = "ip";
     private static final String SCHLUESSEL_GRUND = "grund";
@@ -35,19 +36,6 @@ public final class IpBanRepository {
     private static final String SCHLUESSEL_ABLAUF_AM = "ablauf-am";
     private static final String SCHLUESSEL_SCOPE = "scope";
 
-    private static Map<String, Object> rohKarte(IpBanRecord bann) {
-        Map<String, Object> eintrag = new java.util.LinkedHashMap<>();
-        eintrag.put(SCHLUESSEL_IP, bann.ip());
-        eintrag.put(SCHLUESSEL_GRUND, bann.grund());
-        eintrag.put(SCHLUESSEL_AUSFUEHRER, bann.ausfuehrer());
-        eintrag.put(SCHLUESSEL_ERSTELLT_AM, bann.erstelltAm());
-        if (bann.ablaufAm() != null) {
-            eintrag.put(SCHLUESSEL_ABLAUF_AM, bann.ablaufAm());
-        }
-        eintrag.put(SCHLUESSEL_SCOPE, bann.scope().speicherwert());
-        return eintrag;
-    }
-
     private volatile Map<IpStrafSchluessel, IpBanRecord> ipBanns = new ConcurrentHashMap<>();
 
     private volatile java.util.List<Object> rohQuarantaeneListe = java.util.List.of();
@@ -55,6 +43,7 @@ public final class IpBanRepository {
     private final YamlSpeicher yamlSpeicher;
     private final IoExecutor ioExecutor;
     private final MysqlVerbindung mysql;
+    private volatile StrafAliase aliase = new StrafAliase();
 
     public IpBanRepository(File datenOrdner, YamlSpeicher yamlSpeicher, IoExecutor ioExecutor) {
         Objects.requireNonNull(datenOrdner, "Der Datenordner darf nicht null sein.");
@@ -126,7 +115,11 @@ public final class IpBanRepository {
                 return;
             }
             ConcurrentHashMap<IpStrafSchluessel, IpBanRecord> tmp = new ConcurrentHashMap<>();
-            java.util.List<Object> tmpRoh = new java.util.ArrayList<>();
+            Map<IpStrafSchluessel, Object> quellen = new java.util.HashMap<>();
+            List<Object> tmpRoh = new ArrayList<>(Karten.liste(daten, QUARANTAENE));
+            if (daten.get(QUARANTAENE) != null && !(daten.get(QUARANTAENE) instanceof List<?>)) {
+                tmpRoh.add(daten.get(QUARANTAENE));
+            }
             java.util.List<?> rohListe = Karten.liste(daten, SCHLUESSEL_LISTE);
             if (rohListe == null) {
                 rohListe = java.util.List.of();
@@ -148,16 +141,17 @@ public final class IpBanRepository {
                     String ausfuehrer = eintrag.get(SCHLUESSEL_AUSFUEHRER) instanceof String wert ? wert : "Konsole";
                     long erstelltAm = eintrag.get(SCHLUESSEL_ERSTELLT_AM) instanceof Number zahl ? zahl.longValue() : 0L;
                     Long ablaufAm = Karten.zahlOderNull(eintrag, SCHLUESSEL_ABLAUF_AM);
-                    String scopeRoh = eintrag.get(SCHLUESSEL_SCOPE) instanceof String wert ? wert : null;
-                    ServerScope scope = ServerScope.ausSpeicherwert(scopeRoh);
+                    String scopeRoh = (String) eintrag.get(SCHLUESSEL_SCOPE);
+                    ServerScope scope = StrafAliase.scope(scopeRoh);
                     IpBanRecord bann = new IpBanRecord(ip, grund, ausfuehrer, erstelltAm, ablaufAm, scope);
                     IpStrafSchluessel key = IpStrafSchluessel.von(bann.ip(), scope);
-                    IpBanRecord vorher = tmp.put(key, bann);
+                    tmp.put(key, bann);
+                    Object vorher = quellen.put(key, rohObj);
                     if (vorher != null) {
                         LOG.warn("Doppelter IP-Bann-Eintrag für {} (Scope '{}') – letzter gewinnt, "
                                         + "der überschriebene Eintrag wird quarantänisiert.",
                                 bann.ip(), scope.speicherwert());
-                        tmpRoh.add(rohKarte(vorher));
+                        tmpRoh.add(vorher);
                     }
                 } catch (Exception e) {
                     LOG.error("Ein IP-Bann-Eintrag ist korrupt und wird QUARANTIERT (nicht gelöscht). "
@@ -172,7 +166,7 @@ public final class IpBanRepository {
                         "behalte alten Stand (Fail-Closed). Prüfe .corrupt-Backup.", alteGroesse);
             } else {
                 ipBanns = tmp;
-                rohQuarantaeneListe = java.util.List.copyOf(tmpRoh);
+                rohQuarantaeneListe = java.util.Collections.unmodifiableList(tmpRoh);
                 if (!tmpRoh.isEmpty()) {
                     LOG.warn("{} korrupte IP-Bann-Einträge in Quarantäne (bleiben auf Disk erhalten).", tmpRoh.size());
                 }
@@ -198,7 +192,8 @@ public final class IpBanRepository {
                     return false;
                 }
             }
-            bestand().put(IpStrafSchluessel.von(bann.ip(), bann.scope()), bann);
+            var vorher = bestand().put(IpStrafSchluessel.von(bann.ip(), bann.scope()), bann);
+            sichereRevision(bann, vorher);
             if (mysql != null) {
                 final IpBanRecord snapshot = bann;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -223,7 +218,8 @@ public final class IpBanRepository {
             if (bestehend != null && bestehend.istAktiv(System.currentTimeMillis())) {
                 return false;
             }
-            bestand().put(schluessel, bann);
+            var vorher = bestand().put(schluessel, bann);
+            sichereRevision(bann, vorher);
             if (mysql != null) {
                 final IpBanRecord snapshot = bann;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -257,6 +253,7 @@ public final class IpBanRepository {
             if (entfernt > 0) {
                 if (mysql != null) {
                     final java.util.List<IpStrafSchluessel> keys = java.util.List.copyOf(abgelaufen.keySet());
+                    abgelaufen.values().forEach(alt -> sichereRevision(alt, alt));
                     ioExecutor.ausfuehren(() -> loescheBatchNachMysql(keys));
                 } else {
                     speichern();
@@ -277,7 +274,8 @@ public final class IpBanRepository {
         Objects.requireNonNull(bann, "Der IP-Bann darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
-            bestand().put(IpStrafSchluessel.von(bann.ip(), bann.scope()), bann);
+            var vorher = bestand().put(IpStrafSchluessel.von(bann.ip(), bann.scope()), bann);
+            sichereRevision(bann, vorher);
             if (mysql != null) {
                 final IpBanRecord snapshot = bann;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -303,6 +301,7 @@ public final class IpBanRepository {
             IpBanRecord entfernt = bestand().remove(IpStrafSchluessel.von(normalisiert, scope));
             if (entfernt != null) {
                 if (mysql != null) {
+                    sichereRevision(entfernt, entfernt);
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(normalisiert, scope));
                 } else {
                     speichern();
@@ -331,6 +330,7 @@ public final class IpBanRepository {
             IpBanRecord bestehend = bestand().get(key);
             if (bestehend != null && bedingung.test(bestehend) && bestand().remove(key, bestehend)) {
                 if (mysql != null) {
+                    sichereRevision(bestehend, bestehend);
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(normalisiert, scope));
                 } else {
                     speichern();
@@ -370,6 +370,7 @@ public final class IpBanRepository {
             if (bestehend != null && bedingung.test(bestehend)
                     && bestand().replace(key, bestehend, neu)) {
                 if (mysql != null) {
+                    sichereRevision(bestehend, bestehend);
                     final IpBanRecord snapshot = neu;
                     ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
                 } else {
@@ -449,7 +450,7 @@ public final class IpBanRepository {
             ioExecutor.ausfuehren(() -> speichereNachMysql(kopie));
             return;
         }
-        java.util.List<Object> rohSnapshot = java.util.List.copyOf(rohQuarantaeneListe);
+        java.util.List<Object> rohSnapshot = rohQuarantaeneListe;
         Map<String, Object> root = konfigurationErstellen(snapshot, rohSnapshot);
         ioExecutor.ausfuehrenMitSchluessel(datei.getName(), () -> yamlSpeicher.speichern(root, datei));
     }
@@ -477,26 +478,36 @@ public final class IpBanRepository {
         }
     }
 
+    private void sichereRevision(IpBanRecord ziel, IpBanRecord erwartet) {
+        if (mysql != null) {
+            ioExecutor.ausfuehren(() -> aliase.pruefeRevision(mysql, MysqlSchema.T_IP_BANS, "ip",
+                    ziel.ip(), ziel.scope().speicherwert(), erwartet, IpBanRepository::zeileLesen));
+        }
+    }
+
     private void ladeAusMysql() {
         StoreLock.LOCK.writeLock().lock();
         try {
             ConcurrentHashMap<IpStrafSchluessel, IpBanRecord> tmp = new ConcurrentHashMap<>();
+            StrafAliase neu = new StrafAliase();
             try (Connection verbindung = mysql.verbindung();
                  Statement statement = verbindung.createStatement();
                  ResultSet ergebnis = statement.executeQuery(
                          "SELECT ip, scope, grund, ausfuehrer, erstellt_am, ablauf_am"
                                  + " FROM " + MysqlSchema.T_IP_BANS)) {
                 while (ergebnis.next()) {
-                    try {
-                        IpBanRecord bann = zeileLesen(ergebnis);
-                        tmp.put(IpStrafSchluessel.von(bann.ip(), bann.scope()), bann);
-                    } catch (Exception e) {
-                        LOG.error("Eine IP-Bann-Zeile ist ungültig und wird übersprungen.", e);
+                    IpBanRecord bann = zeileLesen(ergebnis);
+                    var key = IpStrafSchluessel.von(bann.ip(), bann.scope());
+                    if (tmp.putIfAbsent(key, bann) != null) {
+                        throw new IllegalStateException("Mehrere SQL-Zeilen für denselben Strafschlüssel. Altbestand prüfen.");
                     }
+                    neu.merke(bann.ip(), bann.scope().speicherwert(),
+                            ergebnis.getString("ip"), ergebnis.getString("scope"));
                 }
             } catch (Exception e) {
                 throw new IllegalStateException("IP-Banns konnten nicht aus MySQL geladen werden – Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
             }
+            aliase = neu;
             ipBanns = tmp;
             LOG.info("Es wurden {} IP-Banns aus MySQL geladen.", bestand().size());
         } finally {
@@ -573,8 +584,7 @@ public final class IpBanRepository {
                                 + " ON DUPLICATE KEY UPDATE grund = VALUES(grund),"
                                 + " ausfuehrer = VALUES(ausfuehrer), erstellt_am = VALUES(erstellt_am),"
                                 + " ablauf_am = VALUES(ablauf_am)")) {
-            upsert.setString(1, bann.ip());
-            upsert.setString(2, bann.scope().speicherwert());
+            aliase.binde(upsert, bann.ip(), bann.scope().speicherwert());
             upsert.setString(3, bann.grund());
             upsert.setString(4, bann.ausfuehrer());
             upsert.setLong(5, bann.erstelltAm());
@@ -598,8 +608,7 @@ public final class IpBanRepository {
         try (Connection verbindung = mysql.verbindung();
                 PreparedStatement loeschen = verbindung.prepareStatement(
                         "DELETE FROM " + MysqlSchema.T_IP_BANS + " WHERE ip = ? AND scope = ?")) {
-            loeschen.setString(1, ip);
-            loeschen.setString(2, scope.speicherwert());
+            aliase.binde(loeschen, ip, scope.speicherwert());
             loeschen.executeUpdate();
         } catch (Exception e) {
             LOG.error("IP-Bann-Zeile für {} konnte nicht aus MySQL gelöscht werden.", ip, e);
@@ -623,8 +632,7 @@ public final class IpBanRepository {
                     if (key == null) {
                         continue;
                     }
-                    loeschen.setString(1, key.ip());
-                    loeschen.setString(2, key.scope());
+                    aliase.binde(loeschen, key.ip(), key.scope());
                     loeschen.addBatch();
                 }
                 loeschen.executeBatch();
@@ -664,7 +672,7 @@ public final class IpBanRepository {
                 ergebnis.getString("ausfuehrer"),
                 ergebnis.getLong("erstellt_am"),
                 ablauf,
-                ServerScope.ausSpeicherwert(ergebnis.getString("scope")));
+                StrafAliase.scope(ergebnis.getString("scope")));
     }
 
     private Map<String, Object> konfigurationErstellen(java.util.Collection<IpBanRecord> eintraege,
@@ -683,17 +691,8 @@ public final class IpBanRepository {
             eintrag.put(SCHLUESSEL_SCOPE, bann.scope().speicherwert());
             liste.add(eintrag);
         }
-        if (rohQuarantaeneListe != null) {
-            for (Object roh : rohQuarantaeneListe) {
-                if (roh == null) {
-                    continue;
-                }
-                try {
-                    liste.add(roh);
-                } catch (Exception e) {
-                    LOG.warn("Quarantäne-Eintrag konnte nicht zurückgeschrieben werden.", e);
-                }
-            }
+        if (!rohQuarantaeneListe.isEmpty()) {
+            root.put(QUARANTAENE, rohQuarantaeneListe);
         }
         root.put(SCHLUESSEL_LISTE, liste);
         return root;

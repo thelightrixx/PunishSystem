@@ -104,7 +104,8 @@ public final class GithubUpdateService {
                 continue;
             }
             String tag = String.valueOf(release.get("tag_name"));
-            if (!tag.matches("[vV]?[0-9]+(\\.[0-9]+)+([-+][A-Za-z0-9]+(\\.[A-Za-z0-9]+)*)*")) {
+            var parsed = de.lightrixx.punish.util.PluginVersion.tryParse(tag);
+            if (parsed.isEmpty() || (!vorab && parsed.get().kanalRang() < 3)) {
                 continue;
             }
             String kandidatVersion = "v" + tag.replaceFirst("^[vV]", "");
@@ -139,10 +140,14 @@ public final class GithubUpdateService {
         java.util.List<HangarUpdateService.Artefakt> downloads = new java.util.ArrayList<>();
         String[] teile = version.split("\\+", 2);
         for (String variante : java.util.List.of("velocity", "bridge", "bridge-1.21")) {
-            String name = "PunishSystem-" + teile[0] + "-(" + variante + ")"
+            String altName = "PunishSystem-" + teile[0] + "-(" + variante + ")"
                     + (teile.length == 2 ? "+" + teile[1].replace('-', '_') : "") + ".jar";
-            if (!dateien.containsKey(name)) {
-                name = "PunishSystem-" + version + "-" + variante + ".jar";
+            String name = "PunishSystem-" + version + "-" + variante + ".jar";
+            if (dateien.containsKey(altName)) {
+                if (dateien.containsKey(name)) {
+                    throw new IllegalStateException("Zwei Release-Artefakte für " + variante + ".");
+                }
+                name = altName;
             }
             var asset = dateien.get(name);
             String hash = summen.get(name);

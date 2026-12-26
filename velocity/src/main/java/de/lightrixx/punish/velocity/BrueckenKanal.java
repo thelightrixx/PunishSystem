@@ -6,7 +6,11 @@ import com.velocitypowered.api.proxy.messages.ChannelIdentifier;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import de.lightrixx.punish.core.MessageKeys;
+import de.lightrixx.punish.net.DirektServer;
 import de.lightrixx.punish.net.Protokoll;
+import de.lightrixx.punish.net.StrafSyncProtokoll;
+import de.lightrixx.punish.net.TunnelSignatur;
+import de.lightrixx.punish.net.TunnelSitzung;
 import de.lightrixx.punish.service.MessageService;
 import de.lightrixx.punish.storage.IpMuteRepository;
 import de.lightrixx.punish.storage.MuteRepository;
@@ -23,6 +27,11 @@ import java.util.UUID;
 public final class BrueckenKanal {
 
     private final PunishVelocity plugin;
+    private volatile VelocityAuftragsPlaner planer;
+
+    void setPlaner(VelocityAuftragsPlaner planer) {
+        this.planer = Objects.requireNonNull(planer);
+    }
     private final ProxyServer proxy;
     private final Logger logger;
     private final MuteRepository muteRepository;
@@ -41,8 +50,7 @@ public final class BrueckenKanal {
     private final java.util.concurrent.ConcurrentHashMap<String, Long> letzteAuthWarnung =
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final long AUTH_WARN_INTERVALL_MILLIS = 60L * 1000L;
-    private final java.util.concurrent.ConcurrentHashMap<String, String> bridgeVersionen =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private final BridgeMeldungen meldungen = new BridgeMeldungen();
     private final java.util.Set<String> gemeldeteVersionen =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.ConcurrentHashMap<String, Long> letzterVollSync =
@@ -136,8 +144,7 @@ public final class BrueckenKanal {
             if (!verteilung.aktiv()) {
                 return false;
             }
-            verteilung.syncAnAlle();
-            return true;
+            return verteilung.syncAnAlle();
         } catch (Exception e) {
             logger.warn("Text-Sync konnte nicht angestoßen werden.", e);
             return false;
@@ -161,14 +168,17 @@ public final class BrueckenKanal {
     public List<String> textWoerter() {
         TextVerteilung verteilung = textVerteilung;
         if (verteilung == null) {
-            return List.of();
+            throw new IllegalStateException("Zentrale Wortliste ist nicht verfügbar.");
         }
-        try {
-            return verteilung.woerter();
-        } catch (Exception e) {
-            logger.warn("Wortliste konnte nicht gelesen werden.", e);
-            return List.of();
+        return verteilung.woerter();
+    }
+
+    public TextVerteilung.WortAenderung textWortBearbeiten(String wort, boolean hinzufuegen) {
+        TextVerteilung verteilung = textVerteilung;
+        if (verteilung == null) {
+            return new TextVerteilung.WortAenderung(TextVerteilung.WortStatus.DATEIFEHLER, 0, false);
         }
+        return verteilung.bearbeiteWort(wort, hinzufuegen);
     }
 
     public boolean textWortEntfernen(String wort) {
@@ -185,18 +195,9 @@ public final class BrueckenKanal {
         }
     }
 
-    public void textNeuLadenAnAlle() {
+    public boolean textNeuLadenAnAlle() {
         TextVerteilung verteilung = textVerteilung;
-        if (verteilung == null) {
-            return;
-        }
-        try {
-            verteilung.laden();
-        } catch (Exception e) {
-            logger.warn("Text-Dateien konnten nach Reload nicht neu gelesen werden.", e);
-            return;
-        }
-        textSyncAnAlle();
+        return verteilung != null && verteilung.laden() && verteilung.syncAnAlle();
     }
 
     public void setBroadcastService(de.lightrixx.punish.service.BroadcastService broadcastService) {
@@ -304,34 +305,71 @@ public final class BrueckenKanal {
         }
     }
 
+    private record Transport(DirektServer direkt, TunnelSitzung plugin, Object bindung) { }
+
+    private Transport transport(String name) {
+        var direktServer = direkt;
+        Object bindung = direktServer == null ? null : direktServer.bindung(name);
+        if (bindung != null) {
+            return new Transport(direktServer, null, bindung);
+        }
+        var sitzung = pluginSitzungen.get(name);
+        bindung = sitzung == null ? null : sitzung.bindung();
+        return bindung == null ? null : new Transport(null, sitzung, bindung);
+    }
+
+    /** Lokale Sitzungsidentität als Bindung für einen mehrteiligen Versandauftrag. */
+    public Object transportSitzung(RegisteredServer server) {
+        var transport = transport(schluesselFuer(server));
+        return transport == null ? null : transport.bindung();
+    }
+
+    /** Für mehrteilige Aufträge. Ein Sitzungswechsel beendet den Auftrag. */
+    public void sendeAnInSitzung(RegisteredServer server, Object bindung, byte[] paket) {
+        String name = schluesselFuer(server);
+        var sperre = sendeSeq.computeIfAbsent(name, k -> new java.util.concurrent.atomic.AtomicLong());
+        synchronized (sperre) {
+            var transport = transport(name);
+            var paar = signaturSchluessel(server);
+            if (transport == null || transport.bindung() != bindung || paar == null) {
+                throw new IllegalStateException("Transport-Sitzung der Bridge wurde gewechselt.");
+            }
+            sendeSigniert(server, paket, paar, transport);
+        }
+    }
+
     private void sendeSigniert(RegisteredServer server, byte[] paket, BrueckenSchluessel paar) {
-        byte[] versand = paket;
+        sendeSigniert(server, paket, paar, transport(schluesselFuer(server)));
+    }
+
+    private void sendeSigniert(RegisteredServer server, byte[] paket, BrueckenSchluessel paar, Transport transport) {
+        String name = schluesselFuer(server);
         try {
-            versand = rahmeFuerVersand(server, paket);
-            versand = de.lightrixx.punish.net.TunnelSignatur.signieren(versand, paar.proxyZuBridge());
-        } catch (Exception e) {
-            throw new IllegalStateException("Tunnel-Paket konnte nicht signiert werden.", e);
+            if (transport == null) {
+                throw new java.io.IOException("Keine Verbindung zur Bridge verfügbar.");
+            }
+            if (transport.plugin() != null && paket.length > Protokoll.MAX_PLUGIN_NUTZPAKET) {
+                throw new java.io.IOException("Tunnel-Paket übersteigt die Größe des Plugin-Kanals.");
+            }
+            byte[] versand = signiere(server, paket, paar);
+            if (transport.direkt() != null) {
+                if (!transport.direkt().sendeGebunden(name, transport.bindung(), versand)) {
+                    throw new java.io.IOException("Direkttunnel nicht verfügbar.");
+                }
+            } else {
+                if (transport.plugin() != pluginSitzungen.get(name)
+                        || transport.plugin().bindung() != transport.bindung()
+                        || !server.sendPluginMessage(kanalId, transport.plugin().senden(versand))) {
+                    throw new java.io.IOException("Plugin-Kanal der Bridge nicht verfügbar.");
+                }
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            throw new IllegalStateException("Tunnel-Versand an " + name + " fehlgeschlagen.", e);
         }
-        try {
-            var verbindung = direkt;
-            String name = schluesselFuer(server);
-            if (verbindung != null && verbindung.senden(name, versand)) {
-                return;
-            }
-            var sitzung = pluginSitzungen.get(name);
-            if (sitzung == null || !sitzung.istBereit()) {
-                throw new IllegalStateException("Keine Verbindung zur Bridge verfügbar.");
-            }
-            byte[] gesendet = sitzung.senden(versand);
-            if (gesendet.length > Protokoll.MAX_PLUGIN_PAKET) {
-                throw new IllegalStateException("Tunnel-Paket übersteigt die Größe des Plugin-Kanals.");
-            }
-            if (!server.sendPluginMessage(kanalId, gesendet)) {
-                throw new IllegalStateException("Keine Verbindung zur Bridge verfügbar.");
-            }
-        } catch (Exception e) {
-            throw new IllegalStateException("Tunnel-Versand an " + schluesselFuer(server) + " fehlgeschlagen.", e);
-        }
+    }
+
+    private byte[] signiere(RegisteredServer server, byte[] paket, BrueckenSchluessel paar) throws java.io.IOException {
+        return TunnelSignatur.signieren(rahmeFuerVersand(server, paket), paar.proxyZuBridge());
     }
 
     public void mitTunnelEmpfang(java.util.function.BiConsumer<RegisteredServer, byte[]> empfang) {
@@ -373,7 +411,10 @@ public final class BrueckenKanal {
         letzteHelloSequenzen.remove(name);
         letzterVollSync.remove(syncSchluessel(name));
         helloBekannt.remove(name);
+        meldungen.trenne(name);
         protokollVersionen.remove(name);
+        snapshotFaehig.remove(name);
+        syncVersuche.remove(name);
     }
 
     public byte[] empfangePlugin(RegisteredServer server, byte[] roh) {
@@ -553,6 +594,14 @@ public final class BrueckenKanal {
         var pruefer = empfangsPruefer.computeIfAbsent(schluessel,
                 k -> new Protokoll.SequenzPruefer());
         if (pruefer.akzeptiere(rahmen.sequenz())) {
+            if (typ == StrafSyncProtokoll.QUITTUNG) {
+                try {
+                    quittiereStrafSync(server, paket);
+                } catch (java.io.IOException e) {
+                    logger.debug("Ungültige Strafsync-Quittung von '{}'.", schluessel, e);
+                }
+                return null;
+            }
             return paket;
         }
         if (pruefer.brauchtResync(rahmen.sequenz())) {
@@ -592,40 +641,65 @@ public final class BrueckenKanal {
         }
     }
 
-    public java.util.Map<String, String> bridgeVersionen() {
-        return java.util.Map.copyOf(bridgeVersionen);
+    Map<String, BridgeMeldungen.Ansicht> bridgeStaende() {
+        var alle = new java.util.TreeMap<String, BridgeMeldungen.Ansicht>(String.CASE_INSENSITIVE_ORDER);
+        for (var server : proxy.getAllServers()) {
+            String name = schluesselFuer(server);
+            alle.put(server.getServerInfo().getName(), meldungen.lies(name, transportSitzung(server), System.nanoTime()));
+        }
+        return alle;
+    }
+
+    public Map<String, String> bridgeVersionen() {
+        Map<String, String> versionen = new java.util.LinkedHashMap<>();
+        bridgeStaende().forEach((name, stand) -> versionen.put(name, stand.version()));
+        return Map.copyOf(versionen);
+    }
+
+    void merkeStand(RegisteredServer server, Object bindung, Protokoll.UpdateStand stand) {
+        if (bindung == null || transportSitzung(server) != bindung) return;
+        meldungen.empfangen(schluesselFuer(server), bindung, stand, System.nanoTime());
+        merkeBridgeVersion(server.getServerInfo().getName(), stand.version());
     }
 
     public void merkeUpdateVersion(String server, String version) {
-        merkeBridgeVersion(server, version);
+        proxy.getServer(server).ifPresent(ziel -> merkeStand(ziel, transportSitzung(ziel),
+                new Protokoll.UpdateStand(version, bridgeVarianten().get(server))));
     }
 
     public java.util.Set<String> gemeldeteBridges() {
-        return java.util.Set.copyOf(helloBekannt);
+        var gemeldet = new java.util.HashSet<String>();
+        for (var server : proxy.getAllServers()) {
+            String name = schluesselFuer(server);
+            if (helloBekannt.contains(name) && meldungen.lies(name, transportSitzung(server),
+                    System.nanoTime()).verbunden()) gemeldet.add(name);
+        }
+        return java.util.Set.copyOf(gemeldet);
     }
-
-    private final java.util.concurrent.ConcurrentHashMap<String, String> bridgeVarianten =
-            new java.util.concurrent.ConcurrentHashMap<>();
     private volatile UpdateVerteilung updateVerteilung;
 
     public void setUpdateVerteilung(UpdateVerteilung verteilung) {
         this.updateVerteilung = verteilung;
     }
 
-    public java.util.Map<String, String> bridgeVarianten() {
-        return java.util.Map.copyOf(bridgeVarianten);
+    public Map<String, String> bridgeVarianten() {
+        Map<String, String> varianten = new java.util.LinkedHashMap<>();
+        bridgeStaende().forEach((name, stand) -> varianten.put(name, stand.variante()));
+        return Map.copyOf(varianten);
     }
 
     public void merkeBridgeVariante(String server, String variante) {
-        String s = server == null ? "" : server.trim();
-        String v = variante == null ? "" : variante.trim().toLowerCase(java.util.Locale.ROOT);
-        if (s.isEmpty() || v.isEmpty()) {
-            return;
-        }
-        if (Protokoll.UPDATE_VARIANTEN.contains(v)) {
-            bridgeVarianten.put(s, v);
+        proxy.getServer(server).ifPresent(ziel -> merkeStand(ziel, transportSitzung(ziel),
+                new Protokoll.UpdateStand(bridgeVersionen().get(server), variante)));
+    }
+
+    void ladeModellAenderung() {
+        ModellVerteilung verteilung = modellVerteilung;
+        if (verteilung != null && !verteilung.neuVerteilen(true)) {
+            throw new IllegalStateException("Modellpaar unvollständig oder Versand nicht gestartet.");
         }
     }
+
 
     public boolean modellSyncAnAlle() {
         ModellVerteilung verteilung = modellVerteilung;
@@ -634,35 +708,22 @@ public final class BrueckenKanal {
             return false;
         }
         try {
-            if (!verteilung.aktiv()) {
-                return false;
-            }
-            verteilung.syncAnAlle();
-            return true;
+            return verteilung.neuVerteilen(false);
         } catch (Exception e) {
             logger.warn("Modell-Sync konnte nicht angestoßen werden.", e);
             return false;
         }
     }
 
-    private static final int SYNC_CHUNK_GROESSE = 200;
-    private final java.security.SecureRandom syncZufall = new java.security.SecureRandom();
+    private static final int SYNC_VERSUCHE = 3;
+    private static final long SYNC_QUITTUNG_SEKUNDEN = 20;
+    private final java.util.concurrent.atomic.AtomicLong syncGenerationen = new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.ConcurrentHashMap<String, Object> snapshotFaehig =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, SyncVersuch> syncVersuche =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
-    private long naechsteSyncGeneration() {
-        long generation = syncZufall.nextLong() & Long.MAX_VALUE;
-        return generation <= 0 ? 1L : generation;
-    }
-
-    private boolean sendeSyncRahmen(RegisteredServer server, long generation, boolean beginn) {
-        try {
-            byte[] paket = beginn ? Protokoll.syncBegin(generation) : Protokoll.syncEnd(generation);
-            sendeAn(server, paket);
-            return true;
-        } catch (Exception e) {
-            logger.debug("Sync-Rahmen konnte nicht gesendet werden.", e);
-            return false;
-        }
-    }
+    private record SyncVersuch(long generation, Object bindung, int nummer) { }
 
     public void mutePushAnAlle() {
         for (RegisteredServer server : proxy.getAllServers()) {
@@ -670,22 +731,27 @@ public final class BrueckenKanal {
         }
     }
 
-    public void reloadAnAlle() {        byte[] paket;
+    public void reloadAnAlle() {
+        byte[] paket;
         try {
             paket = Protokoll.configReload();
         } catch (Exception e) {
-            logger.warn("Reload-Paket konnte nicht kodiert werden.", e);
-            return;
+            throw new IllegalStateException("Reload-Paket konnte nicht kodiert werden.", e);
         }
+        var fehlgeschlagen = new java.util.ArrayList<String>();
         for (RegisteredServer server : proxy.getAllServers()) {
             try {
                 sendeAn(server, paket);
             } catch (Exception e) {
-                logger.debug("Reload-Push an {} fehlgeschlagen.",
-                        server.getServerInfo().getName(), e);
+                String name = server.getServerInfo().getName();
+                fehlgeschlagen.add(name);
+                logger.warn("Reload-Push an {} fehlgeschlagen.", name, e);
             }
         }
-        logger.info("Reload-Push an Bridges gesendet.");
+        if (!fehlgeschlagen.isEmpty()) {
+            throw new IllegalStateException("Reload-Versand fehlgeschlagen für " + String.join(", ", fehlgeschlagen));
+        }
+        logger.info("Reload bei den Bridges angefordert.");
     }
 
     public void chatfilterSteuerungAnAlle(Boolean filterAn, Boolean kiAn) {
@@ -720,177 +786,113 @@ public final class BrueckenKanal {
         }
     }
     public boolean mutePushAn(RegisteredServer server) {
+        return mutePushAn(server, 1, null);
+    }
+
+    private boolean mutePushAn(RegisteredServer server, int nummer, SyncVersuch wiederholung) {
         if (server == null) {
             return false;
         }
-        var sperre = sendeSeq.computeIfAbsent(schluesselFuer(server),
-                k -> new java.util.concurrent.atomic.AtomicLong());
+        String name = schluesselFuer(server);
+        String syncName = syncSchluessel(name);
+        var sperre = sendeSeq.computeIfAbsent(name, k -> new java.util.concurrent.atomic.AtomicLong());
         synchronized (sperre) {
-            return mutePushAnGesperrt(server);
-        }
-    }
-
-    private boolean mutePushAnGesperrt(RegisteredServer server) {
-        long jetzt = System.currentTimeMillis();
-        List<Protokoll.MuteEintrag> eintraege;
-        List<Protokoll.IpMuteEintrag> ipEintraege;
-        try {
-            eintraege = StrafSync.aktiveMutes(muteRepository, jetzt);
-            ipEintraege = StrafSync.aktiveIpMutes(ipMuteRepository, jetzt);
-        } catch (RuntimeException e) {
-            logger.warn("Mute-Sync abgebrochen (Repository nicht lesbar), Bridge-Caches bleiben unverändert.", e);
-            return false;
-        }
-        if (eintraege.size() <= SYNC_CHUNK_GROESSE && ipEintraege.size() <= SYNC_CHUNK_GROESSE) {
-            try {
-                byte[] paket = Protokoll.muteSync(eintraege);
-                byte[] ipPaket = Protokoll.ipMuteSync(ipEintraege);
-                pruefeSyncGroesse(paket, ipPaket);
-                try {
-                    sendeAn(server, paket);
-                    sendeAn(server, ipPaket);
-                } catch (Exception e) {
-                    logger.debug("Mute-Sync an {} fehlgeschlagen.", server.getServerInfo().getName(), e);
-                    return false;
-                }
-                return sendeBanTimeoutFreezeSync(server, true, jetzt);
-            } catch (Exception e) {
-                logger.warn("Mute-Sync konnte nicht kodiert werden, weiche auf Einzel-Sync aus.", e);
+            var transport = transport(name);
+            if (transport == null || wiederholung != null
+                    && (syncVersuche.get(name) != wiederholung || transport.bindung() != wiederholung.bindung())) {
+                return false;
             }
-        }
-        return sendeBanTimeoutFreezeSync(server, false, jetzt);
-    }
-
-    private boolean sendeBanTimeoutFreezeSync(RegisteredServer server, boolean mutesEingeschlossen, long jetzt) {
-        List<Protokoll.BanEintrag> banns;
-        List<Protokoll.TimeoutEintrag> timeouts;
-        List<Protokoll.FreezeEintrag> freezes;
-        try {
-            banns = StrafSync.aktiveBanns(banRepository, jetzt);
-            timeouts = StrafSync.aktiveTimeouts(timeoutRepository, jetzt);
-            freezes = StrafSync.aktiveFreezes(freezeRepository, jetzt);
-        } catch (RuntimeException e) {
-            logger.warn("Ban/Timeout/Freeze-Sync abgebrochen (Repository nicht lesbar), "
-                    + "Bridge-Caches bleiben unverändert.", e);
-            return false;
-        }
-        if (banns.size() <= SYNC_CHUNK_GROESSE && timeouts.size() <= SYNC_CHUNK_GROESSE
-                && freezes.size() <= SYNC_CHUNK_GROESSE && mutesEingeschlossen) {
+            var paar = signaturSchluessel(server);
+            if (paar == null) {
+                return false;
+            }
+            boolean modern = snapshotFaehig.get(name) == transport.bindung();
+            long generation = syncGenerationen.incrementAndGet();
+            var versuch = new SyncVersuch(generation, transport.bindung(), nummer);
+            letzterVollSync.remove(syncName);
+            syncVersuche.put(name, versuch);
             try {
-                byte[] banPaket = Protokoll.banSync(banns);
-                byte[] timeoutPaket = Protokoll.timeoutSync(timeouts);
-                byte[] freezePaket = Protokoll.freezeSync(freezes);
-                pruefeSyncGroesse(banPaket, timeoutPaket, freezePaket);
-                try {
-                    sendeAn(server, banPaket);
-                    sendeAn(server, timeoutPaket);
-                    sendeAn(server, freezePaket);
-                } catch (Exception e) {
-                    logger.debug("Ban/Timeout/Freeze-Sync an {} fehlgeschlagen.", server.getServerInfo().getName(), e);
-                    return false;
+                var stand = strafBestand();
+                List<byte[]> pakete = StrafSyncProtokoll.pakete(generation, stand, modern);
+                if (transport.direkt() == null) {
+                    for (byte[] paket : pakete) {
+                        sendeSigniert(server, paket, paar, transport);
+                    }
+                } else {
+                    List<byte[]> signiert = new java.util.ArrayList<>(pakete.size());
+                    for (byte[] paket : pakete) {
+                        signiert.add(signiere(server, paket, paar));
+                    }
+                    if (!transport.direkt().sendeSnapshot(name, transport.bindung(), signiert)) {
+                        throw new java.io.IOException("Direkttunnel hat den Snapshot nicht angenommen.");
+                    }
+                }
+                if (modern) {
+                    planeSyncWiederholung(server, name, versuch, SYNC_QUITTUNG_SEKUNDEN);
+                } else {
+                    syncVersuche.remove(name, versuch);
+                    merkeVollSync(syncName, System.currentTimeMillis());
                 }
                 return true;
-            } catch (Exception e) {
-                logger.warn("Ban/Timeout/Freeze-Sync konnte nicht kodiert werden, weiche auf Einzel-Sync aus.", e);
+            } catch (java.io.IOException | RuntimeException e) {
+                logger.warn("Strafabgleich für '{}' abgebrochen (Versuch {}).", name, nummer, e);
+                planeSyncWiederholung(server, name, versuch, 2L * nummer);
+                return false;
             }
         }
-        // Nur der gerahmte Einzelversand ersetzt auch die Mutes. Zwischenzeitliche Löschungen berücksichtigen.
-        List<Protokoll.MuteEintrag> mutes;
-        List<Protokoll.IpMuteEintrag> ipMutes;
-        try {
-            mutes = StrafSync.aktiveMutes(muteRepository, jetzt);
-            ipMutes = StrafSync.aktiveIpMutes(ipMuteRepository, jetzt);
-        } catch (RuntimeException e) {
-            logger.warn("Voll-Sync vor dem ersten Rahmen abgebrochen, Mutes konnten nicht gelesen werden.", e);
-            return false;
-        }
-        long generation = naechsteSyncGeneration();
-        if (!sendeSyncRahmen(server, generation, true)) {
-            return false;
-        }
-        boolean abgebrochen = false;
-        for (Protokoll.MuteEintrag eintrag : mutes) {
-            try {
-                sendeAn(server, Protokoll.nachricht(Protokoll.MUTE_SETZEN,
-                        out -> Protokoll.schreibeMute(out, eintrag)));
-            } catch (Exception e) {
-                logger.warn("Mute-Einzel-Sync konnte nicht gesendet werden.", e);
-                abgebrochen = true;
-                break;
-            }
-        }
-        if (!abgebrochen) {
-            for (Protokoll.IpMuteEintrag eintrag : ipMutes) {
-                try {
-                    sendeAn(server, Protokoll.nachricht(Protokoll.IP_MUTE_SETZEN,
-                            out -> Protokoll.schreibeIpMute(out, eintrag)));
-                } catch (Exception e) {
-                    logger.warn("IP-Mute-Einzel-Sync konnte nicht gesendet werden.", e);
-                    abgebrochen = true;
-                    break;
-                }
-            }
-        }
-        for (Protokoll.BanEintrag eintrag : banns) {
-            if (abgebrochen) {
-                break;
-            }
-            try {
-                sendeAn(server, Protokoll.nachricht(Protokoll.BAN_SETZEN,
-                        out -> Protokoll.schreibeBan(out, eintrag)));
-            } catch (Exception e) {
-                logger.warn("Ban-Einzel-Sync konnte nicht gesendet werden.", e);
-                abgebrochen = true;
-                break;
-            }
-        }
-        for (Protokoll.TimeoutEintrag eintrag : timeouts) {
-            if (abgebrochen) {
-                break;
-            }
-            try {
-                sendeAn(server, Protokoll.nachricht(Protokoll.TIMEOUT_SETZEN,
-                        out -> Protokoll.schreibeTimeout(out, eintrag)));
-            } catch (Exception e) {
-                logger.warn("Timeout-Einzel-Sync konnte nicht gesendet werden.", e);
-                abgebrochen = true;
-                break;
-            }
-        }
-        for (Protokoll.FreezeEintrag eintrag : freezes) {
-            if (abgebrochen) {
-                break;
-            }
-            try {
-                sendeAn(server, Protokoll.nachricht(Protokoll.FREEZE_SETZEN,
-                        out -> Protokoll.schreibeFreeze(out, eintrag)));
-            } catch (Exception e) {
-                logger.warn("Freeze-Einzel-Sync konnte nicht gesendet werden.", e);
-                abgebrochen = true;
-                break;
-            }
-        }
-        if (!abgebrochen) {
-            abgebrochen = !sendeSyncRahmen(server, generation, false);
-        }
-        if (abgebrochen) {
-            logger.warn("Voll-Sync an '{}' abgebrochen; die Bridge behält den letzten "
-                    + "vollständigen Stand und erhält beim nächsten HELLO einen neuen Versuch.",
-                    server.getServerInfo().getName());
-        } else {
-            logger.info("Voll-Sync gechunkt an '{}' gesendet ({} Banns, {} Timeouts, {} Freezes, "
-                    + "{} Mutes, {} IP-Mutes).",
-                    server.getServerInfo().getName(), banns.size(), timeouts.size(), freezes.size(),
-                    mutes.size(), ipMutes.size());
-        }
-        return !abgebrochen;
     }
 
-    private static void pruefeSyncGroesse(byte[]... pakete) throws java.io.IOException {
-        for (byte[] paket : pakete) {
-            if (paket.length > Protokoll.MAX_PLUGIN_PAKET) {
-                throw new java.io.IOException("Voll-Sync braucht Einzelpakete für den Plugin-Kanal.");
+    private StrafSyncProtokoll.Bestaende strafBestand() {
+        // Ein Commit kann mehrere Strafarten ändern. Die Sperre gilt nur für die Kopie.
+        var leseSperre = de.lightrixx.punish.storage.StoreLock.LOCK.readLock();
+        leseSperre.lock();
+        try {
+            long jetzt = System.currentTimeMillis();
+            return new StrafSyncProtokoll.Bestaende(StrafSync.aktiveMutes(muteRepository, jetzt),
+                    StrafSync.aktiveIpMutes(ipMuteRepository, jetzt), StrafSync.aktiveBanns(banRepository, jetzt),
+                    StrafSync.aktiveTimeouts(timeoutRepository, jetzt), StrafSync.aktiveFreezes(freezeRepository, jetzt));
+        } finally {
+            leseSperre.unlock();
+        }
+    }
+
+    private void planeSyncWiederholung(RegisteredServer server, String name, SyncVersuch versuch, long sekunden) {
+        if (syncVersuche.get(name) != versuch) {
+            return;
+        }
+        try {
+            Runnable wiederholung = () -> {
+                if (versuch.nummer() >= SYNC_VERSUCHE) {
+                    if (syncVersuche.remove(name, versuch)) {
+                        logger.warn("Strafabgleich für '{}' ohne Abschluss. Neuer Versuch beim nächsten HELLO.", name);
+                    }
+                } else if (transportSitzung(server) == versuch.bindung()) {
+                    mutePushAn(server, versuch.nummer() + 1, versuch);
+                } else {
+                    syncVersuche.remove(name, versuch);
+                }
+            };
+            if (planer != null) {
+                planer.spaeterAsync(wiederholung, sekunden * 20L);
+            } else {
+                proxy.getScheduler().buildTask(plugin, wiederholung)
+                        .delay(sekunden, java.util.concurrent.TimeUnit.SECONDS).schedule();
             }
+        } catch (RuntimeException e) {
+            if (syncVersuche.remove(name, versuch)) {
+                logger.debug("Strafabgleich für '{}' wartet auf den nächsten HELLO.", name, e);
+            }
+        }
+    }
+
+    private void quittiereStrafSync(RegisteredServer server, byte[] paket) throws java.io.IOException {
+        String name = schluesselFuer(server);
+        var in = Protokoll.paket(paket).nutzdaten();
+        long generation = StrafSyncProtokoll.leseMarkierung(in);
+        var versuch = syncVersuche.get(name);
+        if (in.available() == 0 && versuch != null && versuch.generation() == generation
+                && versuch.bindung() == transportSitzung(server) && syncVersuche.remove(name, versuch)) {
+            merkeVollSync(name, System.currentTimeMillis());
         }
     }
 
@@ -1061,19 +1063,27 @@ public final class BrueckenKanal {
         if (ersteMeldung) {
             logger.info("Bridge '{}' verbunden (Protokoll v{}).", kanonisch, version);
         }
-        merkeBridgeVersion(kanonisch, bridgePluginVersion);
-        merkeBridgeVariante(kanonisch, variante);
+        Object bindung = server == null ? null : transportSitzung(server);
+        merkeStand(server, bindung, new Protokoll.UpdateStand(bridgePluginVersion, variante));
         UpdateVerteilung updates = updateVerteilung;
         if (updates != null) {
             try {
-                updates.standEmpfangen(server, kanonisch, variante, bridgePluginVersion);
+                updates.standEmpfangen(server, kanonisch, variante, bridgePluginVersion, bindung);
             } catch (Exception e) {
                 logger.debug("Update-Stand nach HELLO fehlgeschlagen.", e);
             }
         }
         if (server != null) {
             try {
-                sendeAn(server, Protokoll.helloAck(Protokoll.VERSION, kanonisch, pluginVersion, sessionId));
+                var transport = transport(kanalName);
+                boolean modern = sessionId != null && sessionId.startsWith(StrafSyncProtokoll.HELLO_PRAEFIX);
+                if (transport != null) {
+                    if (modern) {
+                        snapshotFaehig.put(kanalName, transport.bindung());
+                    }
+                    sendeAnInSitzung(server, transport.bindung(),
+                            Protokoll.helloAck(Protokoll.VERSION, kanonisch, pluginVersion, sessionId, modern));
+                }
             } catch (Exception e) {
                 logger.debug("HELLO-ACK konnte nicht gesendet werden.", e);
             }
@@ -1083,7 +1093,7 @@ public final class BrueckenKanal {
             logger.debug("Bridge-HELLO-Refresh von '{}' (Voll-Sync aktuell).", kanonisch);
             return;
         }
-        if (laufendeVollSyncs.add(syncName)) {
+        if (!syncVersuche.containsKey(kanalName) && laufendeVollSyncs.add(syncName)) {
             logger.debug("Bridge-Abgleich für '{}' (Protokoll v{}).", kanonisch, version);
             planeVollSync(server, syncName);
         }
@@ -1091,26 +1101,20 @@ public final class BrueckenKanal {
 
     private void planeVollSync(RegisteredServer server, String syncName) {
         Runnable auftrag = () -> {
-            boolean erfolgreich = false;
             try {
-                erfolgreich = mutePushAn(server);
-                if (erfolgreich) {
-                    merkeVollSync(syncName, System.currentTimeMillis());
-                } else {
-                    logger.warn("Voll-Sync für '{}' unvollständig – nächster HELLO versucht es erneut.", syncName);
-                }
-            } catch (Exception e) {
-                logger.warn("Voll-Sync für '{}' nach HELLO fehlgeschlagen.", syncName, e);
+                mutePushAn(server);
             } finally {
-                if (!erfolgreich) {
-                    letzterVollSync.remove(syncName);
-                }
                 laufendeVollSyncs.remove(syncName);
             }
         };
         try {
-            proxy.getScheduler().buildTask(plugin, auftrag).schedule();
+            if (planer != null) { planer.aufgabeAsync(auftrag); }
+            else { proxy.getScheduler().buildTask(plugin, auftrag).schedule(); }
         } catch (Exception e) {
+            if (planer != null && planer.istGeschlossen()) {
+                laufendeVollSyncs.remove(syncName);
+                return;
+            }
             logger.debug("Voll-Sync konnte nicht geplant werden, läuft synchron.", e);
             auftrag.run();
         }
@@ -1133,9 +1137,6 @@ public final class BrueckenKanal {
     private void merkeBridgeVersion(String kanonisch, String bridgePluginVersion) {
         String bridge = bridgePluginVersion == null ? "" : bridgePluginVersion.trim();
         String server = kanonisch == null || kanonisch.isBlank() ? "unbekannt" : kanonisch.trim();
-        if (!bridge.isEmpty() && !"unbekannt".equalsIgnoreCase(bridge)) {
-            bridgeVersionen.put(server, bridge);
-        }
         String eigen = pluginVersion == null ? "" : pluginVersion.trim();
         if (eigen.isEmpty() || "unbekannt".equalsIgnoreCase(eigen)
                 || bridge.isEmpty() || "unbekannt".equalsIgnoreCase(bridge)) {
@@ -1240,6 +1241,12 @@ public final class BrueckenKanal {
         int doppelpunkt = basis.lastIndexOf(':');
         if (doppelpunkt >= 0) {
             basis = basis.substring(doppelpunkt + 1);
+        }
+        if ("chatfilter".equals(basis)) {
+            String[] teile = roh.split("\\s+");
+            if (teile.length > 1 && "sync".equalsIgnoreCase(teile[1])) {
+                return teile.length == 2 ? "punish.chatfilter.sync" : null;
+            }
         }
         return ERLAUBTE_BRIDGE_BEFEHLE.get(basis);
     }
@@ -1383,12 +1390,17 @@ public final class BrueckenKanal {
                     // Proxy-Befehl z. B. wegen fehlender Rechte nicht greift - ans
                     // Backend zurueckgereicht. Das Backend leitet erneut an den Proxy
                     // weiter -> Endlosschleife bis disconnect.exceeded_packet_rate.
-                    proxy.getCommandManager().executeAsync(ausfuehrer, ausfuehren);
-                    logger.info("Bridge-Aktion als {} ausgeführt: /{}", sanierenFuerLog(ausfuehrer.getUsername()),
-                            sanierenFuerLog(ausfuehren));
+                    proxy.getCommandManager().executeAsync(ausfuehrer, ausfuehren)
+                            .whenComplete((angenommen, fehler) -> {
+                                if (fehler != null || !Boolean.TRUE.equals(angenommen)) {
+                                    meldeBefehlsfehler(ausfuehrer, fehler);
+                                } else {
+                                    logger.debug("Proxy hat die Bridge-Anfrage von {} angenommen.",
+                                            sanierenFuerLog(ausfuehrer.getUsername()));
+                                }
+                            });
                 } catch (Exception e) {
-                    logger.warn("Bridge-Aktion konnte nicht als Spieler ausgeführt werden: /{}",
-                            sanierenFuerLog(ausfuehren), e);
+                    meldeBefehlsfehler(ausfuehrer, e);
                 }
                 return;
             }
@@ -1407,6 +1419,19 @@ public final class BrueckenKanal {
             proxy.getPlayer(alsUuid).ifPresent(this::sendeKeinRecht);
         } catch (Exception e) {
             logger.debug("Abweisungs-Hinweis konnte nicht zugestellt werden.", e);
+        }
+    }
+
+    private void meldeBefehlsfehler(Player spieler, Throwable fehler) {
+        logger.warn("Proxy konnte die Bridge-Anfrage von {} nicht ausführen.",
+                sanierenFuerLog(spieler.getUsername()), fehler);
+        MessageService dienst = nachrichten;
+        if (dienst != null) {
+            try {
+                dienst.senden(new VelocitySender(spieler), MessageKeys.AKTION_FEHLGESCHLAGEN);
+            } catch (RuntimeException e) {
+                logger.warn("Fehlermeldung zur Bridge-Anfrage konnte nicht zugestellt werden.", e);
+            }
         }
     }
 

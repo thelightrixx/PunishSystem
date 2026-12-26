@@ -53,6 +53,36 @@ class PlayerCacheLoeschFehlerTest {
     }
 
     @Test
+    void bestaetigteLoeschungErfasstAuchDenGeladenenVerlauf(@TempDir File ordner) {
+        var io = new IoExecutor();
+        try {
+            var yaml = mock(YamlSpeicher.class);
+            var cache = new PlayerCache(ordner, yaml, io, mock(OfflineVerzeichnis.class));
+            var history = new HistoryRepository(ordner, yaml, io);
+            var art = de.lightrixx.punish.model.HistoryType.BAN_IP;
+            history.hinzufuegenNeu(art, "Team", "2001:0db8:0:0:0:0:0:1", "Test", null);
+            history.hinzufuegenNeu(art, "Team", "192.0.2.2", "Test", null);
+            var messages = mock(MessageService.class);
+            var sender = mock(BefehlsSender.class);
+            var befehl = new DeleteIpCommand(messages, mock(Konfiguration.class), mock(ProtectionService.class),
+                    cache, new IpBanRepository(ordner, yaml, io), new IpMuteRepository(ordner, yaml, io),
+                    new IpTimeoutRepository(ordner, yaml, io), mock(SpielerVerzeichnis.class));
+            befehl.mitHistoryRepository(history);
+            befehl.ausfuehren(sender, new String[]{"2001:db8::1", "confirm"});
+            assertEquals(2, history.findeAlle(20).size());
+            befehl.ausfuehren(sender, new String[]{"2001:db8::1"});
+            history.hinzufuegenNeu(art, "Team", "2001:db8::1", "Neu", null);
+            befehl.ausfuehren(sender, new String[]{"2001:db8::1", "confirm"});
+            assertEquals(3, history.findeAlle(20).size());
+            befehl.ausfuehren(sender, new String[]{"2001:db8::1"});
+            befehl.ausfuehren(sender, new String[]{"2001:db8::1", "confirm"});
+            verify(messages).senden(eq(sender), eq(MessageKeys.DELETE_IP_ERFOLG), anyMap());
+            assertEquals(1, history.findeAlle(20).size());
+            assertEquals("192.0.2.2", history.findeAlle(20).getFirst().ziel());
+        } finally { io.herunterfahren(2, TimeUnit.SECONDS); }
+    }
+
+    @Test
     void fehlgeschlageneAnonymisierungMeldetFehlerUndErhaeltIp(@TempDir File ordner) {
         var fehler = new AtomicBoolean();
         var yaml = new YamlSpeicher() {
@@ -74,6 +104,8 @@ class PlayerCacheLoeschFehlerTest {
                     cache, mock(IpBanRepository.class), mock(IpMuteRepository.class),
                     mock(IpTimeoutRepository.class), mock(SpielerVerzeichnis.class));
 
+            befehl.mitHistoryRepository(new HistoryRepository(ordner, yaml, io));
+            befehl.ausfuehren(sender, new String[]{"192.0.2.1"});
             befehl.ausfuehren(sender, new String[]{"192.0.2.1", "confirm"});
 
             verify(messages).senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);

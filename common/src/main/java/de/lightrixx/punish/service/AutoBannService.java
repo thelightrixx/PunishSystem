@@ -146,18 +146,13 @@ public final class AutoBannService {
         String grund = configManager.standardGrund(MessageKeys.DEFAULT_AUTO_BANN_GRUND);
         BanRecord record;
         try {
-            record = new BanRecord(zielUuid, zielName, grund, ausfuehrer, jetzt, ablaufAm, true);
+            record = new BanRecord(zielUuid, zielName, grund, ausfuehrer, jetzt, ablaufAm, true, ServerScope.global());
         } catch (Exception e) {
             LOG.warn("Auto-Bann für {} ({}) konnte nicht erzeugt werden.", zielUuid, zielName, e);
             return false;
         }
 
-        boolean irgendwoAktiv = banRepository.alleFuer(zielUuid).stream()
-                .anyMatch(b -> b != null && b.istAktiv(jetzt));
-        if (irgendwoAktiv) {
-            LOG.info("autoBann für {} verworfen: bereits aktiv gebannt (kein Override).", zielUuid);
-            return false;
-        }
+        // Das Repository prüft unter der Schreibsperre, ob ein Bann den gesamten Scope abdeckt.
         if (!banRepository.bannenWennFrei(record)) {
             LOG.info("autoBann für {} verworfen: bereits aktiv gebannt (kein Override).", zielUuid);
             return false;
@@ -172,6 +167,7 @@ public final class AutoBannService {
         platzhalter.put("anzahl", String.valueOf(echtePunkte));
         platzhalter.put("punkte", String.valueOf(echtePunkte));
         platzhalter.put("max", String.valueOf(echtesMaximum));
+        platzhalter.put("scope", ServerScope.GLOBAL_WERT);
 
         try {
             historyService.hinzufuegen(HistoryType.AUTO_BANN, ausfuehrer, zielUuid, zielName, grund, ablaufAm, silent);
@@ -197,9 +193,8 @@ public final class AutoBannService {
             return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> autoPardonAufheben(zielUuid, zielName, ausfuehrer, silent));
         }
 
-        Optional<BanRecord> entfernt = banRepository.entbannenWenn(
-                zielUuid, ServerScope.unbekannt(),
-                bann -> bann.autoBann() && bann.istAktiv(System.currentTimeMillis()));
+        Optional<BanRecord> entfernt = entferneAutoBann(zielUuid, null,
+                bann -> bann.istAktiv(System.currentTimeMillis()));
         if (entfernt.isEmpty()) {
             return false;
         }
@@ -235,7 +230,7 @@ public final class AutoBannService {
                 planeAutoBannAblauf(bann);
             } else {
 
-                behandleAutoBannAblauf(bann.spielerUuid(), bann.spielerName());
+                behandleAutoBannAblauf(bann);
             }
         }
     }
@@ -272,7 +267,7 @@ public final class AutoBannService {
             try {
 
                 int vor = zeremonie;
-                behandleAutoBannAblauf(b.spielerUuid(), b.spielerName());
+                behandleAutoBannAblauf(b);
 
                 if (banRepository.finden(b.spielerUuid(), b.scope()).isEmpty()) {
                     zeremonie = vor + 1;
@@ -292,20 +287,40 @@ public final class AutoBannService {
     }
 
     public void behandleAutoBannAblauf(UUID zielUuid, String zielName) {
-        behandleAutoBannAblaufIntern(zielUuid, zielName, false);
+        behandleAutoBannAblaufIntern(zielUuid, zielName, false, null);
     }
 
     public void behandleAutoBannAblaufNachLogin(UUID zielUuid, String zielName) {
-        behandleAutoBannAblaufIntern(zielUuid, zielName, true);
+        behandleAutoBannAblaufIntern(zielUuid, zielName, true, null);
     }
 
     public void abbrechen(UUID zielUuid) {
         abbrechenAutoBannTask(zielUuid);
     }
 
-    private void behandleAutoBannAblaufIntern(UUID zielUuid, String zielName, boolean loginKontext) {
+    private Optional<BanRecord> entferneAutoBann(UUID uuid, BanRecord erwartet,
+                                                  java.util.function.Predicate<BanRecord> bedingung) {
+        if (erwartet != null) {
+            return banRepository.entbannenWenn(uuid, erwartet.scope(),
+                    bann -> bann.autoBann() && erwartet.equals(bann) && bedingung.test(bann));
+        }
+        // Bis v4.6.4 wurden netzweite Auto-Banns unter dem alten Scope gespeichert.
+        java.util.function.Predicate<BanRecord> passend = bann -> bann.autoBann() && bedingung.test(bann);
+        return banRepository.entbannenWenn(uuid, ServerScope.global(), passend)
+                .or(() -> banRepository.entbannenWenn(uuid, ServerScope.unbekannt(), passend));
+    }
+
+    void behandleAutoBannAblauf(BanRecord erwartet) {
+        behandleAutoBannAblaufIntern(erwartet.spielerUuid(), erwartet.spielerName(), false, erwartet);
+    }
+
+    private void behandleAutoBannAblaufIntern(UUID zielUuid, String zielName, boolean loginKontext,
+                                               BanRecord erwartet) {
         if (!SpeicherTransaktion.istAktiv()) {
-            SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> { behandleAutoBannAblaufIntern(zielUuid, zielName, loginKontext); return null; });
+            SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> {
+                behandleAutoBannAblaufIntern(zielUuid, zielName, loginKontext, erwartet);
+                return null;
+            });
             return;
         }
         java.util.Set<Integer> snapshotNummern;
@@ -317,37 +332,17 @@ public final class AutoBannService {
                 }
             }
         } catch (Exception e) {
-            snapshotNummern = null;
-            LOG.error("Verstoß-Snapshot für Auto-Bann-Ablauf {} fehlgeschlagen – "
-                    + "Verstoß-Reset wird abgebrochen (kein vollständiger Lösch-Fallback).",
-                    zielUuid, e);
+            throw new IllegalStateException("Verstoß-Snapshot für Auto-Bann-Ablauf nicht lesbar.", e);
         }
-        abbrechenAutoBannTask(zielUuid);
         long jetzt = System.currentTimeMillis();
-        Optional<BanRecord> entfernt = banRepository.entbannenWenn(
-                zielUuid, ServerScope.unbekannt(),
-                bann -> bann.autoBann() && bann.istAbgelaufen(jetzt));
+        Optional<BanRecord> entfernt = entferneAutoBann(zielUuid, erwartet, bann -> bann.istAbgelaufen(jetzt));
         if (entfernt.isEmpty()) {
             return;
         }
 
-        boolean resetOk = true;
+        abbrechenAutoBannTask(zielUuid);
         benachrichtige();
-        java.util.List<de.lightrixx.punish.model.VerstossRecord> zurueckgesetzteVerstoesse =
-                java.util.List.of();
-        try {
-            if (snapshotNummern == null) {
-                resetOk = false;
-                LOG.error("Verstoß-Reset nach Auto-Bann-Ablauf für {} abgebrochen "
-                        + "(Snapshot nicht lesbar – bestehende Verstöße bleiben erhalten).", zielUuid);
-            } else {
-                zurueckgesetzteVerstoesse = verstossRepository.zuruecksetzenNur(zielUuid, snapshotNummern);
-            }
-        } catch (Exception e) {
-            resetOk = false;
-            LOG.error("Verstoß-Reset nach Auto-Bann-Ablauf für {} fehlgeschlagen "
-                    + "(Re-Bann-Loop-Risiko – manuell /verstoss clear prüfen!).", zielUuid, e);
-        }
+        var zurueckgesetzteVerstoesse = verstossRepository.zuruecksetzenNur(zielUuid, snapshotNummern);
 
         Map<String, String> platzhalter = BanKickHelper.platzhalter(
                 zielName, SYSTEM_AUSFUEHRER, "", "", "", "", null);
@@ -355,7 +350,7 @@ public final class AutoBannService {
         try {
             historyService.hinzufuegen(HistoryType.AUTO_BANN_EXPIRED, SYSTEM_AUSFUEHRER,
                     zielUuid, zielName,
-                    resetOk ? "" : "WARNUNG: Verstoß-Reset fehlgeschlagen (manuell prüfen!)", null, false);
+                    "", null, false);
         } catch (Exception e) {
             LOG.warn("Auto-Bann-Ablauf-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
@@ -372,8 +367,7 @@ public final class AutoBannService {
 
         broadcastService.senden(MessageKeys.BROADCAST_AUTO_BANN_ABGELAUFEN, platzhalter);
         logWriter.schreiben(HistoryType.AUTO_BANN_EXPIRED, SYSTEM_AUSFUEHRER, zielName,
-                resetOk ? "Auto-Bann abgelaufen, Verstöße zurückgesetzt"
-                        : "Auto-Bann abgelaufen, VERSTOSS-RESET FEHLGESCHLAGEN (manuell prüfen!)");
+                "Auto-Bann abgelaufen, Verstöße zurückgesetzt");
 
         long infoDelayTicks = loginKontext ? 40L : 0L;
         planeInfo(zielUuid, infoDelayTicks);
@@ -410,7 +404,7 @@ public final class AutoBannService {
                             // Ein bereits angelaufener alter Task darf weder den neuen
                             // Bann bearbeiten noch dessen Ablaufplanung entfernen.
                             if (banRepository.finden(uuid, bann.scope()).filter(bann::equals).isPresent()) {
-                                behandleAutoBannAblauf(uuid, bann.spielerName());
+                                behandleAutoBannAblauf(bann);
                             }
                             return null;
                         }), delayTicks);

@@ -8,7 +8,6 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,7 +27,7 @@ public final class TimeoutCache {
             new java.util.concurrent.atomic.AtomicBoolean(false);
     private final java.util.concurrent.atomic.AtomicLong syncGeneration =
             new java.util.concurrent.atomic.AtomicLong(0L);
-    private final ConcurrentHashMap<UUID, ConcurrentHashMap<String, Protokoll.TimeoutEintrag>> staged =
+    private ConcurrentHashMap<UUID, ConcurrentHashMap<String, Protokoll.TimeoutEintrag>> staged =
             new ConcurrentHashMap<>();
 
     private static String scopeNorm(String scope) {
@@ -84,14 +83,9 @@ public final class TimeoutCache {
         if (generation <= 0 || !syncGeneration.compareAndSet(generation, 0L)) {
             return;
         }
-        ConcurrentHashMap<UUID, ConcurrentHashMap<String, Protokoll.TimeoutEintrag>> neu = new ConcurrentHashMap<>();
-        for (Map.Entry<UUID, ConcurrentHashMap<String, Protokoll.TimeoutEintrag>> eintrag : staged.entrySet()) {
-            neu.put(eintrag.getKey(), new ConcurrentHashMap<>(eintrag.getValue()));
-        }
-        timeouts = neu;
-        staged.clear();
+        timeouts = staged;
+        staged = new ConcurrentHashMap<>();
         jeSynchronisiert.set(true);
-        LOG.debug("Timeout-Cache ersetzt ({} Einträge).", anzahl(timeouts));
     }
 
     public void ersetzeAlle(Collection<Protokoll.TimeoutEintrag> eintraege) {

@@ -9,6 +9,45 @@ import static org.mockito.Mockito.*;
 
 class VelocityAuftragsPlanerTest {
     @Test
+    void shutdownWartetAufAktiveArbeitUndIgnoriertSpaeteCallbacks() throws Exception {
+        var proxy = mock(ProxyServer.class, RETURNS_DEEP_STUBS);
+        var task = mock(ScheduledTask.class);
+        var callback = new java.util.concurrent.atomic.AtomicReference<Runnable>();
+        var gestartet = new java.util.concurrent.CountDownLatch(1);
+        var freigabe = new java.util.concurrent.CountDownLatch(1);
+        var abbruch = new java.util.concurrent.CountDownLatch(1);
+        doAnswer(aufruf -> { abbruch.countDown(); return null; }).when(task).cancel();
+        var builder = mock(com.velocitypowered.api.scheduler.Scheduler.TaskBuilder.class);
+        when(builder.schedule()).thenReturn(task);
+        when(proxy.getScheduler().buildTask(any(), any(Runnable.class))).thenAnswer(aufruf -> {
+            callback.set(aufruf.getArgument(1));
+            return builder;
+        });
+        var planer = new VelocityAuftragsPlaner(proxy, new Object());
+        var aufrufe = new java.util.concurrent.atomic.AtomicInteger();
+        planer.aufgabe(() -> {
+            aufrufe.incrementAndGet();
+            gestartet.countDown();
+            try { freigabe.await(5, java.util.concurrent.TimeUnit.SECONDS); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        });
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var arbeit = pool.submit(callback.get());
+            org.junit.jupiter.api.Assertions.assertTrue(gestartet.await(2, java.util.concurrent.TimeUnit.SECONDS));
+            var ende = pool.submit(planer::alleAbbrechen);
+            try {
+                org.junit.jupiter.api.Assertions.assertTrue(abbruch.await(2, java.util.concurrent.TimeUnit.SECONDS));
+                org.junit.jupiter.api.Assertions.assertFalse(ende.isDone());
+            } finally { freigabe.countDown(); }
+            arbeit.get();
+            ende.get();
+            callback.get().run();
+            planer.alleAbbrechen();
+            org.junit.jupiter.api.Assertions.assertEquals(1, aufrufe.get());
+        }
+    }
+
+    @Test
     void einzelnerAbbruchGibtDenAuftragFrei() {
         var proxy = mock(ProxyServer.class, RETURNS_DEEP_STUBS);
         var task = mock(ScheduledTask.class);

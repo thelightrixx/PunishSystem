@@ -2,6 +2,7 @@ package de.lightrixx.punish.command;
 
 import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.BefehlsSender;
+import de.lightrixx.punish.core.EditTypen;
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.core.Permissions;
@@ -31,7 +32,6 @@ import de.lightrixx.punish.util.ZeitFormat;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -458,6 +458,10 @@ public final class PunishEditCommand extends PunishCommand {
         }
         mitSchutz(sender, args, spieler, ProtectionService.IgnoreTyp.BAN, TYP_BAN, () -> {
             var erneut = dienste.banService().finden(spieler.uuid(), scope).filter(b -> b.istAktiv(System.currentTimeMillis()));
+            if (erneut.isPresent() && !aktiv.equals(erneut)) {
+                messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                return;
+            }
             if (erneut.isEmpty() || erneut.get().autoBann()) {
                 messageService.senden(sender, erneut.isEmpty()
                         ? MessageKeys.NICHT_GEBANNT : MessageKeys.AUTO_BANN_AKTIV,
@@ -484,7 +488,7 @@ public final class PunishEditCommand extends PunishCommand {
                     permGrund = null;
                 }
                 var permOk = dienste.banService().bearbeitenPermanent(spieler.uuid(), spieler.name(), permGrund,
-                        ausfuehrerName(sender), scope, herkunftVon(sender), silent);
+                        ausfuehrerName(sender), scope, herkunftVon(sender), silent, aktiv.get());
                 if (permOk.isEmpty()) {
                     messageService.senden(sender, MessageKeys.NICHT_GEBANNT, Map.of("spieler", spieler.name()));
                     return;
@@ -506,7 +510,7 @@ public final class PunishEditCommand extends PunishCommand {
             }
             if (dauer == null && erneut.get().istPermanent()) {
                 var permOk = dienste.banService().bearbeitenPermanent(spieler.uuid(), spieler.name(), neuerGrund,
-                        ausfuehrerName(sender), scope, herkunftVon(sender), silent);
+                        ausfuehrerName(sender), scope, herkunftVon(sender), silent, aktiv.get());
                 if (permOk.isEmpty()) {
                     messageService.senden(sender, MessageKeys.NICHT_GEBANNT, Map.of("spieler", spieler.name()));
                     return;
@@ -543,7 +547,7 @@ public final class PunishEditCommand extends PunishCommand {
                 return;
             }
             var ok = dienste.banService().bearbeiten(spieler.uuid(), spieler.name(), dauer, neuerGrund,
-                    ausfuehrerName(sender), scope, herkunftVon(sender), silent);
+                    ausfuehrerName(sender), scope, herkunftVon(sender), silent, aktiv.get());
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEBANNT, Map.of("spieler", spieler.name()));
                 return;
@@ -575,6 +579,10 @@ public final class PunishEditCommand extends PunishCommand {
         mitSchutz(sender, args, spieler, ProtectionService.IgnoreTyp.MUTE, TYP_MUTE, () -> {
             var erneut = dienste.muteService().finden(spieler.uuid(), scope)
                     .filter(b -> b.istAktiv(System.currentTimeMillis()));
+            if (erneut.isPresent() && !aktiv.equals(erneut)) {
+                messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                return;
+            }
             if (erneut.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEMUTET, Map.of("spieler", spieler.name()));
                 return;
@@ -612,7 +620,7 @@ public final class PunishEditCommand extends PunishCommand {
                 neuerGrund = null;
             }
             var ok = dienste.muteService().bearbeiten(spieler.uuid(), spieler.name(), dauer, neuerGrund,
-                    ausfuehrerName(sender), scope, herkunftVon(sender), silent);
+                    ausfuehrerName(sender), scope, herkunftVon(sender), silent, aktiv.get());
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEMUTET, Map.of("spieler", spieler.name()));
                 return;
@@ -644,6 +652,10 @@ public final class PunishEditCommand extends PunishCommand {
         mitSchutz(sender, args, spieler, ProtectionService.IgnoreTyp.TIMEOUT, TYP_TIMEOUT, () -> {
             var erneut = dienste.timeoutService().finden(spieler.uuid(), scope)
                     .filter(b -> b.istAktiv(System.currentTimeMillis()));
+            if (erneut.isPresent() && !aktiv.equals(erneut)) {
+                messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                return;
+            }
             if (erneut.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT, Map.of("spieler", spieler.name()));
                 return;
@@ -681,7 +693,7 @@ public final class PunishEditCommand extends PunishCommand {
                 neuerGrund = null;
             }
             var ok = dienste.timeoutService().bearbeiten(spieler.uuid(), spieler.name(), dauer, neuerGrund,
-                    ausfuehrerName(sender), scope, herkunftVon(sender), silent);
+                    ausfuehrerName(sender), scope, herkunftVon(sender), silent, aktiv.get());
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT, Map.of("spieler", spieler.name()));
                 return;
@@ -713,6 +725,10 @@ public final class PunishEditCommand extends PunishCommand {
         Runnable fortsetzung = () -> {
             var erneut = dienste.ipBanService().ipFinden(ip, scope)
                     .filter(b -> b.istAktiv(System.currentTimeMillis()));
+            if (erneut.isPresent() && !aktiv.equals(erneut)) {
+                messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                return;
+            }
             if (erneut.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEBANNT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
                 return;
@@ -769,7 +785,7 @@ public final class PunishEditCommand extends PunishCommand {
                 neuerGrund = null;
             }
             var ok = dienste.ipBanService().ipBannBearbeiten(ip, dauer, neuerGrund,
-                    ausfuehrerName(sender), scope, herkunftVon(sender), silent);
+                    ausfuehrerName(sender), scope, herkunftVon(sender), silent, aktiv.get());
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEBANNT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
                 return;
@@ -807,6 +823,10 @@ public final class PunishEditCommand extends PunishCommand {
         Runnable fortsetzung = () -> {
             var erneut = dienste.ipMuteService().finden(ip, scope)
                     .filter(b -> b.istAktiv(System.currentTimeMillis()));
+            if (erneut.isPresent() && !aktiv.equals(erneut)) {
+                messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                return;
+            }
             if (erneut.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEMUTET_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
                 return;
@@ -844,7 +864,7 @@ public final class PunishEditCommand extends PunishCommand {
                 neuerGrund = null;
             }
             var ok = dienste.ipMuteService().bearbeiten(ip, dauer, neuerGrund,
-                    ausfuehrerName(sender), scope, herkunftVon(sender), silent);
+                    ausfuehrerName(sender), scope, herkunftVon(sender), silent, aktiv.get());
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_GEMUTET_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
                 return;
@@ -881,6 +901,10 @@ public final class PunishEditCommand extends PunishCommand {
         Runnable fortsetzung = () -> {
             var erneut = dienste.ipTimeoutService().finden(ip, scope)
                     .filter(b -> b.istAktiv(System.currentTimeMillis()));
+            if (erneut.isPresent() && !aktiv.equals(erneut)) {
+                messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                return;
+            }
             if (erneut.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
                 return;
@@ -918,7 +942,7 @@ public final class PunishEditCommand extends PunishCommand {
                 neuerGrund = null;
             }
             var ok = dienste.ipTimeoutService().bearbeiten(ip, dauer, neuerGrund,
-                    ausfuehrerName(sender), scope, herkunftVon(sender), silent);
+                    ausfuehrerName(sender), scope, herkunftVon(sender), silent, aktiv.get());
             if (ok.isEmpty()) {
                 messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
                 return;
@@ -960,21 +984,7 @@ public final class PunishEditCommand extends PunishCommand {
     }
 
     static String normalisiereTyp(String roh) {
-        if (roh == null || roh.isBlank()) {
-            return null;
-        }
-        return switch (roh.trim().toLowerCase(Locale.ROOT)) {
-            case "verstoss", "verstoß", "verstosse", "verstöße", "violation" -> TYP_VERSTOSS;
-            case "warn", "warnung", "verwarnung" -> TYP_WARN;
-            case "note", "notes", "notiz", "notizen", "punish-note" -> TYP_NOTE;
-            case "ban", "bann" -> TYP_BAN;
-            case "mute", "mut" -> TYP_MUTE;
-            case "timeout" -> TYP_TIMEOUT;
-            case "ban-ip", "banip", "ip-ban", "ipban" -> TYP_BAN_IP;
-            case "mute-ip", "muteip", "ip-mute", "ipmute" -> TYP_MUTE_IP;
-            case "timeout-ip", "timeoutip", "ip-timeout", "iptimeout" -> TYP_TIMEOUT_IP;
-            default -> null;
-        };
+        return EditTypen.normalisiereTyp(roh);
     }
 
     record Felder(String grund, VerstossStufe stufe, boolean stufeUngueltig, String stufeRoh,

@@ -63,10 +63,11 @@ public final class KickIpCommand extends PunishCommand {
             return;
         }
         String kanonisch;
+        java.util.UUID zielUuid = null;
         try {
             kanonisch = IpBanRecord.kanonisieren(eingabe);
         } catch (IllegalArgumentException direktFehler) {
-            Optional<CachedPlayer> ziel = zielAufloesen(eingabe);
+            Optional<CachedPlayer> ziel = ipSpieler(eingabe);
             if (ziel.isEmpty()) {
                 messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", eingabe));
                 return;
@@ -81,7 +82,9 @@ public final class KickIpCommand extends PunishCommand {
                     return;
                 }
             } catch (Exception e) {
-                LOG.debug("Rang-Hierarchie-Check übersprungen (/kickip).", e);
+                LOG.warn("Rangprüfung für IP-Aktion fehlgeschlagen.", e);
+                messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                return;
             }
             try {
                 if (!protectionService.istErlaubteSelbstbestrafung(sender, ziel.get().uuid())
@@ -97,6 +100,7 @@ public final class KickIpCommand extends PunishCommand {
                     return;
                 }
             }
+            zielUuid = ziel.get().uuid();
             String letzteIp = ziel.get().letzteIp();
             if (letzteIp == null || letzteIp.isBlank() || letzteIp.equalsIgnoreCase("unbekannt")) {
                 messageService.senden(sender, MessageKeys.IP_NICHT_GEFUNDEN,
@@ -120,8 +124,7 @@ public final class KickIpCommand extends PunishCommand {
             messageService.senden(sender, MessageKeys.GESCHUETZT);
             return;
         }
-        int betroffen = warneBeiGeteilterIp(sender, kanonisch);
-        if (!pruefeGeteilteIp(sender, "kick-ip", rohArgs, kanonisch, betroffen, bestaetigt)) {
+        if (!pruefeGeteilteIp(sender, "kick-ip", rohArgs, kanonisch, zielUuid, bestaetigt)) {
             return;
         }
 
@@ -146,7 +149,7 @@ public final class KickIpCommand extends PunishCommand {
         if (kategorie != null && !kategorie.isBlank()) {
             return kategorie;
         }
-        int position = args == null ? 0 : args.length;
+        int position = args == null ? 0 : ohneBestaetigung(args).length;
         if (position <= 1) {
             return "Spieler oder IP";
         }
@@ -155,6 +158,8 @@ public final class KickIpCommand extends PunishCommand {
 
     @Override
     public List<String> vervollstaendigen(BefehlsSender sender, String[] args) {
+        String[] roh = args;
+        args = ohneBestaetigung(args);
         String letztes = args.length == 0 ? "" : args[args.length - 1];
         if (letztes != null && letztes.startsWith("-")) {
             return silentVorschlag(sender, letztes);
@@ -183,9 +188,6 @@ public final class KickIpCommand extends PunishCommand {
                     } catch (IllegalArgumentException e) {
                         LOG.trace("Ungültige IP übersprungen.", e);
                     }
-                    if (vorschlaege.size() >= 25) {
-                        break;
-                    }
                 }
             } catch (Exception e) {
                 LOG.debug("Online-IP-Scan für Tab-Complete fehlgeschlagen.", e);
@@ -196,45 +198,12 @@ public final class KickIpCommand extends PunishCommand {
         if (args.length == 2) {
             java.util.List<String> gemischt = new java.util.ArrayList<>(grundVorschlaege("kick"));
             gemischt.addAll(silentVorschlag(sender, ""));
-            return filtere(gemischt, args[args.length - 1]);
+            return ipVorschlaege(gemischt, roh);
         }
         if (args.length > 2) {
             return silentVorschlag(sender, args[args.length - 1]);
         }
         return List.of();
-    }
-
-    private int warneBeiGeteilterIp(BefehlsSender sender, String kanonischeIp) {
-        int betroffen = 0;
-        try {
-            for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
-                if (online == null || online.ip() == null || online.ip().isBlank()
-                        || online.ip().equalsIgnoreCase("unbekannt")) {
-                    continue;
-                }
-                try {
-                    if (IpBanRecord.kanonisieren(online.ip()).equals(kanonischeIp)) {
-                        betroffen++;
-                    }
-                } catch (IllegalArgumentException e) {
-                    LOG.trace("Ungültige IP übersprungen.", e);
-                }
-            }
-            if (betroffen >= ipGeteiltWarnAb()) {
-                LOG.warn("IP-Kick für {} betrifft {} Online-Spieler. Ausführer: {}",
-                        kanonischeIp, betroffen, ausfuehrerName(sender));
-                try {
-                    messageService.senden(sender, MessageKeys.IP_GETEILT_WARNUNG, Map.of(
-                            "ip", PunishStatusCommand.maskeIp(sender, kanonischeIp),
-                            "anzahl", String.valueOf(betroffen)));
-                } catch (Exception e) {
-                    LOG.debug("Geteilte-IP-Warnung konnte nicht gesendet werden.", e);
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("Geteilte-IP-Warnung fehlgeschlagen.", e);
-        }
-        return betroffen;
     }
 
     private boolean istEigeneOderServerIp(BefehlsSender sender, String kanonischeIp) {

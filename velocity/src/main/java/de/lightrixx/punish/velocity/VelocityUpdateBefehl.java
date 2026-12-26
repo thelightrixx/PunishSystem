@@ -10,21 +10,33 @@ import de.lightrixx.punish.service.ProtectionService;
 import de.lightrixx.punish.storage.PlayerCache;
 import de.lightrixx.punish.update.HangarUpdateService;
 import de.lightrixx.punish.update.GithubUpdateService;
+import de.lightrixx.punish.update.UpdateJarPruefung;
 import de.lightrixx.punish.update.UpdateVergleich;
 import de.lightrixx.punish.util.PluginVersion;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 public final class VelocityUpdateBefehl extends PunishCommand {
 
     private static final Logger LOG = LoggerFactory.getLogger(VelocityUpdateBefehl.class);
     private static final long MAX_JAR_BYTES = 64L * 1024L * 1024L;
+    private static final long VORSCHAU_FRIST_NANOS = Duration.ofMinutes(10).toNanos();
+    private static final int MAX_VORSCHAUEN = 256;
 
     private final VelocityKonfiguration konfiguration;
     private final Supplier<String> versionLieferant;
@@ -32,7 +44,22 @@ public final class VelocityUpdateBefehl extends PunishCommand {
     private volatile BrueckenKanal brueckenKanal;
     private volatile UpdateVerteilung updateVerteilung;
     private volatile HangarUpdateService.HttpAbruf httpAbruf = GithubUpdateService.standardAbruf();
-    private volatile String letzteRemoteVersion = "";
+    private record Abfrage(Quelle quelle, String version, java.time.Instant zeit) {}
+    private volatile Abfrage letzteAbfrage;
+    // Zugriff nur innerhalb der durch laeuft serialisierten Check- und Apply-Aufgaben.
+    private final LinkedHashMap<String, Vorschau> vorschauen = new LinkedHashMap<>();
+
+    private record Quelle(String repository, String kanal) {
+        HangarUpdateService.ReleaseInfo pruefe(HangarUpdateService.HttpAbruf http) throws Exception {
+            return GithubUpdateService.pruefe(repository, !"Release".equalsIgnoreCase(kanal), http);
+        }
+    }
+
+    private record Vorschau(Quelle quelle, HangarUpdateService.ReleaseInfo release, UUID id, long zeit) {
+        boolean abgelaufen() {
+            return System.nanoTime() - zeit >= VORSCHAU_FRIST_NANOS;
+        }
+    }
 
     public VelocityUpdateBefehl(MessageService messageService,
                                 VelocityKonfiguration konfiguration,
@@ -74,13 +101,19 @@ public final class VelocityUpdateBefehl extends PunishCommand {
     public void ausfuehren(BefehlsSender sender, String[] args) {
         String aktion = args == null || args.length == 0 || args[0] == null || args[0].isBlank()
                 ? "check" : args[0].trim().toLowerCase(Locale.ROOT);
-        boolean bestaetigt = (args != null && args.length > 1 && "confirm".equalsIgnoreCase(args[1].trim()))
-                || "confirm".equals(aktion);
-        String befehl = "confirm".equals(aktion) ? "apply" : aktion;
-        switch (befehl) {
+        String argument = args != null && args.length > 1 && args[1] != null ? args[1].trim() : "";
+        switch (aktion) {
             case "check" -> pruefeAsync(sender);
-            case "status" -> sendeStatus(sender);
-            case "apply" -> wendeAnAsync(sender, bestaetigt);
+            case "status" -> {
+                try {
+                    taskScheduler.aufgabeAsync(() -> sendeStatus(sender));
+                } catch (IllegalStateException e) {
+                    messageService.senden(sender, MessageKeys.UPDATE_FEHLER, Map.of("detail", kurz(e)));
+                }
+            }
+            case "apply" -> wendeAnAsync(sender, "confirm".equalsIgnoreCase(argument), null, "");
+            case "confirm" -> wendeAnAsync(sender, false, argument,
+                    args.length > 2 && args[2] != null ? args[2].trim() : "");
             default -> pruefeAsync(sender);
         }
     }
@@ -93,26 +126,42 @@ public final class VelocityUpdateBefehl extends PunishCommand {
         try {
             taskScheduler.aufgabeAsync(() -> {
                 try {
-                    HangarUpdateService.ReleaseInfo info = pruefeGithub(konfiguration, httpAbruf);
-                    letzteRemoteVersion = info.version();
+                    Quelle quelle = quelle(konfiguration);
+                    HangarUpdateService.ReleaseInfo info = quelle.pruefe(httpAbruf);
+                    letzteAbfrage = new Abfrage(quelle, info.version(), java.time.Instant.now());
                     String aktuell = aktuelleVersion();
                     boolean proxyVeraltet = UpdateVergleich.neuerVerfuegbar(aktuell, info.version());
-                    String abweichend = abweichendeServer(serverVersionen(), aktuell);
+                    var versionen = serverVersionen();
+                    String abweichend = abweichendeServer(versionen, aktuell);
+                    String fehlend = fehlendeServer(versionen, aktuell);
+                    boolean vorschauMoeglich = proxyVeraltet || (!abweichend.isEmpty()
+                            && UpdateJarPruefung.gleicheVersion(aktuell, info.version()));
+                    Vorschau vorschau = vorschauMoeglich ? merkeVorschau(sender, quelle, info) : null;
+                    if (vorschau == null) {
+                        vorschauen.remove(sender.abstandsSchluessel());
+                    }
                     taskScheduler.aufgabe(() -> {
                         if (proxyVeraltet) {
                             messageService.senden(sender, MessageKeys.UPDATE_VERFUEGBAR,
                                     Map.of("version", info.version(), "aktuell", aktuell, "channel", info.channel()));
-                        } else if (abweichend.isEmpty()) {
+                        } else if (abweichend.isEmpty() && fehlend.isEmpty()) {
                             messageService.senden(sender, MessageKeys.UPDATE_AKTUELL,
                                     Map.of("version", aktuell));
+                        }
+                        if (!fehlend.isEmpty()) {
+                            messageService.senden(sender, MessageKeys.UPDATE_UNVOLLSTAENDIG, Map.of("detail", fehlend));
                         }
                         if (!abweichend.isEmpty()) {
                             messageService.senden(sender, MessageKeys.UPDATE_SERVER_ABWEICHEND,
                                     Map.of("version", info.version(), "aktuell", aktuell,
                                             "detail", abweichend));
                         }
+                        if (vorschau != null) {
+                            sendeVorschau(sender, vorschau);
+                        }
                     });
                 } catch (Exception e) {
+                    vorschauen.remove(sender.abstandsSchluessel());
                     LOG.warn("Update-Check fehlgeschlagen.", e);
                     try {
                         taskScheduler.aufgabe(() -> messageService.senden(sender, MessageKeys.UPDATE_FEHLER,
@@ -133,17 +182,30 @@ public final class VelocityUpdateBefehl extends PunishCommand {
     private Map<String, String> serverVersionen() {
         BrueckenKanal kanal = brueckenKanal;
         if (kanal == null) {
-            return Map.of();
+            return Map.of("Brückenkanal", "unbekannt");
         }
         try {
             Map<String, String> versionen = kanal.bridgeVersionen();
-            return versionen == null ? Map.of() : versionen;
+            return versionen == null ? Map.of("Serverliste", "unbekannt") : versionen;
         } catch (Exception e) {
             LOG.debug("Bridge-Versionen konnten nicht gelesen werden.", e);
-            return Map.of();
+            return Map.of("Serverliste", "unbekannt");
         }
     }
 
+    static String fehlendeServer(Map<String, String> versionen, String proxyVersion) {
+        var namen = new java.util.ArrayList<String>();
+        if (proxyVersion == null || proxyVersion.isBlank() || "unbekannt".equalsIgnoreCase(proxyVersion)) {
+            namen.add("Proxy");
+        }
+        versionen.forEach((name, version) -> {
+            if (version == null || version.isBlank() || "unbekannt".equalsIgnoreCase(version)) {
+                namen.add(name);
+            }
+        });
+        namen.sort(String.CASE_INSENSITIVE_ORDER);
+        return String.join(", ", namen);
+    }
     static String abweichendeServer(Map<String, String> versionen, String proxyVersion) {
         if (versionen == null || versionen.isEmpty()) {
             return "";
@@ -176,86 +238,67 @@ public final class VelocityUpdateBefehl extends PunishCommand {
         return wert;
     }
 
-    private void wendeAnAsync(BefehlsSender sender, boolean bestaetigt) {
+    private void wendeAnAsync(BefehlsSender sender, boolean direkt, String bestaetigteVersion, String vorschauId) {
         if (!laeuft.compareAndSet(false, true)) {
             messageService.senden(sender, MessageKeys.UPDATE_LAEUFT_BEREITS);
-            return;
-        }
-        if (bestaetigungNoetig() && !bestaetigt) {
-            laeuft.set(false);
-            messageService.senden(sender, MessageKeys.UPDATE_BESTAETIGUNG_NOETIG,
-                    Map.of("version", letzteRemoteVersion.isBlank() ? "unbekannt" : letzteRemoteVersion));
             return;
         }
         try {
             taskScheduler.aufgabeAsync(() -> {
                 try {
-                    taskScheduler.aufgabe(() -> messageService.senden(sender, MessageKeys.UPDATE_START));
-                    HangarUpdateService.ReleaseInfo info = pruefeGithub(konfiguration, httpAbruf);
-                    letzteRemoteVersion = info.version();
+                    Quelle quelle = quelle(konfiguration);
+                    var http = httpAbruf;
+                    pruefeAusfuehrung(sender, quelle);
+                    Vorschau vorschau = bestaetigteVersion == null ? null
+                            : liesVorschau(sender, bestaetigteVersion, vorschauId);
+                    HangarUpdateService.ReleaseInfo info = quelle.pruefe(http);
+                    pruefeAusfuehrung(sender, quelle);
+                    letzteAbfrage = new Abfrage(quelle, info.version(), java.time.Instant.now());
                     String aktuell = aktuelleVersion();
                     boolean proxyUpdate = UpdateVergleich.neuerVerfuegbar(aktuell, info.version());
-                    if (!proxyUpdate && !normalisiereVersion(aktuell).equals(normalisiereVersion(info.version()))) {
-                        taskScheduler.aufgabe(() -> messageService.senden(sender, MessageKeys.UPDATE_AKTUELL,
-                                Map.of("version", aktuell)));
+                    if (!proxyUpdate && !UpdateJarPruefung.gleicheVersion(aktuell, info.version())) {
+                        vorschauen.remove(sender.abstandsSchluessel());
+                        if (vorschau != null) {
+                            throw new IllegalStateException("Das vorgesehene Update ist nicht mehr verfügbar. "
+                                    + "Erneut /punish-update check ausführen.");
+                        }
+                    taskScheduler.aufgabe(() -> messageService.senden(sender, MessageKeys.UPDATE_PUSH_FERTIG,
+                            Map.of("version", info.version(), "detail", "Proxy " + aktuell
+                                    + " bleibt installiert. Kein Rückschritt. Backend-Stand mit /punish-update status prüfen.")));
                         return;
                     }
-                    byte[] velocity = null;
-                    byte[] bridge = null;
-                    byte[] bridge121 = null;
-                    ArtefaktZuordnung zuordnung = new ArtefaktZuordnung();
-                    for (HangarUpdateService.Artefakt artefakt : info.downloads()) {
-                        String dateiname = artefakt.dateiname() == null ? "" : artefakt.dateiname().toLowerCase(Locale.ROOT);
-                        String url = artefakt.url();
-                        if (url == null || url.isBlank()) {
-                            continue;
-                        }
-                        if (artefakt.sha256() == null || artefakt.sha256().isBlank()) {
-                            throw new IllegalStateException("Update abgelehnt: kein SHA-256 für "
-                                    + dateiname + " (GitHub-Antwort unvollständig).");
-                        }
-                        byte[] daten = httpAbruf.ladeBytes(url, MAX_JAR_BYTES);
-                        String hash = UpdateVerteilung.hashStill(daten);
-                        if (!hash.equalsIgnoreCase(artefakt.sha256().trim())) {
-                            throw new IllegalStateException("SHA-256 weicht ab (" + dateiname + ").");
-                        }
-                        switch (zuordnung.nimm(artefakt)) {
-                            case "velocity" -> {
-                                if (velocity != null) {
-                                    throw new IllegalStateException(
-                                            "Update abgelehnt: doppeltes Velocity-Artefakt.");
-                                }
-                                velocity = daten;
+                    boolean geaendert = vorschau != null
+                            && (!quelle.equals(vorschau.quelle()) || !info.equals(vorschau.release()));
+                    if (geaendert || (vorschau == null && !direkt && bestaetigungNoetig())) {
+                        Vorschau neu = merkeVorschau(sender, quelle, info);
+                        taskScheduler.aufgabe(() -> {
+                            if (geaendert) {
+                                messageService.senden(sender, MessageKeys.UPDATE_FEHLER,
+                                        Map.of("detail", "Das Update-Angebot hat sich seit der Vorschau geändert."));
                             }
-                            case "bridge" -> {
-                                if (bridge != null) {
-                                    throw new IllegalStateException(
-                                            "Update abgelehnt: doppeltes Bridge-Artefakt.");
-                                }
-                                bridge = daten;
-                            }
-                            case "bridge-1.21" -> {
-                                if (bridge121 != null) {
-                                    throw new IllegalStateException(
-                                            "Update abgelehnt: doppeltes Bridge-1.21-Artefakt.");
-                                }
-                                bridge121 = daten;
-                            }
-                            default -> throw new IllegalStateException(
-                                    "Update abgelehnt: unbekanntes Artefakt.");
-                        }
+                            sendeVorschau(sender, neu);
+                        });
+                        return;
                     }
-                    if (velocity == null || bridge == null || bridge121 == null) {
-                        throw new IllegalStateException(
-                                "Update abgelehnt: Das GitHub Release muss Velocity und beide Bridge-Varianten enthalten.");
+                    taskScheduler.aufgabe(() -> messageService.senden(sender, MessageKeys.UPDATE_START));
+                    Map<String, byte[]> downloads = ladeGepruefteArtefakte(info, http);
+                    pruefeAusfuehrung(sender, quelle);
+                    if (vorschau != null && vorschau.abgelaufen()) {
+                        throw new IllegalStateException("Update-Vorschau ist abgelaufen. Erneut /punish-update check ausführen.");
                     }
                     if (proxyUpdate) {
-                        ersetzeEigeneJar(velocity, info.version());
+                        ersetzeEigeneJar(downloads.get("velocity"), info.version(), aktuell);
+                    } else {
+                        Path jar = eigeneJarFallsVorhanden();
+                        if (jar != null) {
+                            ProxyUpdateStaging.pruefeVorVerteilung(jar, info.version());
+                        }
                     }
+                    vorschauen.remove(sender.abstandsSchluessel());
                     UpdateVerteilung verteilung = updateVerteilung;
                     BrueckenKanal kanal = brueckenKanal;
-                    if (verteilung != null && (bridge != null || bridge121 != null)) {
-                        verteilung.legeAb(info.version(), bridge, bridge121);
+                    if (verteilung != null) {
+                        verteilung.legeAb(info.version(), downloads.get("bridge"), downloads.get("bridge-1.21"));
                         try {
                             taskScheduler.aufgabe(() -> messageService.senden(sender, MessageKeys.UPDATE_PUSH_LAUFEND,
                                     Map.of("version", info.version())));
@@ -289,56 +332,123 @@ public final class VelocityUpdateBefehl extends PunishCommand {
         }
     }
 
+    private Vorschau merkeVorschau(BefehlsSender sender, Quelle quelle, HangarUpdateService.ReleaseInfo info) {
+        vorschauen.values().removeIf(Vorschau::abgelaufen);
+        vorschauen.remove(sender.abstandsSchluessel());
+        if (vorschauen.size() >= MAX_VORSCHAUEN) {
+            vorschauen.pollFirstEntry();
+        }
+        var vorschau = new Vorschau(quelle, info, UUID.randomUUID(), System.nanoTime());
+        vorschauen.put(sender.abstandsSchluessel(), vorschau);
+        return vorschau;
+    }
+
+    private Vorschau liesVorschau(BefehlsSender sender, String version, String id) {
+        Vorschau vorschau = vorschauen.get(sender.abstandsSchluessel());
+        if (vorschau == null || vorschau.abgelaufen()
+                || !((version.isEmpty() && id.isEmpty())
+                || (UpdateJarPruefung.gleicheVersion(version, vorschau.release().version())
+                && vorschau.id().toString().equals(id)))) {
+            throw new IllegalStateException("Diese Update-Vorschau ist nicht mehr gültig. "
+                    + "Erneut /punish-update check ausführen.");
+        }
+        return vorschau;
+    }
+
+    private static void sendeVorschau(BefehlsSender sender, Vorschau vorschau) {
+        String version = vorschau.release().version();
+        String befehl = "/punish-update confirm " + version + " " + vorschau.id();
+        sender.nachricht(Component.text("Update auf " + version + " bestätigen", NamedTextColor.YELLOW)
+                .clickEvent(ClickEvent.runCommand(befehl))
+                .append(Component.text(" oder /punish-update confirm eingeben.", NamedTextColor.GRAY)));
+    }
+
+    private void pruefeAusfuehrung(BefehlsSender sender, Quelle quelle) {
+        if (!sender.hatRecht(recht())) {
+            throw new IllegalStateException("Die Berechtigung für das Update fehlt.");
+        }
+        if (!quelle.equals(quelle(konfiguration))) {
+            throw new IllegalStateException("Die Update-Quelle hat sich geändert. Erneut /punish-update check ausführen.");
+        }
+    }
+
+    private static Map<String, byte[]> ladeGepruefteArtefakte(HangarUpdateService.ReleaseInfo info,
+                                                            HangarUpdateService.HttpAbruf http) throws Exception {
+        Map<String, byte[]> downloads = new LinkedHashMap<>();
+        var zuordnung = new ArtefaktZuordnung();
+        for (var artefakt : info.downloads()) {
+            String variante = zuordnung.nimm(artefakt);
+            if (downloads.containsKey(variante)) {
+                throw new IOException("Doppeltes Update-Artefakt für " + variante + ".");
+            }
+            byte[] daten = http.ladeBytes(artefakt.url(), MAX_JAR_BYTES);
+            if (daten == null || daten.length < 1 || daten.length > MAX_JAR_BYTES
+                    || !UpdateVerteilung.hashStill(daten).equalsIgnoreCase(artefakt.sha256())) {
+                throw new IOException("SHA-256 oder Größe des Downloads stimmt nicht (" + variante + ").");
+            }
+            UpdateJarPruefung.pruefe(daten, variante, info.version());
+            downloads.put(variante, daten);
+        }
+        if (downloads.size() != 3) {
+            throw new IOException("Das GitHub-Release enthält unvollständige Update-Artefakte.");
+        }
+        return downloads;
+    }
+
     private void sendeStatus(BefehlsSender sender) {
         String aktuell = aktuelleVersion();
-        String remote = letzteRemoteVersion.isBlank() ? "unbekannt" : letzteRemoteVersion;
-        Map<String, String> bruecken = Map.of();
-        Map<String, String> varianten = Map.of();
-        Map<String, Boolean> quittungen = Map.of();
+        var abfrage = letzteAbfrage;
+        var quelle = quelle(konfiguration);
+        String remote = abfrage == null || !quelle.equals(abfrage.quelle()) ? "unbekannt"
+                : abfrage.version() + " (" + abfrage.zeit() + ")";
+        Map<String, BridgeMeldungen.Ansicht> bruecken = Map.of();
+        Map<String, String> quittungen = Map.of();
         BrueckenKanal kanal = brueckenKanal;
         if (kanal != null) {
             try {
-                bruecken = kanal.bridgeVersionen();
+                bruecken = kanal.bridgeStaende();
             } catch (Exception e) {
-                LOG.debug("Bridge-Versionen konnten nicht gelesen werden.", e);
-            }
-            try {
-                varianten = kanal.bridgeVarianten();
-            } catch (Exception e) {
-                LOG.debug("Bridge-Varianten konnten nicht gelesen werden.", e);
+                LOG.debug("Bridge-Stand konnte nicht gelesen werden.", e);
             }
         }
         UpdateVerteilung verteilung = updateVerteilung;
         if (verteilung != null) {
             try {
-                quittungen = verteilung.quittungen();
+                quittungen = verteilung.status();
             } catch (Exception e) {
                 LOG.debug("Update-Quittungen konnten nicht gelesen werden.", e);
             }
         }
         StringBuilder detail = new StringBuilder("Proxy=").append(aktuell)
-                .append(", Remote=").append(remote)
-                .append(", Proxy-Start-Hook=").append(startHookAktiv() ? "aktiv" : "fehlt");
+                .append(", Quelle=").append(quelle.repository()).append(" (").append(quelle.kanal()).append(")")
+                .append(", Proxy-Start-Hook=").append(startHookAktiv() ? "aktiv" : "fehlt")
+                .append(", Proxy-Auftrag=").append(pendingStatus());
         if (!bruecken.isEmpty()) {
             var teile = new java.util.ArrayList<String>();
             for (var eintrag : bruecken.entrySet()) {
-                String v = varianten.getOrDefault(eintrag.getKey(), "?");
-                teile.add(eintrag.getKey() + "=" + eintrag.getValue() + "[" + v + "]");
+                var stand = eintrag.getValue();
+                teile.add(eintrag.getKey() + "=" + stand.version() + " [" + stand.variante() + ", "
+                        + stand.detail() + "]");
             }
             teile.sort(String.CASE_INSENSITIVE_ORDER);
             detail.append(", ").append(String.join(", ", teile));
+        } else {
+            detail.append(", kein Backend-Stand verfügbar");
         }
         if (!quittungen.isEmpty()) {
-            detail.append(", Quittungen=").append(quittungen);
+            detail.append(", Verteilung=").append(quittungen);
         }
-        messageService.senden(sender, MessageKeys.UPDATE_PUSH_FERTIG,
-                Map.of("version", remote, "detail", detail.toString()));
+        taskScheduler.aufgabe(() -> messageService.senden(sender, MessageKeys.UPDATE_PUSH_FERTIG,
+                Map.of("version", remote, "detail", detail.toString())));
     }
 
     static HangarUpdateService.ReleaseInfo pruefeGithub(VelocityKonfiguration config,
                                                         HangarUpdateService.HttpAbruf http) throws Exception {
-        return de.lightrixx.punish.update.GithubUpdateService.pruefe(config.updateGithubRepository(),
-                !"Release".equalsIgnoreCase(config.updateChannel()), http);
+        return quelle(config).pruefe(http);
+    }
+
+    private static Quelle quelle(VelocityKonfiguration config) {
+        return new Quelle(config.updateGithubRepository(), config.updateChannel());
     }
 
     private String aktuelleVersion() {
@@ -380,20 +490,22 @@ public final class VelocityUpdateBefehl extends PunishCommand {
         }
     }
 
-    private void ersetzeEigeneJar(byte[] daten, String version) {
-        try {
-            var bereit = bereiteInstallationVor(eigeneJar(), daten, version);
-            LOG.info("Velocity-Update {} für den nächsten Start vorgemerkt ({}). "
-                    + "Startbefehl: 'sh plugins/update-pending/apply-update.sh java ...'.",
-                    version, bereit);
-        } catch (Exception e) {
-            throw new IllegalStateException("Velocity-Update konnte nicht bereitgestellt werden.", e);
+    private static void ersetzeEigeneJar(byte[] daten, String version, String aktuell) throws Exception {
+        Path jar = eigeneJarFallsVorhanden();
+        if (jar == null) {
+            throw new IOException("Eigene Plugin-JAR nicht gefunden.");
         }
+        Path bereit = ProxyUpdateStaging.bereiteVor(jar, daten, version, aktuell);
+        LOG.info("Velocity-Update {} für den nächsten Start vorgemerkt ({}). "
+                + "Startbefehl: 'sh plugins/update-pending/apply-update.sh java ...'.", version, bereit);
     }
 
     static void richteStartHookEin() {
         try {
-            richteStartHookEin(eigeneJar().getParent());
+            Path jar = eigeneJarFallsVorhanden();
+            if (jar != null) {
+                ProxyUpdateStaging.richteStartHookEin(jar.getParent());
+            }
         } catch (Exception e) {
             LOG.warn("Start-Hook für automatische Proxy-Updates konnte nicht eingerichtet werden.", e);
         }
@@ -403,139 +515,30 @@ public final class VelocityUpdateBefehl extends PunishCommand {
         return "1".equals(System.getenv("PUNISH_UPDATE_START_HOOK"));
     }
 
-    private static java.nio.file.Path eigeneJar() throws Exception {
+    private static Path eigeneJarFallsVorhanden() throws Exception {
         var quelle = VelocityUpdateBefehl.class.getProtectionDomain().getCodeSource();
         if (quelle == null || quelle.getLocation() == null) {
-            throw new IllegalStateException("Eigene JAR-Position unbekannt.");
+            throw new IOException("Eigene JAR-Position unbekannt.");
         }
-        var jar = java.nio.file.Paths.get(quelle.getLocation().toURI()).toAbsolutePath();
-        if (!java.nio.file.Files.isRegularFile(jar) || !jar.getFileName().toString().endsWith(".jar")) {
-            throw new IllegalStateException("Eigene Plugin-JAR nicht gefunden.");
+        Path jar = Path.of(quelle.getLocation().toURI()).toAbsolutePath();
+        if (Files.isDirectory(jar) && !jar.getFileName().toString().endsWith(".jar")) {
+            return null;
+        }
+        if (!Files.isRegularFile(jar, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                || !jar.getFileName().toString().endsWith(".jar")) {
+            throw new IOException("Eigene Plugin-JAR nicht gefunden.");
         }
         return jar;
     }
 
-    static java.nio.file.Path bereiteInstallationVor(java.nio.file.Path jar, byte[] daten, String version)
-            throws java.io.IOException {
-        var datei = Objects.requireNonNull(jar, "Die Plugin-JAR darf nicht null sein.").toAbsolutePath();
-        String name = datei.getFileName().toString();
-        if (!java.nio.file.Files.isRegularFile(datei) || !name.endsWith(".jar")
-                || name.startsWith(".") || name.contains("\\") || name.contains("\n") || name.contains("\r")) {
-            throw new java.io.IOException("Ungültige Position der installierten Plugin-JAR.");
-        }
-        richteStartHookEin(datei.getParent());
-        var bereit = legeUpdateBereit(datei.getParent(), daten, version);
-        var auftrag = bereit.getParent().resolve("install.txt");
-        var teil = auftrag.resolveSibling("install.txt.part");
-        java.nio.file.Files.writeString(teil, name + "\n" + bereit.getFileName() + "\n"
-                + UpdateVerteilung.hashStill(daten) + "\n");
-        verschiebeAtomar(teil, auftrag);
-        return bereit;
-    }
-
-    static void richteStartHookEin(java.nio.file.Path ordner) throws java.io.IOException {
-        var updates = ordner.resolve("update-pending");
-        java.nio.file.Files.createDirectories(updates);
-        var skript = updates.resolve("apply-update.sh");
-        var teil = updates.resolve("apply-update.sh.part");
-        java.nio.file.Files.writeString(teil, """
-                #!/bin/sh
-                set -eu
-                start_ordner=$PWD
-                cd -- "$(dirname -- "$0")"
-                fehler() {
-                    printf '%s\\n' "[PunishSystem] Update abgebrochen: $*" >&2
-                    exit 1
-                }
-                starte_proxy() {
-                    cd -- "$start_ordner"
-                    [ "$#" -gt 0 ] || exit 0
-                    export PUNISH_UPDATE_START_HOOK=1
-                    exec "$@"
-                }
-                [ -f install.txt ] || starte_proxy "$@"
-                {
-                    IFS= read -r ziel || fehler 'Zieldatei fehlt.'
-                    IFS= read -r bereit || fehler 'Update-Datei fehlt.'
-                    IFS= read -r hash || fehler 'Pruefsumme fehlt.'
-                    if IFS= read -r rest; then
-                        fehler 'Ungueltiger Installationsauftrag.'
-                    fi
-                } < install.txt
-                for name in "$ziel" "$bereit"; do
-                    case "$name" in
-                        ''|.*|*/*|*\\\\*) fehler 'Ungueltiger JAR-Dateiname.' ;;
-                        *.jar) ;;
-                        *) fehler 'Ungueltiger JAR-Dateiname.' ;;
-                    esac
-                done
-                case "$bereit" in
-                    PunishSystemVelocity-*-velocity.jar) ;;
-                    *) fehler 'Unbekannte Update-Datei.' ;;
-                esac
-                [ "${#hash}" -eq 64 ] || fehler 'Ungueltige SHA-256-Pruefsumme.'
-                case "$hash" in *[!0-9a-f]*) fehler 'Ungueltige SHA-256-Pruefsumme.' ;; esac
-                [ -f "../$ziel" ] && [ ! -L "../$ziel" ] || fehler 'Installierte JAR fehlt oder ist ein Symlink.'
-                pruefe_hash() {
-                    ist=$(sha256sum -- "$1") || return 1
-                    [ "${ist%% *}" = "$hash" ]
-                }
-                if [ ! -f "$bereit" ]; then
-                    pruefe_hash "../$ziel" || fehler 'Vorgemerkte Update-Datei fehlt.'
-                    rm -- install.txt
-                    starte_proxy "$@"
-                fi
-                [ ! -L "$bereit" ] || fehler 'Update-Datei ist ein Symlink.'
-                pruefe_hash "$bereit" || fehler 'SHA-256-Pruefsumme stimmt nicht.'
-                [ ! -L previous.jar.bak ] || fehler 'Sicherung ist ein Symlink.'
-                [ ! -e previous.jar.bak ] || [ -f previous.jar.bak ] || fehler 'Sicherung ist keine normale Datei.'
-                cp -- "../$ziel" previous.jar.bak
-                mv -f -- "$bereit" "../$ziel"
-                rm -- install.txt
-                printf '%s\\n' '[PunishSystem] Proxy-Update installiert. Bisherige JAR: plugins/update-pending/previous.jar.bak'
-                starte_proxy "$@"
-                """);
-        verschiebeAtomar(teil, skript);
-    }
-
-    private static void verschiebeAtomar(java.nio.file.Path quelle, java.nio.file.Path ziel)
-            throws java.io.IOException {
+    private static String pendingStatus() {
         try {
-            java.nio.file.Files.move(quelle, ziel, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            java.nio.file.Files.move(quelle, ziel, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Path jar = eigeneJarFallsVorhanden();
+            return jar == null ? "unbekannt" : ProxyUpdateStaging.pendingStatus(jar);
+        } catch (Exception e) {
+            LOG.debug("Proxy-Auftrag konnte nicht verifiziert werden.", e);
+            return "gesperrt (" + e.getMessage() + ")";
         }
-    }
-
-    static java.nio.file.Path legeUpdateBereit(java.nio.file.Path ordner, byte[] daten,
-                                               String version) throws java.io.IOException {
-        Objects.requireNonNull(ordner, "Der Ordner darf nicht null sein.");
-        Objects.requireNonNull(daten, "Die Daten dürfen nicht null sein.");
-        String sicher = version == null ? "unbekannt"
-                : version.trim().replaceAll("[^A-Za-z0-9._+-]", "_");
-        if (sicher.isBlank()) {
-            sicher = "unbekannt";
-        }
-        if (sicher.length() > 64) {
-            sicher = sicher.substring(0, 64);
-        }
-        java.nio.file.Path zielOrdner = ordner.resolve("update-pending");
-        java.nio.file.Files.createDirectories(zielOrdner);
-        java.nio.file.Path ziel = zielOrdner.resolve("PunishSystemVelocity-" + sicher + "-velocity.jar");
-        java.nio.file.Path teil = zielOrdner.resolve(ziel.getFileName() + ".part");
-        java.nio.file.Files.write(teil, daten);
-        String hash = UpdateVerteilung.hashStill(java.nio.file.Files.readAllBytes(teil));
-        if (!hash.equalsIgnoreCase(UpdateVerteilung.hashStill(daten))) {
-            try {
-                java.nio.file.Files.deleteIfExists(teil);
-            } catch (Exception ignored) {
-                LOG.debug("Unvollständige .part-Datei konnte nicht gelöscht werden.", ignored);
-            }
-            throw new IllegalStateException("Update-Datei unvollständig geschrieben.");
-        }
-        verschiebeAtomar(teil, ziel);
-        return ziel;
     }
 
     private static String kurz(Exception e) {

@@ -324,11 +324,11 @@ public final class LuckPermsZugang {
     private static boolean checkCachedPermission(Object user, String permission) throws Exception {
         Object cachedData = invoke(user, "getCachedData");
         if (cachedData == null) {
-            return false;
+            throw new IllegalStateException("LuckPerms liefert keine Cache-Daten.");
         }
         Object permissionData = invoke(cachedData, "getPermissionData");
         if (permissionData == null) {
-            return false;
+            throw new IllegalStateException("LuckPerms liefert keine Berechtigungsdaten.");
         }
         Object result = null;
         try {
@@ -337,16 +337,18 @@ public final class LuckPermsZugang {
             try {
                 result = invoke(permissionData, "permissionValue", new Class[]{String.class}, permission);
             } catch (NoSuchMethodException ex) {
-                LOG.debug("Keine passende Permission-Abfrage in LuckPerms API gefunden.", ex);
-                return false;
+                throw new IllegalStateException("Keine passende Permission-Abfrage in LuckPerms gefunden.", ex);
             }
         }
         if (result == null) {
-            return false;
+            throw new IllegalStateException("LuckPerms liefert keinen Berechtigungsstatus.");
         }
         Method asBoolean = result.getClass().getMethod("asBoolean");
         Object bool = asBoolean.invoke(result);
-        return Boolean.TRUE.equals(bool);
+        if (!(bool instanceof Boolean wert)) {
+            throw new IllegalStateException("Ungültiger Berechtigungsstatus von LuckPerms.");
+        }
+        return wert;
     }
 
     private static Optional<Object> loadUserBlocking(Object userManager, UUID uuid) {
@@ -359,6 +361,10 @@ public final class LuckPermsZugang {
             @SuppressWarnings("unchecked")
             CompletableFuture<Object> future = (CompletableFuture<Object>) futureObj;
             return Optional.ofNullable(future.get(LOAD_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOG.debug("LuckPerms-Abfrage für {} unterbrochen.", uuid);
+            return Optional.empty();
         } catch (java.util.concurrent.TimeoutException e) {
             LOG.debug("LuckPerms loadUser Timeout für {} nach {}ms", uuid, LOAD_TIMEOUT_MS);
             return Optional.empty();

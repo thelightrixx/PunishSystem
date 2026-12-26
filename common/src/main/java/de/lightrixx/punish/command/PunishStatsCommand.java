@@ -15,6 +15,8 @@ import de.lightrixx.punish.service.ProtectionService;
 import de.lightrixx.punish.service.ReportService;
 import de.lightrixx.punish.storage.PlayerCache;
 import de.lightrixx.punish.util.TimeParser;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -93,21 +95,21 @@ public final class PunishStatsCommand extends PunishCommand {
         long grenze = ZEITRAUM_ALLE.equalsIgnoreCase(zeitraum) ? 0L : jetzt - seit;
 
         Map<String, Zaehler> zaehler = new LinkedHashMap<>();
+        boolean verlaufVerfuegbar = true;
+        boolean reportsVerfuegbar = reportService != null;
         try {
-            List<HistoryEntry> verlauf = historyService.findeAlle();
-            for (HistoryEntry eintrag : verlauf) {
-                if (eintrag == null || eintrag.zeitstempel() < grenze) {
-                    continue;
-                }
+            historyService.fuerJedenSeit(grenze, eintrag -> {
                 String staff = eintrag.ausfuehrer();
                 if (staff == null || staff.isBlank()) {
-                    continue;
+                    return;
                 }
                 Zaehler ziel = zaehler.computeIfAbsent(staff.toLowerCase(Locale.ROOT),
                         schluessel -> new Zaehler(staff));
                 zaehleHistory(ziel, eintrag.typ());
-            }
+            });
         } catch (Exception e) {
+            verlaufVerfuegbar = false;
+            zaehler.clear();
             LOG.warn("Team-Statistik konnte den Verlauf nicht laden.", e);
         }
         try {
@@ -125,6 +127,8 @@ public final class PunishStatsCommand extends PunishCommand {
                 }
             }
         } catch (Exception e) {
+            reportsVerfuegbar = false;
+            zaehler.values().forEach(ziel -> ziel.reports = 0);
             LOG.warn("Team-Statistik konnte die Reports nicht laden.", e);
         }
 
@@ -140,9 +144,16 @@ public final class PunishStatsCommand extends PunishCommand {
         ausgabe.sort(Comparator.comparingInt(Zaehler::gesamt).reversed()
                 .thenComparing(zaehlerEintrag -> zaehlerEintrag.name, String.CASE_INSENSITIVE_ORDER));
 
-        List<net.kyori.adventure.text.Component> zeilen = new ArrayList<>();
+        List<Component> zeilen = new ArrayList<>();
         zeilen.add(messageService.komponente(MessageKeys.PUNISH_STATS_KOPF,
                 Map.of("zeitraum", zeitraum)));
+        zeilen.add(Component.text("Die Statistik zählt geladene Verlaufseinträge und enthält keine Archive.",
+                NamedTextColor.GRAY));
+        if (!verlaufVerfuegbar || !reportsVerfuegbar) {
+            String fehlend = !verlaufVerfuegbar && !reportsVerfuegbar ? "Verlauf und Reports fehlen."
+                    : !verlaufVerfuegbar ? "Verlauf fehlt." : "Reports fehlen.";
+            zeilen.add(Component.text("Teilstand. " + fehlend, NamedTextColor.YELLOW));
+        }
         if (ausgabe.isEmpty()) {
             zeilen.add(messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATS_LEER,
                     Map.of("zeitraum", zeitraum)));
@@ -150,15 +161,19 @@ public final class PunishStatsCommand extends PunishCommand {
             for (Zaehler eintrag : ausgabe) {
                 zeilen.add(messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATS_ZEILE, Map.of(
                         "staff", eintrag.name,
-                        "banns", String.valueOf(eintrag.banns),
-                        "mutes", String.valueOf(eintrag.mutes),
-                        "timeouts", String.valueOf(eintrag.timeouts),
-                        "warns", String.valueOf(eintrag.warns),
-                        "verstoesse", String.valueOf(eintrag.verstoesse),
-                        "reports", String.valueOf(eintrag.reports))));
+                        "banns", zaehlerText(eintrag.banns, verlaufVerfuegbar),
+                        "mutes", zaehlerText(eintrag.mutes, verlaufVerfuegbar),
+                        "timeouts", zaehlerText(eintrag.timeouts, verlaufVerfuegbar),
+                        "warns", zaehlerText(eintrag.warns, verlaufVerfuegbar),
+                        "verstoesse", zaehlerText(eintrag.verstoesse, verlaufVerfuegbar),
+                        "reports", zaehlerText(eintrag.reports, reportsVerfuegbar))));
             }
         }
         messageService.sendeBlock(sender, zeilen);
+    }
+
+    private static String zaehlerText(int anzahl, boolean verfuegbar) {
+        return verfuegbar ? String.valueOf(anzahl) : "unbekannt";
     }
 
     private boolean istZeitraum(String wert) {

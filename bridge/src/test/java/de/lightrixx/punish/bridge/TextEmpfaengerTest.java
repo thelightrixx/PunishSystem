@@ -72,12 +72,14 @@ class TextEmpfaengerTest {
         dateien.put("messages.yml", "messages:\n  a: b\n".getBytes(StandardCharsets.UTF_8));
         dateien.put("screens.yml", "screens:\n  a: b\n".getBytes(StandardCharsets.UTF_8));
         dateien.put("broadcasts.yml", "broadcasts:\n  a: b\n".getBytes(StandardCharsets.UTF_8));
+        dateien.put("gui.yml", "gui: {}\n".getBytes(StandardCharsets.UTF_8));
         dateien.put("wortliste.txt", "boesewort\n".getBytes(StandardCharsets.UTF_8));
         sendeRunde(dateien);
         empfaenger.empfangeFertig(new Protokoll.TextFertig(Protokoll.textPaketHash(dateien)));
         assertEquals(Boolean.TRUE, quittung.get());
         assertTrue(neuGeladen.get());
-        for (String name : new String[]{"general.yml", "messages.yml", "screens.yml", "broadcasts.yml"}) {
+        assertEquals(Protokoll.textPaketHash(dateien), empfaenger.paketHash());
+        for (String name : new String[]{"general.yml", "messages.yml", "screens.yml", "broadcasts.yml", "gui.yml"}) {
             File cache = new File(new File(datenOrdner, "config-sync"), name);
             assertTrue(cache.isFile(), name);
             assertArrayEquals(dateien.get(name), Files.readAllBytes(cache.toPath()));
@@ -88,9 +90,36 @@ class TextEmpfaengerTest {
     }
 
     @Test
+    void fehlerAmZweitenZielLaesstErsteDateiUnveraendert() throws Exception {
+        var cache = Files.createDirectories(datenOrdner.toPath().resolve("config-sync"));
+        var erste = cache.resolve("general.yml");
+        Files.writeString(erste, "prefix: alt\n");
+        var blockiert = Files.createDirectory(cache.resolve("messages.yml"));
+        Files.writeString(blockiert.resolve("erhalten"), "lokal");
+        Map<String, byte[]> dateien = new LinkedHashMap<>();
+        dateien.put("general.yml", "prefix: neu\n".getBytes(StandardCharsets.UTF_8));
+        dateien.put("messages.yml", "messages: {}\n".getBytes(StandardCharsets.UTF_8));
+        for (String name : new String[]{"screens.yml", "broadcasts.yml", "gui.yml"}) {
+            dateien.put(name, "inhalt: {}\n".getBytes(StandardCharsets.UTF_8));
+        }
+        dateien.put("wortliste.txt", "wort\n".getBytes(StandardCharsets.UTF_8));
+
+        sendeRunde(dateien);
+        empfaenger.empfangeFertig(new Protokoll.TextFertig(Protokoll.textPaketHash(dateien)));
+
+        assertEquals(Boolean.FALSE, quittung.get());
+        assertFalse(neuGeladen.get());
+        assertEquals("prefix: alt\n", Files.readString(erste));
+        assertEquals("lokal", Files.readString(blockiert.resolve("erhalten")));
+    }
+
+    @Test
     void falscherPaketHash_wirdVerworfen() throws Exception {
         Map<String, byte[]> dateien = new LinkedHashMap<>();
         dateien.put("messages.yml", "messages:\n  a: b\n".getBytes(StandardCharsets.UTF_8));
+        for (String name : Protokoll.TEXT_DATEINAMEN) {
+            dateien.putIfAbsent(name, "inhalt: {}\n".getBytes(StandardCharsets.UTF_8));
+        }
         sendeRunde(dateien);
         empfaenger.empfangeFertig(new Protokoll.TextFertig("0".repeat(64)));
         assertEquals(Boolean.FALSE, quittung.get());

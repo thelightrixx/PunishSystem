@@ -15,6 +15,8 @@ public record HistoryEntry(
         String herkunft
 ) {
 
+    public static final String OHNE_GELTUNGSBEREICH = "ohne geltungsbereich";
+
     public HistoryEntry(long id, HistoryType typ, String ausfuehrer, String ziel,
                         String grund, long zeitstempel, Long ablauf, boolean aktiv) {
         this(id, typ, ausfuehrer, ziel, grund, zeitstempel, ablauf, aktiv,
@@ -65,5 +67,9 @@ public record HistoryEntry(
 
     public ServerScope scopeAlsObjekt() {
         return ServerScope.ausSpeicherwert(scope);
+    }
+
+    public String scopeAnzeige() {
+        return OHNE_GELTUNGSBEREICH.equals(scope) ? "ohne Geltungsbereich" : scopeAlsObjekt().anzeige();
     }
 }

@@ -313,11 +313,8 @@ public final class TimeoutService {
             }
             if (timeoutRepository.findeAbdeckend(echteUuid, vorab.scope(),
                     System.currentTimeMillis()).isPresent()) {
-                try {
-                    timeoutRepository.timeoutAufheben(vorabUuid, vorab.scope());
-                } catch (Exception e) {
-                    LOG.debug("Verwaister Vorab-Timeout für {} konnte nicht aufgeräumt werden.", vorabUuid, e);
-                }
+                LOG.warn("Vorab-Timeout und vorhandene Strafe für {} im Bereich {} überschneiden sich. "
+                        + "Beide bleiben erhalten, bitte Laufzeiten und Zuordnung prüfen.", echteUuid, vorab.scope());
                 continue;
             }
             long jetzt = System.currentTimeMillis();
@@ -475,12 +472,19 @@ public final class TimeoutService {
 
     public MassenErgebnis timeoutAlle(long dauerMillis, String grund, String ausfuehrer, UUID ausfuehrerUuid,
                            ServerScope scope, String herkunft, boolean silent) {
+        return timeoutAlle(dauerMillis, grund, ausfuehrer, ausfuehrerUuid, scope, herkunft, silent,
+                kandidaten -> true).orElseThrow();
+    }
+
+    public Optional<MassenErgebnis> timeoutAlle(long dauerMillis, String grund, String ausfuehrer, UUID ausfuehrerUuid,
+                           ServerScope scope, String herkunft, boolean silent,
+                       java.util.function.Predicate<List<UUID>> freigabe) {
         if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(), () -> timeoutAlle(dauerMillis, grund, ausfuehrer, ausfuehrerUuid, scope, herkunft, silent));
+            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(), () -> timeoutAlle(dauerMillis, grund, ausfuehrer, ausfuehrerUuid, scope, herkunft, silent, freigabe));
         }
         if (dauerMillis <= 0) {
             LOG.warn("timeoutAlle: ungültige Dauer {} – Abbruch, kein Spieler im Timeout", dauerMillis);
-            return MassenErgebnis.leer();
+            return Optional.of(MassenErgebnis.leer());
         }
         long jetzt = System.currentTimeMillis();
         long ablaufAm;
@@ -488,7 +492,7 @@ public final class TimeoutService {
             ablaufAm = Math.addExact(jetzt, dauerMillis);
         } catch (ArithmeticException e) {
             LOG.warn("timeoutAlle: Ablauf-Überlauf (jetzt={}, dauer={}) - Abbruch, kein Spieler im Timeout", jetzt, dauerMillis, e);
-            return MassenErgebnis.leer();
+            return Optional.of(MassenErgebnis.leer());
         }
         ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
@@ -509,6 +513,12 @@ public final class TimeoutService {
                 LOG.warn("timeoutAlle: ungültige Eingabedaten für {} – übersprungen.", online.uuid(), e);
             }
         }
+        // Vorschau und Bestätigung prüfen genau die für diesen Aufruf ermittelte Auswahl.
+        // Die Reihenfolge bestimmt bei Überschreiten des Limits die betroffenen Spieler.
+        if (!freigabe.test(kandidaten.stream().map(TimeoutRecord::spielerUuid).toList())) {
+            return Optional.empty();
+        }
+
         int gekuerzt = 0;
         if (kandidaten.size() > Limits.TIMEOUT_ALL_MAX) {
             gekuerzt = kandidaten.size() - Limits.TIMEOUT_ALL_MAX;
@@ -521,7 +531,7 @@ public final class TimeoutService {
             gesetzt = new ArrayList<>(timeoutRepository.timeoutAlleWennFrei(kandidaten));
         } catch (Exception e) {
             LOG.warn("timeoutAlle-Batch fehlgeschlagen (Teile ggf. gesetzt).", e);
-            return MassenErgebnis.leer();
+            return Optional.of(MassenErgebnis.leer());
         }
         for (TimeoutRecord kandidat : kandidaten) {
             if (!gesetzt.contains(kandidat)) {
@@ -529,7 +539,7 @@ public final class TimeoutService {
             }
         }
         if (gesetzt.isEmpty()) {
-            return new MassenErgebnis(0, gekuerzt);
+            return Optional.of(new MassenErgebnis(0, gekuerzt));
         }
         for (TimeoutRecord record : gesetzt) {
             try {
@@ -557,7 +567,7 @@ public final class TimeoutService {
             trenneWennAktuell(record, baueTimeoutScreen(record, jetzt));
         }
         benachrichtige();
-        return new MassenErgebnis(gesetzt.size(), gekuerzt);
+        return Optional.of(new MassenErgebnis(gesetzt.size(), gekuerzt));
     }
 
     public int zaehleTimeoutAlleKandidaten(UUID ausfuehrerUuid) {
@@ -581,26 +591,24 @@ public final class TimeoutService {
 
     public int timeoutAufhebenAlle(String grund, String ausfuehrer, String herkunft, ServerScope scopeFilter,
                                    boolean silent) {
+        return timeoutAufhebenAlle(grund, ausfuehrer, herkunft, scopeFilter, silent, eintraege -> true).orElseThrow();
+    }
+
+    public java.util.OptionalInt timeoutAufhebenAlle(String grund, String ausfuehrer, String herkunft,
+            ServerScope scopeFilter, boolean silent, java.util.function.Predicate<List<TimeoutRecord>> freigabe) {
         if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(), () -> timeoutAufhebenAlle(grund, ausfuehrer, herkunft, scopeFilter, silent));
+            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(),
+                    () -> timeoutAufhebenAlle(grund, ausfuehrer, herkunft, scopeFilter, silent, freigabe));
         }
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
-        Collection<TimeoutRecord> alle;
-        try {
-            alle = List.copyOf(timeoutRepository.alle());
-        } catch (Exception e) {
-            LOG.warn("untimeout-all: Timeout-Scan fehlgeschlagen.", e);
-            return 0;
+        var alle = timeoutRepository.alle().stream()
+                .filter(eintrag -> scopeFilter == null || scopeFilter.equals(eintrag.scope())).toList();
+        if (!freigabe.test(alle)) {
+            return java.util.OptionalInt.empty();
         }
         List<TimeoutRecord> entfernt = new ArrayList<>();
         for (TimeoutRecord kandidat : alle) {
-            if (kandidat == null) {
-                continue;
-            }
-            if (scopeFilter != null && !kandidat.scope().equals(scopeFilter)) {
-                continue;
-            }
             try {
                 Optional<TimeoutRecord> weg = timeoutRepository.timeoutAufheben(
                         kandidat.spielerUuid(), kandidat.scope());
@@ -621,7 +629,7 @@ public final class TimeoutService {
         if (entfernt.isEmpty()) {
             LOG.info("untimeout-all von '{}' ohne Treffer (Scope: {}).", ausfuehrer,
                     scopeFilter == null ? "alle" : scopeFilter.anzeige());
-            return 0;
+            return java.util.OptionalInt.of(0);
         }
         Map<String, String> platzhalter = new HashMap<>();
         platzhalter.put("ausfuehrer", ausfuehrer);
@@ -636,7 +644,7 @@ public final class TimeoutService {
                         + (scopeFilter == null ? "" : ", Scope: " + scopeFilter.anzeige()),
                 scopeFilter == null ? ServerScope.unbekannt() : scopeFilter, herkunftNorm);
         benachrichtige();
-        return entfernt.size();
+        return java.util.OptionalInt.of(entfernt.size());
     }
 
     public Optional<TimeoutRecord> bearbeiten(UUID zielUuid, String zielName, long dauerMillis,
@@ -648,8 +656,15 @@ public final class TimeoutService {
     public Optional<TimeoutRecord> bearbeiten(UUID zielUuid, String zielName, long dauerMillis,
                                               String grund, String ausfuehrer,
                                               ServerScope scopeSelektor, String herkunft, boolean silent) {
+        return bearbeiten(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent, null);
+    }
+
+    public Optional<TimeoutRecord> bearbeiten(UUID zielUuid, String zielName, long dauerMillis,
+                                              String grund, String ausfuehrer,
+                                              ServerScope scopeSelektor, String herkunft, boolean silent,
+                                          TimeoutRecord erwartet) {
         if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(), () -> bearbeiten(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent));
+            return SpeicherTransaktion.ausfuehren(timeoutRepository.ioExecutor(), () -> bearbeiten(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent, erwartet));
         }
         Objects.requireNonNull(scopeSelektor, "Der Scope-Selektor darf nicht null sein.");
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
@@ -679,7 +694,7 @@ public final class TimeoutService {
 
         Optional<TimeoutRecord> alt = timeoutRepository.finden(zielUuid, scopeSelektor)
                 .filter(eintrag -> eintrag.istAktiv(jetzt));
-        if (alt.isEmpty()) {
+        if (alt.isEmpty() || (erwartet != null && !erwartet.equals(alt.get()))) {
             return Optional.empty();
         }
         TimeoutRecord neu = new TimeoutRecord(zielUuid, zielName,

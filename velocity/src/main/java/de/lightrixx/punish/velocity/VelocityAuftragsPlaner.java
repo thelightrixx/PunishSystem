@@ -25,6 +25,18 @@ public final class VelocityAuftragsPlaner implements AuftragsPlaner {
             Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final AtomicBoolean geschlossen = new AtomicBoolean(false);
 
+    private final java.util.concurrent.locks.ReentrantReadWriteLock laufend =
+            new java.util.concurrent.locks.ReentrantReadWriteLock(true);
+
+    private void ausfuehrenWennOffen(Runnable auftrag) {
+        laufend.readLock().lock();
+        try {
+            if (!geschlossen.get()) { auftrag.run(); }
+        } finally {
+            laufend.readLock().unlock();
+        }
+    }
+
     public VelocityAuftragsPlaner(ProxyServer proxy, Object plugin) {
         this.proxy = Objects.requireNonNull(proxy, "Der Proxy darf nicht null sein.");
         this.plugin = Objects.requireNonNull(plugin, "Das Plugin darf nicht null sein.");
@@ -55,7 +67,7 @@ public final class VelocityAuftragsPlaner implements AuftragsPlaner {
                                 AtomicBoolean erledigt) {
         return () -> {
             try {
-                original.run();
+                ausfuehrenWennOffen(original);
             } catch (Throwable ex) {
                 if (ex instanceof InterruptedException) {
                     Thread.currentThread().interrupt();
@@ -121,7 +133,7 @@ public final class VelocityAuftragsPlaner implements AuftragsPlaner {
         pruefeOffen();
         ScheduledTask task = proxy.getScheduler().buildTask(plugin, () -> {
             try {
-                auftrag.run();
+                ausfuehrenWennOffen(auftrag);
             } catch (Throwable ex) {
                 if (ex instanceof InterruptedException) {
                     Thread.currentThread().interrupt();
@@ -146,7 +158,19 @@ public final class VelocityAuftragsPlaner implements AuftragsPlaner {
                 LOG.debug("Task-Abbruch beim AlleAbbrechen fehlgeschlagen.", e);
             }
         }
-        LOG.debug("Alle Velocity-Tasks terminiert");
+        // cancel() beendet einen schon laufenden Callback nicht. Warte vor dem
+        // Schließen von IO und Pool. Ein Callback darf nicht auf sich selbst warten.
+        if (laufend.getReadHoldCount() > 0) { return; }
+        try {
+            if (laufend.writeLock().tryLock(10, TimeUnit.SECONDS)) {
+                laufend.writeLock().unlock();
+            } else {
+                LOG.warn("Laufende Velocity-Aufträge nach zehn Sekunden noch nicht beendet.");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOG.warn("Warten auf laufende Velocity-Aufträge unterbrochen.", e);
+        }
     }
 
     @Override

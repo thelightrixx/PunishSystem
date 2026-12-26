@@ -61,6 +61,17 @@ class StrafkatalogBefehlTest {
                 new StrafkatalogBefehl.Dienste(warn, mute, mock(TimeoutService.class), mock(BanService.class), mock(FreezeService.class)));
     }
 
+    @Test
+    void proxyLaesstVorschauUndBestaetigungOhneImplizitenServer() {
+        var token = vorschlagen();
+        var args = VelocityBefehle.zuArgs(sender, "confirm " + token, befehl);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new String[]{"confirm", token}, args);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new String[]{"Spieler", "spam"},
+                VelocityBefehle.zuArgs(sender, "Spieler spam", befehl));
+        befehl.ausfuehren(sender, args);
+        verify(warn).hinzufuegen(eq(ziel), anyString(), anyString(), anyString(), eq(false), eq(sender));
+    }
+
     String vorschlagen() {
         befehl.ausfuehren(sender, new String[]{"Spieler", "spam", "--global"});
         var nachrichten = ArgumentCaptor.forClass(Component.class);

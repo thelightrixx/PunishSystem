@@ -1,13 +1,16 @@
 package de.lightrixx.punish.bridge;
 
+import de.lightrixx.punish.bridge.chatfilter.ChatfilterDateisatz;
 import de.lightrixx.punish.bridge.chatfilter.ChatfilterKonfiguration;
 import de.lightrixx.punish.net.Protokoll;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -25,6 +28,7 @@ public final class TextEmpfaenger {
     private static final Logger LOG = LoggerFactory.getLogger(TextEmpfaenger.class);
 
     public static final String SYNC_ORDNER = "config-sync";
+    private static final String WARTENDE_WORTLISTE = ".wortliste-ausstehend";
 
     public interface Rueckmeldung {
         void quittung(String paketHash, boolean erfolg);
@@ -53,33 +57,86 @@ public final class TextEmpfaenger {
         }
     }
 
-    private final org.bukkit.plugin.java.JavaPlugin plugin;
-    private final ChatfilterKonfiguration konfiguration;
+    private final Path datenOrdner;
+    private volatile ChatfilterKonfiguration konfiguration;
+    private Path rundenWortliste;
     private final Rueckmeldung rueckmeldung;
     private final Map<String, Transfer> aktiv = new LinkedHashMap<>();
 
     public TextEmpfaenger(org.bukkit.plugin.java.JavaPlugin plugin,
                           ChatfilterKonfiguration konfiguration, Rueckmeldung rueckmeldung) {
-        this.plugin = Objects.requireNonNull(plugin, "Das Plugin darf nicht null sein.");
-        this.konfiguration = Objects.requireNonNull(konfiguration, "Die Konfiguration darf nicht null sein.");
+        this.datenOrdner = Objects.requireNonNull(plugin, "Das Plugin darf nicht null sein.")
+                .getDataFolder().toPath();
         this.rueckmeldung = Objects.requireNonNull(rueckmeldung, "Die Rückmeldung darf nicht null sein.");
+        setKonfiguration(konfiguration);
     }
 
-    private File cacheOrdner() {
-        File ordner = new File(plugin.getDataFolder(), SYNC_ORDNER);
-        if (!ordner.exists()) {
-            ordner.mkdirs();
+    public void setKonfiguration(ChatfilterKonfiguration neu) {
+        if (neu != null && !neu.hatLadeFehler()) {
+            konfiguration = neu;
         }
-        return ordner;
+    }
+
+    private Path wortlisteZiel() {
+        var aktuell = konfiguration;
+        return aktuell == null
+                ? datenOrdner.resolve(SYNC_ORDNER).resolve(WARTENDE_WORTLISTE)
+                : aktuell.dateiAufloesen(aktuell.wortlisteDateiname()).toPath();
+    }
+
+    public static void uebernehmeWartendeWortliste(Path datenOrdner, Path wortliste) throws IOException {
+        synchronized (ChatfilterDateisatz.SPERRE) {
+            Path wartend = datenOrdner.resolve(SYNC_ORDNER).resolve(WARTENDE_WORTLISTE);
+            if (Files.notExists(wartend)) {
+                return;
+            }
+            if (wartend.toAbsolutePath().normalize().equals(wortliste.toAbsolutePath().normalize())) {
+                return;
+            }
+            Path teil = ChatfilterDateisatz.teilDatei(wortliste);
+            try {
+                Files.copy(wartend, teil, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                ChatfilterDateisatz.uebernehmen(datenOrdner, Map.of(wortliste, teil));
+                Files.delete(wartend);
+            } finally {
+                ChatfilterDateisatz.loescheTemporaer(teil);
+            }
+        }
+    }
+
+    public String paketHash() {
+        synchronized (ChatfilterDateisatz.SPERRE) {
+            try {
+                Map<String, byte[]> dateien = new LinkedHashMap<>();
+                for (String name : Protokoll.TEXT_DATEINAMEN) {
+                    Path datei = "wortliste.txt".equals(name)
+                            ? wortlisteZiel() : datenOrdner.resolve(SYNC_ORDNER).resolve(name);
+                    if (!Files.isRegularFile(datei)) {
+                        return "";
+                    }
+                    try (var eingabe = Files.newInputStream(datei)) {
+                        byte[] daten = eingabe.readNBytes(Protokoll.MAX_TEXT_DATEI_BYTES + 1);
+                        if (daten.length == 0 || daten.length > Protokoll.MAX_TEXT_DATEI_BYTES) {
+                            return "";
+                        }
+                        dateien.put(name, daten);
+                    }
+                }
+                return Protokoll.textPaketHash(dateien);
+            } catch (IOException e) {
+                LOG.debug("Text-Stand konnte nicht berechnet werden.", e);
+                return "";
+            }
+        }
     }
 
     public synchronized void empfangeMeta(Protokoll.TextMeta meta) {
         Objects.requireNonNull(meta, "Die Meta darf nicht null sein.");
-        abbrechenStill(meta.dateiname());
-        if (!Protokoll.TEXT_DATEINAMEN.contains(meta.dateiname())) {
-            LOG.warn("Text-Transfer abgewiesen (unerwartete Datei '{}').", meta.dateiname());
-            meldeQuittung("", false);
-            return;
+        if (aktiv.containsKey(meta.dateiname())) {
+            abbrechen();
+        }
+        if (aktiv.isEmpty()) {
+            rundenWortliste = wortlisteZiel();
         }
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -90,7 +147,7 @@ public final class TextEmpfaenger {
                     meta.dateiname(), meta.groesse(), meta.anzahl());
         } catch (Exception e) {
             LOG.warn("Text-Transfer konnte nicht gestartet werden.", e);
-            abbrechenStill(meta.dateiname());
+            abbrechen();
             meldeQuittung("", false);
         }
     }
@@ -105,13 +162,13 @@ public final class TextEmpfaenger {
         if (block.index() != laufend.erwartet) {
             LOG.warn("Text-Transfer abgebrochen ('{}', Block {} statt {} erwartet).",
                     laufend.dateiname, block.index(), laufend.erwartet);
-            abbrechenStill(laufend.dateiname);
+            abbrechen();
             meldeQuittung("", false);
             return;
         }
         if (laufend.geschrieben + block.daten().length > laufend.groesse) {
             LOG.warn("Text-Transfer abgebrochen ('{}', zu viele Bytes).", laufend.dateiname);
-            abbrechenStill(laufend.dateiname);
+            abbrechen();
             meldeQuittung("", false);
             return;
         }
@@ -122,15 +179,17 @@ public final class TextEmpfaenger {
             laufend.erwartet++;
         } catch (Exception e) {
             LOG.warn("Text-Block konnte nicht geschrieben werden.", e);
-            abbrechenStill(laufend.dateiname);
+            abbrechen();
             meldeQuittung("", false);
         }
     }
 
     public synchronized void empfangeFertig(Protokoll.TextFertig fertig) {
         Objects.requireNonNull(fertig, "Das Fertig darf nicht null sein.");
-        if (aktiv.isEmpty()) {
-            LOG.debug("Text-Fertig ohne Transfer verworfen.");
+        if (!aktiv.keySet().equals(Protokoll.TEXT_DATEINAMEN)) {
+            LOG.warn("Text-Paket verworfen: Dateisatz unvollständig.");
+            abbrechen();
+            meldeQuittung(fertig.paketHash(), false);
             return;
         }
         Map<String, byte[]> runde = new LinkedHashMap<>();
@@ -140,14 +199,14 @@ public final class TextEmpfaenger {
                 laufend.ausgabe.close();
                 if (laufend.erwartet != laufend.anzahl || laufend.geschrieben != laufend.groesse) {
                     LOG.warn("Text-Transfer unvollständig ('{}'), Runde verworfen.", laufend.dateiname);
-                    aktiv.clear();
+                    abbrechen();
                     meldeQuittung("", false);
                     return;
                 }
                 String hash = HexFormat.of().formatHex(laufend.digest.digest());
                 if (!hash.equalsIgnoreCase(laufend.sha256)) {
                     LOG.warn("Text-Transfer Hash-Fehler ('{}'), Runde verworfen.", laufend.dateiname);
-                    aktiv.clear();
+                    abbrechen();
                     meldeQuittung("", false);
                     return;
                 }
@@ -155,14 +214,14 @@ public final class TextEmpfaenger {
             }
         } catch (Exception e) {
             LOG.warn("Text-Transfer konnte nicht abgeschlossen werden.", e);
-            aktiv.clear();
+            abbrechen();
             meldeQuittung("", false);
             return;
         }
         String rundeHash = Protokoll.textPaketHash(runde);
         if (!rundeHash.equalsIgnoreCase(fertig.paketHash())) {
             LOG.warn("Text-Paket unvollständig (Hash weicht ab), Runde verworfen.");
-            aktiv.clear();
+            abbrechen();
             meldeQuittung("", false);
             return;
         }
@@ -170,11 +229,11 @@ public final class TextEmpfaenger {
             uebernehmen(runde);
         } catch (Exception e) {
             LOG.warn("Text-Dateien konnten nicht übernommen werden.", e);
-            aktiv.clear();
+            abbrechen();
             meldeQuittung(fertig.paketHash(), false);
             return;
         }
-        aktiv.clear();
+        abbrechen();
         meldeQuittung(fertig.paketHash(), true);
         try {
             rueckmeldung.neuLaden();
@@ -184,45 +243,45 @@ public final class TextEmpfaenger {
     }
 
     private void uebernehmen(Map<String, byte[]> runde) throws Exception {
-        File cache = cacheOrdner();
-        for (var eintrag : runde.entrySet()) {
-            String name = eintrag.getKey();
-            byte[] daten = eintrag.getValue();
-            File ziel;
-            if ("wortliste.txt".equals(name)) {
-                ziel = konfiguration.dateiAufloesen(konfiguration.wortlisteDateiname());
-            } else {
-                ziel = new File(cache, name);
+        Map<Path, Path> vorbereitet = new LinkedHashMap<>();
+        try {
+            for (var eintrag : runde.entrySet()) {
+                String name = eintrag.getKey();
+                byte[] daten = eintrag.getValue();
+                String inhalt = StandardCharsets.UTF_8.newDecoder()
+                        .decode(ByteBuffer.wrap(daten)).toString();
+                if (name.endsWith(".yml")) {
+                    new org.bukkit.configuration.file.YamlConfiguration().loadFromString(inhalt);
+                }
+                Path ziel = ("wortliste.txt".equals(name) ? rundenWortliste
+                        : datenOrdner.resolve(SYNC_ORDNER).resolve(name)).toAbsolutePath().normalize();
+                if (vorbereitet.containsKey(ziel)) {
+                    throw new IOException("Mehrere Textdateien haben dasselbe Ziel: " + ziel);
+                }
+                Path teil = ChatfilterDateisatz.teilDatei(ziel);
+                vorbereitet.put(ziel, teil);
+                Files.write(teil, daten);
             }
-            File eltern = ziel.getParentFile();
-            if (eltern != null && !eltern.exists()) {
-                eltern.mkdirs();
+            synchronized (ChatfilterDateisatz.SPERRE) {
+                ChatfilterDateisatz.uebernehmen(datenOrdner, vorbereitet);
+                // Bei einer Konfigurationsreparatur mitten im Transfer den späteren vollständigen Stand übernehmen.
+                if (rundenWortliste.equals(datenOrdner.resolve(SYNC_ORDNER).resolve(WARTENDE_WORTLISTE))
+                        && konfiguration != null) {
+                    try {
+                        uebernehmeWartendeWortliste(datenOrdner, wortlisteZiel());
+                    } catch (IOException e) {
+                        LOG.warn("Zentrale Wortliste bleibt bis zum nächsten Reload zwischengespeichert.", e);
+                    }
+                }
             }
-            File tmp = new File(eltern, name + ".part");
-            Files.write(tmp.toPath(), daten);
-            try {
-                Files.move(tmp.toPath(), ziel.toPath(),
-                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (Exception e) {
-                Files.move(tmp.toPath(), ziel.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-            LOG.info("Text-Datei übernommen ('{}', {} Bytes).", name, daten.length);
+        } finally {
+            vorbereitet.values().forEach(ChatfilterDateisatz::loescheTemporaer);
         }
     }
 
     public synchronized void abbrechen() {
         aktiv.clear();
-    }
-
-    private void abbrechenStill(String dateiname) {
-        try {
-            Transfer laufend = aktiv.remove(dateiname);
-            if (laufend != null) {
-                laufend.ausgabe.close();
-            }
-        } catch (Exception e) {
-            LOG.debug("Text-Transfer konnte nicht abgebrochen werden.", e);
-        }
+        rundenWortliste = null;
     }
 
     private void meldeQuittung(String paketHash, boolean erfolg) {

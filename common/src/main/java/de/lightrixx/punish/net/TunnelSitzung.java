@@ -25,6 +25,7 @@ public final class TunnelSitzung {
     private static final int CHALLENGE_KOPF = 5 + 32;
     private static final int BEWEIS_LAENGE = 29 + 16;
     public static final int MAX_RAHMEN = Protokoll.MAX_NUTZDATEN + 256;
+    public static final int DATEN_RAHMEN_BYTES = 29 + 16;
     private static final SecureRandom ZUFALL = new SecureRandom();
     private final boolean proxy;
     private final String name;
@@ -37,6 +38,7 @@ public final class TunnelSitzung {
     public record Empfang(byte[] antwort, byte[] paket, boolean verbunden) { }
 
     private static final class Stand {
+        final Object bindung = new Object();
         final byte[] id, senden, empfangen;
         long sendeSeq, empfangsSeq;
         Stand(byte[] id, byte[] senden, byte[] empfangen) {
@@ -58,6 +60,9 @@ public final class TunnelSitzung {
     }
 
     public synchronized boolean istBereit() { return aktiv != null; }
+
+    /** Lokale Identität für Aufträge, die nur in dieser Sitzung gesendet werden dürfen. */
+    public synchronized Object bindung() { return aktiv == null ? null : aktiv.bindung; }
 
     public synchronized byte[] beginnen() throws IOException {
         if (proxy) { throw new IOException("Nur eine Bridge eröffnet die Sitzung."); }

@@ -2,6 +2,7 @@ package de.lightrixx.punish.storage;
 
 import de.lightrixx.punish.model.HistoryEntry;
 import de.lightrixx.punish.model.HistoryType;
+import de.lightrixx.punish.model.IpBanRecord;
 import de.lightrixx.punish.model.ServerScope;
 import de.lightrixx.punish.storage.mysql.MysqlSchema;
 import de.lightrixx.punish.storage.mysql.MysqlVerbindung;
@@ -17,12 +18,14 @@ import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -76,10 +79,12 @@ public final class HistoryRepository {
         }
     }
 
+    private DateiSicherung.ShardPfade shardPfade = new DateiSicherung.ShardPfade();
     private final File historyOrdner;
     private final YamlSpeicher yamlSpeicher;
     private final IoExecutor ioExecutor;
     private final MysqlVerbindung mysql;
+    private final Nummernstand nummern;
 
     public HistoryRepository(File datenOrdner, YamlSpeicher yamlSpeicher, IoExecutor ioExecutor) {
         Objects.requireNonNull(datenOrdner, "Der Datenordner darf nicht null sein.");
@@ -87,6 +92,7 @@ public final class HistoryRepository {
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
         this.historyOrdner = new File(datenOrdner, "history");
         this.mysql = null;
+        this.nummern = new Nummernstand(datenOrdner, yamlSpeicher, null, ioExecutor);
     }
 
     public HistoryRepository(MysqlVerbindung mysql, IoExecutor ioExecutor) {
@@ -94,6 +100,7 @@ public final class HistoryRepository {
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
         this.historyOrdner = null;
         this.yamlSpeicher = null;
+        this.nummern = new Nummernstand(null, null, mysql, ioExecutor);
     }
 
 
@@ -137,63 +144,17 @@ public final class HistoryRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            int alteGroesse = bestand().values().stream().filter(Objects::nonNull).mapToInt(liste -> Objects.requireNonNull(liste).size()).sum();
-            ConcurrentHashMap<UUID, List<HistoryEntry>> tmp = new ConcurrentHashMap<>();
-            ConcurrentHashMap<UUID, List<Object>> tmpRoh = new ConcurrentHashMap<>();
-            long maximaleId = 0;
-            boolean ladeFehler = false;
-
-            File[] dateien = historyOrdner.listFiles((verzeichnis, name) -> name != null && name.endsWith(".yml"));
-            if (dateien == null) {
-                LOG.info("Es wurden keine History-Dateien gefunden.");
-                return;
-            }
-            for (File datei : dateien) {
-                try {
-                    String dateiName = datei.getName();
-                    String uuidText = dateiName.substring(0, dateiName.length() - ".yml".length());
-                    UUID schluessel = UUID.fromString(uuidText);
-                    java.util.List<Object> quarListe = new java.util.ArrayList<>();
-                    List<HistoryEntry> liste = ladenDatei(datei, quarListe);
-                    if (liste == null) {
-                        ladeFehler = true;
-                        continue;
-                    }
-                    if (!quarListe.isEmpty()) {
-                        tmpRoh.put(schluessel, List.copyOf(quarListe));
-                    }
-                    if (!liste.isEmpty()) {
-                        tmp.put(schluessel, List.copyOf(liste));
-                        for (HistoryEntry eintrag : liste) {
-                            if (eintrag != null && eintrag.id() > maximaleId) {
-                                maximaleId = eintrag.id();
-                            }
-                        }
-                    }
-                } catch (Exception e) {
-                    ladeFehler = true;
-                    LOG.warn("Die History-Datei {} konnte nicht geladen werden.",
-                            datei.getName(), e);
-                }
-            }
-
-            long finaleMax = maximaleId;
-            zaehler.updateAndGet(aktuell -> Math.max(aktuell, finaleMax));
-            if (ladeFehler) {
-                LOG.error("History konnte nicht vollständig gelesen werden ({} Einträge im Memory, "
-                        + "{} Dateien) – behalte alten Stand.", alteGroesse, dateien.length);
-            } else {
-                eintraege = tmp;
-                rohQuarantaene = tmpRoh;
-                if (!tmpRoh.isEmpty()) {
-                    LOG.warn("{} History-Schlüssel mit korrupten Einträgen in Quarantäne (bleiben auf Disk erhalten).",
-                            tmpRoh.size());
-                }
-            }
-            int gesamt = bestand().values().stream()
-                    .filter(list -> list != null)
-                    .mapToInt(list -> list.size()).sum();
-            LOG.info("Es wurden {} History-Einträge geladen. Die nächste ID ist {}.", gesamt, zaehler.get() + 1);
+            var stand = DateiSicherung.ladeSpielerdateien(historyOrdner, bestand(), rohQuarantaene, this::ladenDatei);
+            eintraege = stand.eintraege();
+            rohQuarantaene = stand.rohdaten();
+            shardPfade = stand.pfade();
+            long maximaleId = eintraege.values().stream().flatMap(List::stream)
+                    .mapToLong(HistoryEntry::id).max().orElse(0);
+            long archivMax = archivEintraege().values().stream().flatMap(List::stream)
+                    .mapToLong(HistoryEntry::id).max().orElse(0);
+            zaehler.updateAndGet(aktuell -> Math.max(aktuell, Math.max(maximaleId, archivMax)));
+            LOG.info("Spielerdateien aus {} geladen ({} mit Einträgen, {} schreibgeschützt).",
+                    historyOrdner, eintraege.size(), shardPfade.gesperrt().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -225,6 +186,10 @@ public final class HistoryRepository {
 
         StoreLock.LOCK.writeLock().lock();
         try {
+            shardPfade.pruefeSchreibzugriff(schluessel);
+            if (eintrag.id() > zaehler.get()) {
+                zaehler.set(nummern.historie(eintrag.id(), false));
+            }
             final List<HistoryEntry> altSnapshot = List.copyOf(
                     bestand().getOrDefault(schluessel, List.of()).stream()
                             .filter(java.util.Objects::nonNull).toList());
@@ -289,7 +254,8 @@ public final class HistoryRepository {
         StoreLock.LOCK.writeLock().lock();
         HistoryEntry eintrag;
         try {
-            long id = zaehler.incrementAndGet();
+            long id = nummern.historie(zaehler.get(), true);
+            zaehler.set(id);
             long zeitstempel = System.currentTimeMillis();
             Long sichererAblauf = ablauf;
             if (sichererAblauf != null && sichererAblauf <= zeitstempel) {
@@ -329,7 +295,8 @@ public final class HistoryRepository {
         StoreLock.LOCK.writeLock().lock();
         HistoryEntry eintrag;
         try {
-            long id = zaehler.incrementAndGet();
+            long id = nummern.historie(zaehler.get(), true);
+            zaehler.set(id);
             long zeitstempel = System.currentTimeMillis();
             Long sichererAblauf = ablauf;
             if (sichererAblauf != null && sichererAblauf <= zeitstempel) {
@@ -356,37 +323,144 @@ public final class HistoryRepository {
     public List<HistoryEntry> findeAlle(int limit) {
         if (limit <= 0) return List.of();
         int cap = Math.min(limit, 5000);
-        PriorityQueue<HistoryEntry> queue = new PriorityQueue<>(
-                Math.max(11, cap + 1), Comparator.comparingLong((HistoryEntry entry) -> Objects.requireNonNull(entry).zeitstempel())
-                        .thenComparingLong(eintrag -> Objects.requireNonNull(eintrag).id()));
-        for (List<HistoryEntry> liste : bestand().values()) {
-            if (liste == null) {
-                continue;
-            }
-            for (HistoryEntry eintrag : liste) {
-                if (eintrag == null) {
-                    continue;
-                }
-                queue.offer(eintrag);
-                if (queue.size() > cap) queue.poll();
-            }
-        }
-        return umkehren(queue);
+        return globaleAuswahl(cap, cap).eintraege();
     }
 
-    private List<HistoryEntry> extrahiereNeueste(List<HistoryEntry> liste, int limit) {
-        int cap = Math.min(limit, 5000);
-        PriorityQueue<HistoryEntry> queue = new PriorityQueue<>(
-                Math.max(11, cap + 1), Comparator.comparingLong((HistoryEntry entry) -> Objects.requireNonNull(entry).zeitstempel())
-                        .thenComparingLong(eintrag -> Objects.requireNonNull(eintrag).id()));
+    public record Seite(List<HistoryEntry> eintraege, int anzahl, int seite, int seiten) {
+    }
+
+    public Seite findeSeite(int seite, int groesse, int limit) {
+        int cap = Math.clamp(limit, 1, 5000);
+        int seitenGroesse = Math.clamp(groesse, 1, cap);
+        int auswahlLimit = (int) Math.min(cap, (long) Math.max(1, seite) * seitenGroesse);
+        Auswahl treffer = globaleAuswahl(auswahlLimit, cap);
+        int anzahl = treffer.anzahl();
+        int seiten = Math.max(1, (anzahl + seitenGroesse - 1) / seitenGroesse);
+        int aktuelleSeite = Math.clamp(seite, 1, seiten);
+        int von = (aktuelleSeite - 1) * seitenGroesse;
+        var auswahl = treffer.eintraege();
+        return new Seite(List.copyOf(auswahl.subList(von, Math.min(von + seitenGroesse, anzahl))),
+                anzahl, aktuelleSeite, seiten);
+    }
+
+    private static final Comparator<HistoryEntry> AUFSTEIGEND =
+            Comparator.comparingLong(HistoryEntry::zeitstempel).thenComparingLong(HistoryEntry::id);
+
+    private record Auswahl(List<HistoryEntry> eintraege, int anzahl) {}
+
+    private record Kopf(List<HistoryEntry> liste, int position) {
+        HistoryEntry eintrag() {
+            return liste.get(position);
+        }
+    }
+
+    private Auswahl globaleAuswahl(int limit, int zaehlgrenze) {
+        // Pro geordneter Liste genügt zunächst der jüngste Eintrag. Ein älterer Kopf
+        // außerhalb der ersten „limit“ kann auch mit keinem Vorgänger zum Zug kommen.
+        var ordnung = Comparator.comparing(Kopf::eintrag, AUFSTEIGEND);
+        var koepfe = new PriorityQueue<Kopf>(ordnung);
+        var unsortiert = neueAuswahl(limit);
+        int anzahl = 0;
+        boolean vollstaendig = true;
+        for (var liste : bestand().values()) {
+            if (liste.isEmpty()) continue;
+            if (liste.size() > limit - anzahl) vollstaendig = false;
+            if (!chronologisch(liste)) {
+                anzahl += waehleNeueste(liste, unsortiert, limit, zaehlgrenze - anzahl);
+                continue;
+            }
+            anzahl += Math.min(liste.size(), zaehlgrenze - anzahl);
+            if (koepfe.size() == limit) {
+                if (AUFSTEIGEND.compare(liste.getLast(), koepfe.element().eintrag()) <= 0) continue;
+                koepfe.remove();
+            }
+            koepfe.add(new Kopf(liste, liste.size() - 1));
+        }
+
+        if (vollstaendig && unsortiert.isEmpty()) {
+            var alle = new ArrayList<HistoryEntry>(anzahl);
+            for (var kopf : koepfe) {
+                alle.addAll(kopf.liste());
+            }
+            alle.sort(AUFSTEIGEND.reversed());
+            return new Auswahl(List.copyOf(alle), anzahl);
+        }
+        var kandidaten = new PriorityQueue<Kopf>(ordnung.reversed());
+        kandidaten.addAll(koepfe);
+        if (!unsortiert.isEmpty()) {
+            var rest = umkehren(unsortiert).reversed();
+            kandidaten.add(new Kopf(rest, rest.size() - 1));
+        }
+        var treffer = new ArrayList<HistoryEntry>(Math.min(limit, anzahl));
+        while (!kandidaten.isEmpty() && treffer.size() < limit) {
+            Kopf kopf = kandidaten.remove();
+            treffer.add(kopf.eintrag());
+            if (kopf.position() > 0) {
+                kandidaten.add(new Kopf(kopf.liste(), kopf.position() - 1));
+            }
+        }
+        return new Auswahl(List.copyOf(treffer), anzahl);
+    }
+
+    private static boolean chronologisch(List<HistoryEntry> liste) {
+        HistoryEntry vorher = null;
+        for (var eintrag : liste) {
+            if (eintrag == null || vorher != null && AUFSTEIGEND.compare(vorher, eintrag) > 0) {
+                return false;
+            }
+            vorher = eintrag;
+        }
+        return true;
+    }
+
+    private static PriorityQueue<HistoryEntry> neueAuswahl(int limit) {
+        return new PriorityQueue<>(Math.min(16, limit), AUFSTEIGEND);
+    }
+
+    private static void waehleNeueste(List<HistoryEntry> liste, PriorityQueue<HistoryEntry> queue, int limit) {
+        waehleNeueste(liste, queue, limit, 0);
+    }
+
+    private static int waehleNeueste(List<HistoryEntry> liste, PriorityQueue<HistoryEntry> queue,
+                                     int limit, int zaehlgrenze) {
+        int anzahl = 0;
         for (HistoryEntry eintrag : liste) {
             if (eintrag == null) {
                 continue;
             }
-            queue.offer(eintrag);
-            if (queue.size() > cap) queue.poll();
+            anzahl++;
+            if (queue.size() < limit) {
+                queue.offer(eintrag);
+            } else if (AUFSTEIGEND.compare(eintrag, queue.peek()) > 0) {
+                queue.poll();
+                queue.offer(eintrag);
+            }
         }
+        return Math.min(zaehlgrenze, anzahl);
+    }
+
+    private List<HistoryEntry> extrahiereNeueste(List<HistoryEntry> liste, int limit) {
+        int cap = Math.min(limit, 5000);
+        PriorityQueue<HistoryEntry> queue = neueAuswahl(cap);
+        waehleNeueste(liste, queue, cap);
         return umkehren(queue);
+    }
+
+    public int anzahlFuer(UUID schluessel) {
+        Objects.requireNonNull(schluessel, "Der Schlüssel darf nicht null sein.");
+        var liste = bestand().get(schluessel);
+        return liste == null ? 0 : liste.size();
+    }
+
+    public void fuerJedenSeit(long seit, java.util.function.Consumer<HistoryEntry> auswertung) {
+        Objects.requireNonNull(auswertung, "Die Auswertung darf nicht null sein.");
+        for (var liste : bestand().values()) {
+            for (var eintrag : liste) {
+                if (eintrag != null && eintrag.zeitstempel() >= seit) {
+                    auswertung.accept(eintrag);
+                }
+            }
+        }
     }
 
     private UUID schluesselFuer(String ziel) {
@@ -400,8 +474,14 @@ public final class HistoryRepository {
     private boolean wirdAufgehobenVon(HistoryEntry bestehend, HistoryType aufhebung,
                                       String aufhebungScope) {
         if (!bestehend.aktiv()) return false;
+        ServerScope bestehenderScope = bestehend.scopeAlsObjekt();
+        ServerScope endScope = ServerScope.ausSpeicherwert(aufhebungScope);
+        // Auto-Banns wurden schon vor der expliziten Kennzeichnung netzweit vollzogen.
+        boolean gleicherAutoScope = bestehend.typ() == HistoryType.AUTO_BANN
+                && bestehenderScope.typ() != ServerScope.Typ.SERVER
+                && endScope.typ() != ServerScope.Typ.SERVER;
         if (aufhebung != HistoryType.RESET
-                && !bestehend.scopeAlsObjekt().equals(ServerScope.ausSpeicherwert(aufhebungScope))) {
+                && !bestehenderScope.equals(endScope) && !gleicherAutoScope) {
             return false;
         }
         return switch (aufhebung) {
@@ -465,8 +545,27 @@ public final class HistoryRepository {
     }
 
     public Map<UUID, List<HistoryEntry>> archivEintraege() {
-        if (historyOrdner == null) {
-            return Map.of();
+        if (mysql != null) {
+            Map<UUID, List<HistoryEntry>> archiv = new LinkedHashMap<>();
+            try (Connection verbindung = mysql.verbindung();
+                 Statement statement = verbindung.createStatement();
+                 ResultSet zeilen = statement.executeQuery(
+                         "SELECT id, schluessel, typ, ausfuehrer, ziel, grund, zeitstempel, ablauf,"
+                                 + " aktiv, scope, herkunft FROM " + MysqlSchema.T_HISTORY_ARCHIV
+                                 + " ORDER BY schluessel, id")) {
+                while (zeilen.next()) {
+                    String text = zeilen.getString("schluessel");
+                    UUID schluessel = UUID.fromString(text);
+                    if (!schluessel.toString().equalsIgnoreCase(text)) {
+                        throw new IllegalArgumentException("Ungültige Archiv-UUID: " + text);
+                    }
+                    archiv.computeIfAbsent(schluessel, k -> new ArrayList<>()).add(zeileLesen(zeilen));
+                }
+            } catch (Exception e) {
+                throw new IllegalStateException("History-Archiv konnte nicht vollständig aus MySQL gelesen werden.", e);
+            }
+            archiv.replaceAll((schluessel, liste) -> List.copyOf(liste));
+            return Map.copyOf(archiv);
         }
         File archivOrdner = new File(historyOrdner, "archive");
         File[] dateien = archivOrdner.listFiles((verzeichnis, name) -> name != null && name.endsWith(".yml"));
@@ -629,6 +728,13 @@ public final class HistoryRepository {
                     gesamt += eintrag.getValue().size();
                 }
             }
+            try (var verbindung = mysql.verbindung();
+                 var sql = verbindung.createStatement();
+                 var rs = sql.executeQuery("SELECT MAX(id) FROM " + MysqlSchema.T_HISTORY_ARCHIV)) {
+                if (rs.next()) { maximaleId = Math.max(maximaleId, rs.getLong(1)); }
+            } catch (Exception e) {
+                throw new IllegalStateException("Höchste archivierte Verlaufsnummer konnte nicht gelesen werden.", e);
+            }
             long finaleMax = maximaleId;
             zaehler.updateAndGet(aktuell -> Math.max(aktuell, finaleMax));
             eintraege = fertig;
@@ -651,6 +757,7 @@ public final class HistoryRepository {
         StoreLock.LOCK.writeLock().lock();
         try {
             int geaendert = 0;
+            List<HistoryEntry> alteIps = new ArrayList<>();
             java.util.Map<UUID, List<HistoryEntry>> betroffen = new java.util.HashMap<>();
             for (Map.Entry<UUID, List<HistoryEntry>> eintrag : bestand().entrySet()) {
                 if (eintrag.getKey() == null || eintrag.getValue() == null) {
@@ -664,6 +771,7 @@ public final class HistoryRepository {
                     }
                     if (istIpEintrag(history) && jetztMillis - history.zeitstempel() > fristMillis
                             && !history.ziel().equals("anonymisiert (DSGVO)")) {
+                        alteIps.add(history);
                         neuListe.add(new HistoryEntry(history.id(), history.typ(), history.ausfuehrer(),
                                 "anonymisiert (DSGVO)", history.grund(), history.zeitstempel(),
                                 history.ablauf(), history.aktiv(), history.scope(), history.herkunft()));
@@ -678,8 +786,12 @@ public final class HistoryRepository {
                 }
             }
             for (Map.Entry<UUID, List<HistoryEntry>> eintrag : betroffen.entrySet()) {
+                shardPfade.pruefeSchreibzugriff(eintrag.getKey());
                 bestand().put(eintrag.getKey(), eintrag.getValue());
-                persistiere(eintrag.getKey());
+                if (mysql == null) { persistiere(eintrag.getKey()); }
+            }
+            if (mysql != null && !alteIps.isEmpty()) {
+                ioExecutor.ausfuehren(() -> bereinigeIpZeilen(alteIps, false));
             }
             if (geaendert > 0) {
                 SpeicherTransaktion.protokolliereErfolg(LOG, "History-IP-Retention: {} Einträge (> {} Tage) anonymisiert.",
@@ -707,24 +819,56 @@ public final class HistoryRepository {
         }
     }
 
+    public Set<Long> ipEintragsNummern(String ip) {
+        String kanonisch = kanonischeIpOderNull(ip);
+        if (kanonisch == null) {
+            return Set.of();
+        }
+        StoreLock.LOCK.readLock().lock();
+        try {
+            Set<Long> nummern = new HashSet<>();
+            for (List<HistoryEntry> liste : bestand().values()) {
+                for (HistoryEntry eintrag : liste) {
+                    if (eintrag != null && passtIp(eintrag, kanonisch)) {
+                        nummern.add(eintrag.id());
+                    }
+                }
+            }
+            return Set.copyOf(nummern);
+        } finally {
+            StoreLock.LOCK.readLock().unlock();
+        }
+    }
+
+    private static String kanonischeIpOderNull(String ip) {
+        if (ip == null || ip.isBlank()) {
+            return null;
+        }
+        try {
+            return IpBanRecord.kanonisieren(ip.trim());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static boolean passtIp(HistoryEntry eintrag, String kanonisch) {
+        String ziel = eintrag.ziel().trim();
+        return ziel.equalsIgnoreCase(kanonisch) || kanonisch.equals(kanonischeIpOderNull(ziel));
+    }
+
     public int loescheIpEintraege(String ip) {
         if (!SpeicherTransaktion.istGesichert(this)) {
             return dauerhaft(() -> loescheIpEintraege(ip));
         }
-        if (ip == null || ip.isBlank()) {
-            return 0;
-        }
-        String kanonisch;
-        try {
-            kanonisch = de.lightrixx.punish.model.IpBanRecord.kanonisieren(ip.trim());
-        } catch (Exception e) {
+        String kanonisch = kanonischeIpOderNull(ip);
+        if (kanonisch == null) {
             return 0;
         }
         StoreLock.LOCK.writeLock().lock();
         try {
             int entfernt = 0;
             java.util.Map<UUID, List<HistoryEntry>> betroffen = new java.util.HashMap<>();
-            java.util.List<Long> idsFuerMysql = new java.util.ArrayList<>();
+            List<HistoryEntry> alteIps = new ArrayList<>();
             for (Map.Entry<UUID, List<HistoryEntry>> eintrag : bestand().entrySet()) {
                 if (eintrag.getKey() == null || eintrag.getValue() == null) {
                     continue;
@@ -734,15 +878,9 @@ public final class HistoryRepository {
                     if (history == null) {
                         continue;
                     }
-                    boolean match = false;
-                    try {
-                        match = kanonisch.equals(de.lightrixx.punish.model.IpBanRecord.kanonisieren(history.ziel().trim()));
-                    } catch (Exception ex) {
-                        match = history.ziel() != null && history.ziel().trim().equalsIgnoreCase(kanonisch);
-                    }
-                    if (match) {
+                    if (passtIp(history, kanonisch)) {
                         entfernt++;
-                        idsFuerMysql.add(history.id());
+                        alteIps.add(history);
                     } else {
                         verbleibend.add(history);
                     }
@@ -752,16 +890,17 @@ public final class HistoryRepository {
                 }
             }
             for (Map.Entry<UUID, List<HistoryEntry>> eintrag : betroffen.entrySet()) {
+                shardPfade.pruefeSchreibzugriff(eintrag.getKey());
                 if (eintrag.getValue().isEmpty()) {
                     bestand().remove(eintrag.getKey());
                 } else {
                     bestand().put(eintrag.getKey(), eintrag.getValue());
                 }
-                persistiere(eintrag.getKey());
+                if (mysql == null) { persistiere(eintrag.getKey()); }
             }
-            if (mysql != null && !idsFuerMysql.isEmpty()) {
-                final List<Long> ids = List.copyOf(idsFuerMysql);
-                ioExecutor.ausfuehren(() -> loescheIdsNachMysql(ids));
+            if (entfernt > 0) { nummern.historie(zaehler.get(), false); }
+            if (mysql != null && !alteIps.isEmpty()) {
+                ioExecutor.ausfuehren(() -> bereinigeIpZeilen(alteIps, true));
             }
             if (entfernt > 0) {
                 SpeicherTransaktion.protokolliereErfolg(LOG, "History-IP-Löschung für {}: {} Einträge entfernt.", kanonisch, entfernt);
@@ -772,25 +911,25 @@ public final class HistoryRepository {
         }
     }
 
-    void loescheIdsNachMysql(java.util.Collection<Long> ids) {
-        if (ids == null || ids.isEmpty()) {
-            return;
-        }
+    private void bereinigeIpZeilen(List<HistoryEntry> vorher, boolean loeschen) {
+        // Nur bestätigte Ziele ändern. Eine zwischenzeitlich erweiterte Akte bleibt erhalten.
+        String sql = (loeschen ? "DELETE FROM " + MysqlSchema.T_HISTORY
+                : "UPDATE " + MysqlSchema.T_HISTORY + " SET ziel = 'anonymisiert (DSGVO)'")
+                + " WHERE id = ? AND BINARY ziel = BINARY ? AND zeitstempel = ?";
         try (Connection verbindung = mysql.verbindung();
-                PreparedStatement loeschen = verbindung.prepareStatement(
-                        "DELETE FROM " + MysqlSchema.T_HISTORY + " WHERE id = ?")) {
-            for (Long id : ids) {
-                if (id == null) {
-                    continue;
-                }
-                loeschen.setLong(1, id);
-                loeschen.addBatch();
+             PreparedStatement aenderung = verbindung.prepareStatement(sql)) {
+            for (HistoryEntry eintrag : vorher) {
+                aenderung.setLong(1, eintrag.id());
+                aenderung.setString(2, eintrag.ziel());
+                aenderung.setLong(3, eintrag.zeitstempel());
+                aenderung.addBatch();
             }
-            loeschen.executeBatch();
-        } catch (Exception e) {
-            LOG.warn("History-IP-Löschung nach MySQL fehlgeschlagen ({} IDs).", ids.size(), e);
-            throw new IllegalStateException("History-IP-Löschung nach MySQL fehlgeschlagen ("
-                    + ids.size() + " IDs).", e);
+            int[] anzahl = aenderung.executeBatch();
+            if (anzahl.length != vorher.size() || java.util.Arrays.stream(anzahl).anyMatch(n -> n != 1)) {
+                throw new IllegalStateException("IP-Verlauf hat sich geändert. Bestand neu laden.");
+            }
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException("IP-Verlauf konnte nicht bereinigt werden.", e);
         }
     }
 
@@ -843,11 +982,7 @@ public final class HistoryRepository {
                     "INSERT INTO " + MysqlSchema.T_HISTORY
                             + " (id, schluessel, typ, ausfuehrer, ziel, grund, zeitstempel,"
                             + " ablauf, aktiv, scope, herkunft)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                            + " ON DUPLICATE KEY UPDATE typ = VALUES(typ), ausfuehrer = VALUES(ausfuehrer),"
-                            + " ziel = VALUES(ziel), grund = VALUES(grund), zeitstempel = VALUES(zeitstempel),"
-                            + " ablauf = VALUES(ablauf), aktiv = VALUES(aktiv),"
-                            + " scope = VALUES(scope), herkunft = VALUES(herkunft)")) {
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
                 einfuegen.setLong(1, neu.id());
                 einfuegen.setString(2, schluessel.toString());
                 einfuegen.setString(3, neu.typ().name());
@@ -1174,9 +1309,13 @@ public final class HistoryRepository {
         }
     }
 
+    private static final java.util.regex.Pattern ARCHIVNAME = java.util.regex.Pattern.compile(
+            "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}-[0-9]+--?[0-9]+-[0-9a-f]{8}\\.yml");
+
     private static void rotiereArchiv(File archivOrdner) {
         try {
-            File[] dateien = archivOrdner.listFiles((dir, name) -> name.endsWith(".yml"));
+            File[] dateien = archivOrdner.listFiles(datei -> ARCHIVNAME.matcher(datei.getName()).matches()
+                    && java.nio.file.Files.isRegularFile(datei.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS));
             if (dateien == null || dateien.length <= 200) {
                 return;
             }
@@ -1230,7 +1369,7 @@ public final class HistoryRepository {
     }
 
     private File dateiFuer(UUID schluessel) {
-        return new File(historyOrdner, schluessel + ".yml");
+        return shardPfade.dateiFuer(historyOrdner, schluessel);
     }
 
     private void sichereLoeschung(File datei) {
@@ -1242,36 +1381,9 @@ public final class HistoryRepository {
                 datei.getName() + ".deleted-" + UUID.randomUUID() + ".bak");
         try {
             DateiSicherung.entferneMitSicherung(quelle, backup);
-            rotiereDeletedBackups(datei.getParentFile(), datei.getName());
+            DateiSicherung.begrenzeLoeschsicherungen(datei);
         } catch (java.io.IOException e) {
             throw new IllegalStateException("History-Datei konnte nicht mit Sicherung entfernt werden: " + datei, e);
-        }
-    }
-
-    private static void rotiereDeletedBackups(File ordner, String basisName) {
-        try {
-            if (ordner == null) {
-                return;
-            }
-            File[] backups = ordner.listFiles((dir, name) ->
-                    name.startsWith(basisName + ".deleted-") && name.endsWith(".bak"));
-            if (backups == null || backups.length <= 20) {
-                return;
-            }
-            java.util.Arrays.sort(backups,
-                    java.util.Comparator.comparingLong(File::lastModified));
-            for (int i = 0; i < backups.length - 20; i++) {
-                try {
-                    if (!backups[i].delete()) {
-                        break;
-                    }
-                } catch (Exception e) {
-                    LOG.debug("Backup-Rotation: alte Datei konnte nicht gelöscht werden.", e);
-                    break;
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("Backup-Rotation fehlgeschlagen.", e);
         }
     }
 
@@ -1290,6 +1402,8 @@ public final class HistoryRepository {
         if (rohEintraege == null) {
             rohEintraege = java.util.List.of();
         }
+        // Auch die Nummern nicht interpretierbarer Einträge bleiben bei einer Reparatur belegt.
+        zaehler.accumulateAndGet(Nummernstand.groessteRohnummer(rohEintraege, "id", Long.MAX_VALUE), Math::max);
         List<HistoryEntry> ergebnis = new ArrayList<>();
 
         for (Object rohObj : rohEintraege) {

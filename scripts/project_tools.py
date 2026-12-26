@@ -5,11 +5,13 @@ import argparse
 import hashlib
 import html
 from html.parser import HTMLParser
+import io
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -21,6 +23,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 VERSION = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\Z")
+SOURCE_MANIFEST = ".source-manifest.json"
 
 
 def write_text(path: Path, text: str) -> None:
@@ -31,6 +34,23 @@ def write_text(path: Path, text: str) -> None:
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def project_path(root: Path, relative: str) -> Path:
+    parts = relative.split("/")
+    if any(not part or part.endswith((".", " ")) or re.search(r'[\\:<>|?*"\x00-\x1f]', part) for part in parts):
+        raise ValueError("Ungültiger Projektpfad: " + relative)
+    path = root
+    for part in parts:
+        path /= part
+        try:
+            attributes = path.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(attributes.st_mode) or (
+                getattr(attributes, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError("Projektpfad darf keinen Link oder Reparse Point enthalten: " + str(path))
+    return path
 
 
 def config(root: Path = ROOT) -> dict:
@@ -344,6 +364,8 @@ def check_jar(path: Path, artifact: dict, current: str, settings: dict) -> dict:
             actual_version = metadata.get("version")
             main = metadata.get("main")
             actual_name = metadata.get("name")
+            if "pluginId" in artifact and metadata.get("id") != artifact["pluginId"]:
+                raise ValueError(f"{path.name}: wrong plugin id.")
         else:
             actual_version, main, actual_name = (field(raw, key) for key in ("version", "main", "name"))
             expected_api = artifact.get("apiVersion", "1.21.8" if artifact["module"].endswith("1.21") else "26.1")
@@ -351,6 +373,8 @@ def check_jar(path: Path, artifact: dict, current: str, settings: dict) -> dict:
                 raise ValueError(f"{path.name}: wrong Paper API metadata (expected {expected_api}).")
         if actual_name != artifact.get("pluginName", settings["name"]) or actual_version != current:
             raise ValueError(f"{path.name}: wrong plugin identity/version ({actual_name}, {actual_version}).")
+        if "mainClass" in artifact and main != artifact["mainClass"]:
+            raise ValueError(f"{path.name}: unexpected plugin entry point {main}.")
         if not main or main.replace(".", "/") + ".class" not in archive.namelist():
             raise ValueError(f"{path.name}: missing plugin entry point {main}.")
         own_classes = [n for n in archive.namelist() if n.startswith("de/lightrixx/") and n.endswith(".class")]
@@ -408,20 +432,93 @@ class ReleaseText(HTMLParser):
         self.parts.append(re.sub(r"\s+", " ", data))
 
 
+class ReleaseRecoveryError(OSError):
+    """Die Sicherungen bleiben für die manuelle Wiederherstellung erhalten."""
+
+
+def publish_release(root: Path, output: Path, locals_to_publish: list[tuple[Path, Path]]) -> None:
+    stage = output.parent
+    dist = project_path(root, "dist")
+    previous = stage / "previous-dist"
+    lock = stage.parent / "release.lock"
+    try:
+        lock.mkdir()
+    except FileExistsError:
+        raise OSError("Eine Release-Übergabe läuft bereits. Sperre: " + str(lock)) from None
+    committed = False
+    try:
+        backups = {}
+        for _, local in locals_to_publish:
+            if local.exists():
+                backup = stage / local.name
+                shutil.copyfile(local, backup)
+                backups[local] = backup
+        published = False
+        changed = []
+        try:
+            if dist.exists():
+                dist.replace(previous)
+            output.replace(dist)
+            published = True
+            for staged, local in locals_to_publish:
+                temporary = stage / (local.name + ".tmp")
+                shutil.copyfile(dist / staged.name, temporary)
+                temporary.replace(local)
+                changed.append(local)
+            committed = True
+        except (OSError, KeyboardInterrupt) as failure:
+            rollback_errors = []
+            # Die alte Übergabe unabhängig von gesperrten lokalen Kopien wiederherstellen.
+            if published:
+                try:
+                    dist.replace(output)
+                except OSError as error:
+                    rollback_errors.append(f"{dist}: {error}")
+            if previous.exists():
+                try:
+                    previous.replace(dist)
+                except OSError as error:
+                    rollback_errors.append(f"{previous}: {error}")
+            for local in reversed(changed):
+                try:
+                    if local in backups:
+                        backups[local].replace(local)
+                    else:
+                        local.unlink()
+                except OSError as error:
+                    rollback_errors.append(f"{local}: {error}")
+            if rollback_errors:
+                raise ReleaseRecoveryError(
+                    f"Release-Übergabe fehlgeschlagen: {failure}\n"
+                    f"Sicherungen zur Wiederherstellung: {stage}\n" + "\n".join(rollback_errors)
+                ) from failure
+            raise
+    finally:
+        failure = sys.exc_info()[1]
+        try:
+            lock.rmdir()
+        except OSError as error:
+            message = f"Release-Sperre {lock} konnte nicht entfernt werden: {error}"
+            if isinstance(failure, ReleaseRecoveryError):
+                raise ReleaseRecoveryError(f"{failure}\n{message}") from failure
+            if committed:
+                raise ReleaseRecoveryError(
+                    f"Neue Release-Übergabe aktiv: {dist}\n"
+                    f"Sicherungen zur Wiederherstellung: {stage}\n{message}"
+                ) from error
+            raise OSError(message) from (failure or error)
+
+
 def prepare_release(root: Path = ROOT, tag: str | None = None) -> list[dict]:
     checks = check_jars(root, tag)
     check_docs(root)
     settings, current = config(root), version(root)
-    sources = source_files(root)
-    dist = root / "dist"
-    tools = root / ".tools"
-    for path in (dist, tools):
-        if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
-            raise ValueError("Die Release-Ausgabe muss innerhalb des Projekts liegen: " + str(path))
+    sources = source_snapshot(root, tag)
+    tools = project_path(root, ".tools")
     tools.mkdir(exist_ok=True)
-    # Erst vollständig vorbereiten. Ein fehlerhafter neuer Build darf die letzte Übergabe nicht löschen.
-    with tempfile.TemporaryDirectory(prefix="release-", dir=tools) as directory:
-        stage = Path(directory)
+    stage = Path(tempfile.mkdtemp(prefix="release-", dir=tools))
+    preserve_stage = False
+    try:
         output = stage / "dist"
         output.mkdir()
         sums = []
@@ -433,9 +530,7 @@ def prepare_release(root: Path = ROOT, tag: str | None = None) -> list[dict]:
             if hashlib.sha256(destination.read_bytes()).hexdigest() != checked["sha256"]:
                 raise ValueError("Eine JAR wurde während der Release-Vorbereitung verändert.")
             sums.append(checked["sha256"] + "  " + destination.name)
-            local = root / f"{settings['name']}-{current}-({item['module']}).jar"
-            if local.is_symlink():
-                raise ValueError("Die lokale JAR-Kopie ist ein symbolischer Link: " + str(local))
+            local = project_path(root, f"{settings['name']}-{current}-({item['module']}).jar")
             locals_to_publish.append((destination, local))
         archive_path = output / f"{settings['name']}-{current}-sources.zip"
         write_sources(archive_path, root, current, settings["name"], sources)
@@ -443,38 +538,13 @@ def prepare_release(root: Path = ROOT, tag: str | None = None) -> list[dict]:
         write_text(output / "SHA256SUMS.txt", "\n".join(sums) + "\n")
         write_text(output / "RELEASE_NOTES.md", release_notes(root, settings["name"], current))
         write_text(output / "VERIFICATION.json", json.dumps(checks, indent=2) + "\n")
-        previous = stage / "previous-dist"
-        backups = []
-        for _, local in locals_to_publish:
-            backup = stage / local.name
-            if local.exists():
-                shutil.copyfile(local, backup)
-            backups.append((local, backup))
-        had_dist = dist.exists()
-        published = False
-        try:
-            if had_dist:
-                dist.replace(previous)
-            output.replace(dist)
-            published = True
-            for staged, local in locals_to_publish:
-                temporary = local.with_name(local.name + "." + uuid.uuid4().hex + ".tmp")
-                try:
-                    shutil.copyfile(dist / staged.name, temporary)
-                    temporary.replace(local)
-                finally:
-                    temporary.unlink(missing_ok=True)
-        except OSError:
-            for local, backup in backups:
-                if backup.exists():
-                    backup.replace(local)
-                elif published:
-                    local.unlink(missing_ok=True)
-            if published:
-                dist.replace(output)
-            if previous.exists():
-                previous.replace(dist)
-            raise
+        publish_release(root, output, locals_to_publish)
+    except ReleaseRecoveryError:
+        preserve_stage = True
+        raise
+    finally:
+        if not preserve_stage:
+            shutil.rmtree(stage)
     return checks
 
 
@@ -490,51 +560,100 @@ def release_notes(root: Path, name: str, current: str) -> str:
     return f"# {name} {current}\n\n{notes}\n"
 
 
-def write_sources(path: Path, root: Path, current: str, name: str, files=None) -> None:
+def write_sources(path: Path, root: Path, current: str, name: str, files: dict[str, bytes] | None = None) -> None:
+    sources = source_snapshot(root) if files is None else files
+    manifest = json.dumps(sorted(sources), ensure_ascii=False, indent=2) + "\n"
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
-        for source in files if files is not None else source_files(root):
-            info = zipfile.ZipInfo(f"{name}-{current}/" + source.relative_to(root).as_posix(),
+        for relative, content in sorted({**sources, SOURCE_MANIFEST: manifest.encode("utf-8")}.items()):
+            info = zipfile.ZipInfo(f"{name}-{current}/{relative}",
                                    date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.create_system = 3
             info.external_attr = 0o100644 << 16
-            archive.writestr(info, source.read_bytes())
+            archive.writestr(info, content)
+
+
+def git_output(root: Path, *args: str, data: bytes | None = None) -> bytes:
+    result = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(root), *args],
+                            input=data, capture_output=True)
+    if result.returncode:
+        raise ValueError(f"Git-Quellstand nicht verfügbar ({args[0]}): "
+                         + result.stderr.decode("utf-8", errors="replace").strip())
+    return result.stdout
+
+
+def source_filter(root: Path, entries: list[str]) -> list[str]:
+    root_files = {"pom.xml", "README.md", "LICENSE", "THIRD_PARTY.md", "build_all_jars.bat",
+                  ".editorconfig", ".gitattributes", ".gitignore"}
+    allowed = {".mvn", ".github", "scripts", "docs", *module_names(root)}
+    excluded = {"target", "dist", "__pycache__", "node_modules", "test-server", ".tools",
+                ".git", ".secrets", ".idea", ".vscode", ".agents", ".codex", ".aws"}
+    included = []
+    for entry in entries:
+        parts = entry.split("/")
+        if len(parts) == 1 and entry in root_files:
+            included.append(entry)
+        if (len(parts) > 1 and parts[0] in allowed and not (excluded & set(parts[:-1]))
+                and parts[-1] != "AGENTS.md" and not parts[-1].startswith(".env")
+                and Path(parts[-1]).suffix not in {".log", ".tmp", ".bak", ".pyc"}):
+            included.append(entry)
+    if len(included) != len({entry.casefold() for entry in included}):
+        raise ValueError("Das Quellmanifest enthält doppelte Pfade.")
+    return sorted(included)
 
 
 def source_files(root: Path = ROOT) -> list[Path]:
-    """Nimmt auch Binärressourcen und SQL-Dateien mit; lokale Daten gehören nicht ins Quellarchiv."""
-    root_files = {"pom.xml", "README.md", "LICENSE", "THIRD_PARTY.md", "build_all_jars.bat",
-                  ".editorconfig", ".gitattributes", ".gitignore"}
-    modules = module_names(root)
-    directories_allowed = {".mvn", ".github", "scripts", "docs", *modules}
-    candidates = [root / name for name in root_files if (root / name).is_file()]
-    for directory in sorted(directories_allowed):
-        base = root / directory
-        if base.is_symlink() or not base.resolve().is_relative_to(root.resolve()):
-            raise ValueError("Quellordner ist verlinkt oder liegt außerhalb des Projekts: " + str(base))
-        for current, directories, names in os.walk(base, followlinks=False):
-            directories[:] = sorted(d for d in directories if d not in {
-                "target", "dist", "__pycache__", "node_modules", "test-server", ".tools", ".git", ".secrets", ".idea", ".vscode"
-            })
-            for child in directories:
-                if (Path(current) / child).is_symlink():
-                    raise ValueError("Verlinkte Quellordner werden nicht ins Archiv aufgenommen.")
-            for name in sorted(names):
-                path = Path(current) / name
-                if name == "AGENTS.md" or name.startswith(".env") or path.suffix in {".log", ".tmp", ".bak", ".pyc"}:
-                    continue
-                if path.is_symlink():
-                    raise ValueError("Verlinkte Quelldatei: " + str(path))
-                candidates.append(path)
-    if (root / ".git").exists():
-        result = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                                check=True, capture_output=True)
-        included = {os.fsdecode(path) for path in result.stdout.split(b"\0") if path}
-        candidates = [p for p in candidates if p.relative_to(root).as_posix() in included]
-    for path in candidates:
-        if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
-            raise ValueError("Die Quellarchiv-Datei liegt außerhalb des Projekts: " + str(path))
-    return sorted(candidates, key=lambda path: path.relative_to(root).as_posix())
+    """Entwicklungsbuilds lesen Git-verwaltete Dateien oder die Dateiliste des Quellarchivs."""
+    via_git = (root / ".git").exists()
+    if via_git:
+        entries = [os.fsdecode(entry) for entry in git_output(root, "ls-files", "-z").split(b"\0") if entry]
+    else:
+        manifest_path = project_path(root, SOURCE_MANIFEST)
+        if not manifest_path.is_file():
+            raise ValueError("Quellmanifest fehlt. Einen Git-Checkout oder das PunishSystem-Quellarchiv verwenden.")
+        entries = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(entries, list) or not all(isinstance(entry, str) for entry in entries):
+            raise ValueError("Ungültiges Quellmanifest: " + str(manifest_path))
+    included = source_filter(root, entries)
+    if not via_git and len(included) != len(entries):
+        raise ValueError("Das Quellmanifest enthält unzulässige Pfade.")
+    files = [project_path(root, relative) for relative in included]
+    if not via_git and any(not path.is_file() for path in files):
+        raise ValueError("Im entpackten Quellarchiv fehlen manifestierte Dateien.")
+    return [path for path in files if path.is_file()]
+
+
+def source_snapshot(root: Path, tag: str | None = None) -> dict[str, bytes]:
+    if tag is None:
+        return {path.relative_to(root).as_posix(): path.read_bytes() for path in source_files(root)}
+    if not (root / ".git").exists():
+        raise ValueError("Für eine Tag-Übergabe ist ein sauberer Git-Checkout des Tags nötig.")
+    if not VERSION.fullmatch(tag):
+        raise ValueError("Ungültiger Release-Tag: " + tag)
+    commit = git_output(root, "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}").strip()
+    if (git_output(root, "rev-parse", "HEAD").strip() != commit
+            or git_output(root, "status", "--porcelain", "--untracked-files=no")):
+        raise ValueError(f"Für {tag} muss HEAD dem Tag entsprechen und der Git-Stand sauber sein.")
+    tree = {}
+    for entry in git_output(root, "ls-tree", "-rz", commit.decode("ascii")).split(b"\0"):
+        if entry:
+            metadata, path = entry.split(b"\t", 1)
+            tree[os.fsdecode(path)] = metadata.split()
+    entries = source_filter(root, list(tree))
+    for entry in entries:
+        project_path(root, entry)
+        if tree[entry][0] not in {b"100644", b"100755"}:
+            raise ValueError("Keine reguläre Quelldatei im Git-Stand: " + entry)
+    objects = b"".join(tree[entry][2] + b"\n" for entry in entries)
+    sources = {}
+    with io.BytesIO(git_output(root, "cat-file", "--batch", data=objects)) as blobs:
+        for entry in entries:
+            digest, kind, size = blobs.readline().split()
+            content = blobs.read(int(size))
+            if digest != tree[entry][2] or kind != b"blob" or len(content) != int(size) or blobs.read(1) != b"\n":
+                raise ValueError("Unvollständige Git-Quelldatei: " + entry)
+            sources[entry] = content
+    return sources
 
 
 def set_version(root: Path, target: str | None = None, increment: str | None = None) -> str:

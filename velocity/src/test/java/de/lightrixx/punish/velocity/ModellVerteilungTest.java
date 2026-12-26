@@ -57,6 +57,36 @@ class ModellVerteilungTest {
     }
 
     @Test
+    void manuellerSyncLiestBeideDateienNeuUndBewahrtLetztesVollstaendigesPaar() throws Exception {
+        var kanal = new BrueckenKanal(Mockito.mock(PunishVelocity.class), proxy, LoggerFactory.getLogger("test"),
+                Mockito.mock(de.lightrixx.punish.storage.MuteRepository.class), null);
+        kanal.setModellVerteilung(verteilung);
+        when(proxy.getAllServers()).thenReturn(List.of(server));
+        try {
+            legeDateienAb(new byte[]{1}, new byte[]{2});
+            verteilung.laden();
+            legeDateienAb(new byte[]{3}, new byte[]{4});
+            assertTrue(kanal.modellSyncAnAlle());
+            for (int i = 0; i < 250 && zaehleTyp(Protokoll.MODELL_FERTIG) < 2; i++) {
+                Thread.sleep(20L);
+            }
+            var hashes = new ArrayList<String>();
+            for (var rahmen : gesendet) {
+                var paket = Protokoll.paket(rahmen);
+                if (paket.typ() == Protokoll.MODELL_FERTIG) {
+                    hashes.add(Protokoll.leseModellFertig(paket.nutzdaten()).sha256());
+                }
+            }
+            assertEquals(List.of(sha256(new byte[]{3}), sha256(new byte[]{4})), hashes);
+            Files.delete(datenOrdner.toPath().resolve("chatfilter/vocab.txt"));
+            assertFalse(kanal.modellSyncAnAlle());
+            assertTrue(verteilung.aktiv());
+        } finally {
+            verteilung.schliessen();
+        }
+    }
+
+    @Test
     void ohneDateien_inaktiv() {
         verteilung.laden();
         assertFalse(verteilung.aktiv());

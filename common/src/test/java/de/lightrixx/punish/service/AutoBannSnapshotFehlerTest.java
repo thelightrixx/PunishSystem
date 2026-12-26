@@ -119,7 +119,9 @@ class AutoBannSnapshotFehlerTest {
         when(banRepository.entbannenWenn(any(), any(), any())).thenReturn(Optional.of(bann));
         when(verstossRepository.finden(ziel)).thenThrow(new IllegalStateException("Snapshot-Scheitern"));
 
-        service.behandleAutoBannAblauf(ziel, "Testspieler");
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> service.behandleAutoBannAblauf(ziel, "Testspieler"));
+        verify(banRepository, never()).entbannenWenn(any(), any(), any());
 
         verify(verstossRepository, never()).zuruecksetzen(any());
         verify(verstossRepository, never()).zuruecksetzenNur(any(), any());

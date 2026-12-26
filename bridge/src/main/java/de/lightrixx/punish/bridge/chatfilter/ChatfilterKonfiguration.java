@@ -40,6 +40,10 @@ public final class ChatfilterKonfiguration {
         this.datei = new File(new File(plugin.getDataFolder(), "config"), "chatfilter.yml");
     }
 
+    File datenOrdner() {
+        return plugin.getDataFolder();
+    }
+
     public boolean hatLadeFehler() {
         return ladeFehler;
     }
@@ -47,6 +51,7 @@ public final class ChatfilterKonfiguration {
     public void laden() {
         ladeFehler = false;
         try {
+            ChatfilterDateisatz.wiederherstellen(datenOrdner().toPath());
             File configOrdner = datei.getParentFile();
             if (configOrdner != null && !configOrdner.exists()) {
                 configOrdner.mkdirs();
@@ -86,7 +91,11 @@ public final class ChatfilterKonfiguration {
             this.schalterSpiegel = new LaufzeitSchalter(
                     leseBoolAus(geladen, "chatfilter.laufzeit-filter"),
                     leseBoolAus(geladen, "chatfilter.laufzeit-ki"));
-            sichereWortliste();
+            if (!ladeFehler) {
+                TextEmpfaenger.uebernehmeWartendeWortliste(
+                        datenOrdner().toPath(), dateiAufloesen(wortlisteDateiname()).toPath());
+                sichereWortliste();
+            }
         } catch (Exception e) {
             ladeFehler = true;
             LOG.warn("Chatfilter-Konfiguration konnte nicht geladen werden, nutze Defaults.", e);

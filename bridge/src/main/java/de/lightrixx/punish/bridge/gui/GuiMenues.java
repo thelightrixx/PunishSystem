@@ -14,22 +14,29 @@ import org.bukkit.inventory.meta.SkullMeta;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public final class GuiMenues {
 
     public enum Menue {
         HAUPT, SPIELER, AKTION, GRUND, DAUER, SCOPE, BESTAETIGEN, STATUS, HISTORY, REPORTS,
-        REPORT_DETAIL, DOSSIER, FAELLE, FALL, STRAFKATALOG, PRUEFUNG
+        AUFHEBEN, REPORT_DETAIL, DOSSIER, FAELLE, FALL, STRAFKATALOG, PRUEFUNG
     }
 
-    public record GuiHolder(Menue menue, java.util.Map<Integer, String> aktionen) implements InventoryHolder {
+    public record GuiHolder(Menue menue, Map<Integer, String> aktionen, Map<Integer, Protokoll.GuiZeile> zeilen,
+                            int seite, int seiten) implements InventoryHolder {
+        public GuiHolder(Menue menue, Map<Integer, String> aktionen) {
+            this(menue, aktionen, Map.of(), 1, 1);
+        }
+
         public GuiHolder(Menue menue) {
             this(menue, java.util.Map.of());
         }
 
         public GuiHolder {
             java.util.Objects.requireNonNull(menue, "Das Menü darf nicht null sein.");
-            aktionen = java.util.Map.copyOf(aktionen);
+            aktionen = Map.copyOf(aktionen);
+            zeilen = Map.copyOf(zeilen);
         }
 
         @Override
@@ -40,28 +47,42 @@ public final class GuiMenues {
 
     private static final MiniMessage MM = MiniMessage.miniMessage();
 
-    private static volatile String titelPrefix = "Punish";
+    static final int ZURUECK = 45;
+    static final int AKTUALISIEREN = 49;
+    static final String AUFHEBEN = "gui:aufheben:";
+    private static volatile Component titelPrefix = Component.text("Punish");
 
     static final String HAUPT_TITEL = "Menü";
     static final String ALTS_HINWEIS = "<yellow>IP-Heuristik, kein Beweis";
 
     public static void setTitelPrefix(String prefix) {
-        if (prefix != null && !prefix.isBlank()) {
-            titelPrefix = prefix.trim().length() > 24 ? prefix.trim().substring(0, 24) : prefix.trim();
+        Component formatiert = name(prefix == null || prefix.isBlank() ? "Punish" : prefix.trim());
+        titelPrefix = kuerze(formatiert, new int[]{24});
+    }
+
+    private static Component kuerze(Component teil, int[] rest) {
+        Component ergebnis = teil.children(List.of());
+        if (teil instanceof net.kyori.adventure.text.TextComponent text) {
+            String inhalt = text.content();
+            int anzahl = Math.min(rest[0], inhalt.codePointCount(0, inhalt.length()));
+            rest[0] -= anzahl;
+            ergebnis = text.content(inhalt.substring(0, inhalt.offsetByCodePoints(0, anzahl))).children(List.of());
         }
+        for (Component kind : teil.children()) {
+            if (rest[0] == 0) { break; }
+            ergebnis = ergebnis.append(kuerze(kind, rest));
+        }
+        return ergebnis;
     }
 
     private GuiMenues() {
     }
 
     static Component titel(String text) {
-        String sichererTitel = escapeTags(text);
-        String sicheresPrefix = escapeTags(titelPrefix);
-        try {
-            return MM.deserialize("<dark_gray>[<red>" + sicheresPrefix + "<dark_gray>] <white>" + sichererTitel);
-        } catch (Exception e) {
-            return Component.text("[" + titelPrefix + "] " + text);
-        }
+        return Component.text("[", net.kyori.adventure.text.format.NamedTextColor.DARK_GRAY)
+                .append(titelPrefix.colorIfAbsent(net.kyori.adventure.text.format.NamedTextColor.RED))
+                .append(Component.text("] "))
+                .append(Component.text(text, net.kyori.adventure.text.format.NamedTextColor.WHITE));
     }
 
     static Component name(String mini) {
@@ -89,6 +110,13 @@ public final class GuiMenues {
         return stack;
     }
 
+    static void setzeKopf(SkullMeta meta, String name) {
+        var online = Bukkit.getPlayerExact(name);
+        var besitzer = online != null ? online : Bukkit.getOfflinePlayerIfCached(name);
+        if (besitzer != null) {
+            meta.setOwningPlayer(besitzer);
+        }
+    }
     static ItemStack kopf(String spielerName, String anzeigename, List<String> lore) {
         ItemStack stack = new ItemStack(Material.PLAYER_HEAD);
         try {
@@ -103,8 +131,7 @@ public final class GuiMenues {
                     meta.lore(zeilen);
                 }
                 try {
-                    var offline = Bukkit.getOfflinePlayer(spielerName);
-                    meta.setOwningPlayer(offline);
+                    setzeKopf(meta, spielerName);
                 } catch (Exception e) {
                     org.slf4j.LoggerFactory.getLogger(GuiMenues.class).debug("Spielerkopf konnte nicht gesetzt werden.", e);
                 }
@@ -139,9 +166,9 @@ public final class GuiMenues {
                         ? List.of("<gray>--global oder Server")
                         : List.of("<gray>Diese Aktion gilt immer netzwerkweit")));
         inv.setItem(15, item(sitzung.bereitZumSenden() ? Material.GREEN_CONCRETE : Material.RED_CONCRETE,
-                "<yellow>6. Senden: <white>" + escape(sitzung.vorschau()),
+                "<yellow>6. Bestätigen: <white>" + escape(sitzung.vorschau()),
                 sitzung.bereitZumSenden()
-                        ? List.of("<green>Klick: an Proxy senden")
+                        ? List.of("<green>Klick: Vorschau öffnen")
                         : List.of("<red>Noch nicht komplett", "<gray>Spieler+Aktion+Grund+Dauer")));
         inv.setItem(20, item(Material.ENDER_EYE, "<aqua>Status ansehen",
                 List.of("<gray>Live vom Proxy")));
@@ -163,9 +190,13 @@ public final class GuiMenues {
 
     private static String dauerText(GuiSitzung sitzung) {
         if (sitzung.aktion() == GuiSitzung.Aktion.VERSTOSS) {
-            return sitzung.stufe();
+            return stufenText(sitzung.stufe(), sitzung.punkte());
         }
         return sitzung.dauer().isBlank() ? "-" : sitzung.dauer();
+    }
+
+    static String stufenText(String stufe, Integer punkte) {
+        return punkte == null ? stufe : stufe + " (" + punkte + (punkte == 1 ? " Punkt)" : " Punkte)");
     }
 
     public static Inventory spieler(List<String> namen, int seite, boolean mehr) {
@@ -212,72 +243,103 @@ public final class GuiMenues {
     }
 
     public static Inventory grund(List<String> gruende, java.util.Map<String, String> vorlagen) {
-        Inventory inv = Bukkit.createInventory(new GuiHolder(Menue.GRUND), 54, titel("Grund wählen"));
-        int slot = 0;
-        for (String g : gruende) {
-            if (slot >= 44) {
-                break;
-            }
-            if (g == null || g.isBlank()) {
-                continue;
-            }
-            String empfehlung = "";
-            if (vorlagen != null) {
-                String treffer = vorlagen.get(g.trim().toLowerCase(java.util.Locale.ROOT));
-                if (treffer != null && !treffer.isBlank()) {
-                    empfehlung = treffer.trim();
-                }
-            }
-            List<String> lore = empfehlung.isEmpty()
-                    ? List.of("<gray>Klick: wählen")
-                    : List.of("<gray>Klick: wählen", "<yellow>Empf. Dauer: <white>" + escape(empfehlung));
-            inv.setItem(slot++, item(Material.PAPER, "<white>" + escape(g), lore));
+        return grund(gruende, vorlagen, 1, false);
+    }
+
+    private static GuiHolder seite(Menue menue, List<String> werte, int nummer, int[] slots) {
+        int seiten = Math.max(1, (werte.size() + slots.length - 1) / slots.length);
+        int aktuell = Math.clamp(nummer, 1, seiten);
+        int start = (aktuell - 1) * slots.length;
+        Map<Integer, String> auswahl = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < slots.length && start + i < werte.size(); i++) {
+            auswahl.put(slots[i], werte.get(start + i));
         }
-        inv.setItem(45, item(Material.ARROW, "<gray>Zurück", List.of()));
-        inv.setItem(49, item(Material.OAK_SIGN, "<yellow>Custom-Grund eintippen",
-                List.of("<gray>Klick, dann Grund in Chat schreiben")));
+        return new GuiHolder(menue, auswahl, Map.of(), aktuell, seiten);
+    }
+
+    private static Inventory katalog(GuiHolder holder, String titel, boolean lokal) {
+        int groesse = holder.menue() == Menue.GRUND ? 54 : 27;
+        String suffix = lokal ? " · lokal" : "";
+        if (holder.seiten() > 1) { suffix += " · " + holder.seite() + "/" + holder.seiten(); }
+        var inv = Bukkit.createInventory(holder, groesse, titel(titel + suffix));
+        inv.setItem(groesse == 54 ? 45 : 22, item(Material.ARROW, "<gray>Zurück", List.of()));
+        if (holder.seite() > 1) {
+            inv.setItem(groesse - 3, item(Material.ARROW, "<gray>Vorige Seite", List.of()));
+        }
+        if (holder.seite() < holder.seiten()) {
+            inv.setItem(groesse - 1, item(Material.ARROW, "<gray>Weiter", List.of()));
+        }
+        return inv;
+    }
+
+    static Inventory grund(List<String> gruende, Map<String, String> vorlagen, int nummer, boolean lokal) {
+        var holder = seite(Menue.GRUND, gruende, nummer, java.util.stream.IntStream.range(0, 44).toArray());
+        var inv = katalog(holder, "Grund wählen", lokal);
+        holder.aktionen().forEach((slot, grund) -> {
+            String zeit = vorlagen.get(grund.trim().toLowerCase(java.util.Locale.ROOT));
+            List<String> lore = zeit == null || zeit.isBlank() ? List.of("<gray>Klick: wählen")
+                    : List.of("<gray>Klick: wählen", "<yellow>Empf. Dauer: <white>" + escape(zeit));
+            inv.setItem(slot, item(Material.PAPER, "<white>" + escape(grund), lore));
+        });
+        inv.setItem(49, item(Material.OAK_SIGN, "<yellow>Grund eintippen",
+                List.of("<gray>Klick, dann Grund in den Chat schreiben")));
         return inv;
     }
 
     public static Inventory dauer(GuiSitzung sitzung, List<String> dauern) {
-        boolean verstoss = sitzung.aktion() == GuiSitzung.Aktion.VERSTOSS;
-        Inventory inv = Bukkit.createInventory(new GuiHolder(Menue.DAUER), 27,
-                titel(verstoss ? "Stufe wählen" : "Dauer wählen"));
-        if (verstoss) {
-            inv.setItem(11, item(Material.GREEN_CONCRETE, "<white>low <gray>(1 Punkt)", List.of("<gray>Klick: wählen")));
-            inv.setItem(13, item(Material.YELLOW_CONCRETE, "<white>medium <gray>(2 Punkte)", List.of("<gray>Klick: wählen")));
-            inv.setItem(15, item(Material.RED_CONCRETE, "<white>high <gray>(3 Punkte)", List.of("<gray>Klick: wählen")));
-        } else {
-            int slot = 10;
-            for (String d : dauern) {
-                if (slot > 16) {
-                    break;
-                }
-                if (slot == 13) {
-                    slot++;
-                }
-                inv.setItem(slot++, item(Material.CLOCK, "<white>" + escape(d), List.of("<gray>Klick: wählen")));
+        return dauer(sitzung, dauern, Map.of(), 1, false);
+    }
+
+    static Inventory dauer(GuiSitzung sitzung, List<String> dauern, Map<String, Integer> punkte,
+                           int nummer, boolean lokal) {
+        if (sitzung.aktion() == GuiSitzung.Aktion.VERSTOSS) {
+            var stufen = List.of("low", "medium", "high");
+            var slots = new int[]{11, 13, 15};
+            var icons = List.of(Material.GREEN_CONCRETE, Material.YELLOW_CONCRETE, Material.RED_CONCRETE);
+            var holder = seite(Menue.DAUER, stufen, 1, slots);
+            var inv = katalog(holder, "Stufe wählen", lokal);
+            for (int i = 0; i < slots.length; i++) {
+                String stufe = stufen.get(i);
+                inv.setItem(slots[i], item(icons.get(i), "<white>" + stufenText(stufe, punkte.get(stufe)),
+                        List.of("<gray>Klick: wählen")));
             }
-            inv.setItem(13, item(Material.OAK_SIGN, "<yellow>Custom-Dauer eintippen",
-                    List.of("<gray>z. B. 1h30m, 7d, perm", "<gray>Klick, dann in Chat schreiben")));
+            return inv;
         }
-        inv.setItem(22, item(Material.ARROW, "<gray>Zurück", List.of()));
+        var werte = dauern.stream().filter(d -> GuiSitzung.gueltigeDauer(sitzung.aktion(), d)).toList();
+        var holder = seite(Menue.DAUER, werte, nummer, new int[]{10, 11, 12, 14, 15, 16});
+        var inv = katalog(holder, "Dauer wählen", lokal);
+        holder.aktionen().forEach((slot, dauer) -> inv.setItem(slot, item(Material.CLOCK,
+                "<white>" + escape(dauer), List.of("<gray>Klick: wählen"))));
+        inv.setItem(13, item(Material.OAK_SIGN, "<yellow>Dauer eintippen",
+                List.of("<gray>z. B. 1h30m, 7d" + (sitzung.aktion() == GuiSitzung.Aktion.FREEZE ? ", perm" : ""),
+                        "<gray>Klick, dann in den Chat schreiben")));
         return inv;
     }
 
     public static Inventory scope(List<String> server) {
-        Inventory inv = Bukkit.createInventory(new GuiHolder(Menue.SCOPE), 27, titel("Scope wählen"));
-        inv.setItem(11, item(Material.ENDER_EYE, "<white>--global", List.of("<gray>Netzwerkweit", "<gray>Klick: wählen")));
-        int slot = 12;
-        for (String s : server) {
-            if (slot > 15) {
-                break;
-            }
-            String serverName = de.lightrixx.punish.model.ServerScope.normalisiereServerName(s);
-            if (serverName == null) { continue; }
-            String flag = de.lightrixx.punish.model.ServerScope.server(serverName).alsFlag();
-            inv.setItem(slot++, item(Material.COMPASS, "<white>" + escape(flag), List.of("<gray>Nur Server " + escape(s))));
-        }
+        return scope(server, 1, false);
+    }
+
+    static Inventory scope(List<String> server, int nummer, boolean lokal) {
+        var flags = server.stream().map(de.lightrixx.punish.model.ServerScope::normalisiereServerName)
+                .filter(java.util.Objects::nonNull).distinct()
+                .map(n -> de.lightrixx.punish.model.ServerScope.server(n).alsFlag()).toList();
+        var holder = seite(Menue.SCOPE, flags, nummer, new int[]{12, 13, 14, 15});
+        var inv = katalog(holder, "Scope wählen", lokal);
+        inv.setItem(11, item(Material.ENDER_EYE, "<white>--global", List.of("<gray>Netzwerkweit")));
+        holder.aktionen().forEach((slot, flag) -> inv.setItem(slot, item(Material.COMPASS,
+                "<white>" + escape(flag), List.of("<gray>Nur dieser Server"))));
+        return inv;
+    }
+
+    static Inventory aufheben(Protokoll.GuiZeile zeile) {
+        var holder = new GuiHolder(Menue.AUFHEBEN, Map.of(), Map.of(15, zeile), 1, 1);
+        var inv = Bukkit.createInventory(holder, 27, titel("Aufhebung bestätigen"));
+        List<String> lore = new ArrayList<>();
+        lore.add("<white>/" + escape(zeile.meta()));
+        for (String zeileText : zeile.details().split("\n")) { lore.add("<gray>" + escape(zeileText)); }
+        inv.setItem(11, item(Material.PAPER, "<yellow>" + escape(zeile.titel()), lore));
+        inv.setItem(15, item(Material.RED_CONCRETE, "<red>Genau diesen Eintrag aufheben", lore));
         inv.setItem(22, item(Material.ARROW, "<gray>Zurück", List.of()));
         return inv;
     }
@@ -309,16 +371,20 @@ public final class GuiMenues {
         int seiten = antwort == null ? 1 : Math.max(1, antwort.seiten());
         int seite = antwort == null ? 1 : Math.max(1, antwort.seite());
         java.util.Map<Integer, String> aktionen = new java.util.LinkedHashMap<>();
+        Map<Integer, Protokoll.GuiZeile> zeilen = new java.util.HashMap<>();
         if (antwort != null && antwort.erfolg()) {
             int slot = 0;
             for (Protokoll.GuiZeile zeile : antwort.eintraege()) {
                 if (slot >= 45) { break; }
                 if (zeile == null) { continue; }
-                if (!zeile.aktion().isBlank()) { aktionen.put(slot, zeile.aktion()); }
+                if (!zeile.aktion().isBlank()) {
+                    aktionen.put(slot, zeile.aktion());
+                    zeilen.put(slot, zeile);
+                }
                 slot++;
             }
         }
-        Inventory inv = Bukkit.createInventory(new GuiHolder(menue, aktionen), 54,
+        Inventory inv = Bukkit.createInventory(new GuiHolder(menue, aktionen, zeilen, seite, seiten), 54,
                 titel(kopf + "  •  " + seite + "/" + seiten));
         if (antwort == null || !antwort.erfolg()) {
             String titelText = antwort == null
@@ -328,7 +394,8 @@ public final class GuiMenues {
                     titelText,
                     List.of("<gray>" + escape(antwort == null ? "Timeout (4s)." : antwort.nachricht()),
                             "<gray>Nutze Chat-Befehl als Fallback")));
-            inv.setItem(49, item(Material.ARROW, "<gray>Zurück", List.of()));
+            inv.setItem(ZURUECK, item(Material.ARROW, "<gray>Zurück", List.of()));
+            inv.setItem(AKTUALISIEREN, item(Material.SUNFLOWER, "<yellow>Erneut versuchen", List.of()));
             return inv;
         }
         int slot = 0;
@@ -359,7 +426,11 @@ public final class GuiMenues {
                 }
             }
             if (!zeile.aktion().isBlank()) {
-                if (zeile.aktion().startsWith("gui:")) {
+                if (zeile.aktion().startsWith(AUFHEBEN)) {
+                    lore.add("<yellow>Klick: Aufhebung prüfen");
+                } else if (zeile.aktion().equals("gui:status")) {
+                    lore.add("<yellow>Klick: Aktive Strafen ansehen");
+                } else if (zeile.aktion().startsWith("gui:")) {
                     lore.add("<yellow>Klick: Auswahl öffnen");
                 } else {
                     lore.add("<yellow>Klick: /" + escape(zeile.aktion()));
@@ -370,10 +441,10 @@ public final class GuiMenues {
         if (slot == 0) {
             inv.setItem(22, item(Material.GREEN_CONCRETE, "<green>Keine Einträge", List.of()));
         }
-        inv.setItem(45, item(Material.ARROW, "<gray>Zurück", List.of()));
-        inv.setItem(48, item(Material.ARROW, "<gray>Seite -", List.of()));
-        inv.setItem(49, item(Material.SUNFLOWER, "<yellow>Aktualisieren", List.of("<gray>Klick: neu laden")));
-        inv.setItem(50, item(Material.ARROW, "<gray>Seite +", List.of()));
+        inv.setItem(ZURUECK, item(Material.ARROW, "<gray>Zurück", List.of()));
+        if (seite > 1) { inv.setItem(48, item(Material.ARROW, "<gray>Seite -", List.of())); }
+        inv.setItem(AKTUALISIEREN, item(Material.SUNFLOWER, "<yellow>Aktualisieren", List.of("<gray>Klick: neu laden")));
+        if (seite < seiten) { inv.setItem(50, item(Material.ARROW, "<gray>Seite +", List.of())); }
         return inv;
     }
 

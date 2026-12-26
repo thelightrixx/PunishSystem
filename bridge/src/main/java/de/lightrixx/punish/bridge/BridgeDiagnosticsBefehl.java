@@ -136,6 +136,7 @@ public final class BridgeDiagnosticsBefehl implements CommandExecutor, TabComple
                 && !serverName.isBlank();
         ergebnis.add(new Zeile("Server-Name", nameOk,
                 nameOk ? serverName : "nicht gesetzt (Lern-Modus, fail-closed bis HELLO_ACK)"));
+        ergebnis.add(pruefeKontakt());
         ergebnis.add(pruefeSync());
         ergebnis.add(pruefeTextSync());
         ergebnis.add(pruefeProxyVersion(version));
@@ -181,7 +182,7 @@ public final class BridgeDiagnosticsBefehl implements CommandExecutor, TabComple
         proxy = proxy == null ? "" : proxy.trim();
         String eigen = eigeneVersion == null ? "unbekannt" : eigeneVersion;
         if (proxy.isEmpty() || "unbekannt".equalsIgnoreCase(proxy)) {
-            return new Zeile("Proxy-Version", true, "noch kein HELLO_ACK (Proxy erreichbar?)");
+            return new Zeile("Proxy-Version", false, "noch keine bestätigte Version");
         }
         boolean ok = eigen.equals(proxy);
         return new Zeile("Proxy-Version", ok,
@@ -189,54 +190,30 @@ public final class BridgeDiagnosticsBefehl implements CommandExecutor, TabComple
                         : "ABWEICHUNG (Bridge=" + eigen + ", Proxy=" + proxy + ")");
     }
 
+    private Zeile pruefeKontakt() {
+        long zuletzt = kanal == null ? 0 : kanal.letzteProxyBestaetigungMillis();
+        long alter = System.currentTimeMillis() - zuletzt;
+        return new Zeile("Proxy-Kontakt", zuletzt > 0 && alter >= 0 && alter <= SYNC_WARN_MILLIS,
+                zuletzt == 0 ? "noch kein HELLO_ACK" : "HELLO_ACK vor " + Math.max(0, alter / 1000L) + " s");
+    }
+
     private Zeile pruefeSync() {
-        if (kanal == null || muteCache == null) {
-            return new Zeile("Proxy-Sync", false, "kein Kanal/Cache");
+        if (kanal == null || muteCache == null || !muteCache.istJeSynchronisiert()) {
+            return new Zeile("Proxy-Sync", false, "noch kein vollständiger Strafabgleich");
         }
-        try {
-            if (!muteCache.istJeSynchronisiert()) {
-                return new Zeile("Proxy-Sync", false,
-                        "noch kein Sync (Direkttunnel oder Plugin-Kanal zum Proxy prüfen)");
-            }
-            long jetzt = System.currentTimeMillis();
-            long alter = jetzt - muteCache.letzteSyncMillis();
-            long kontaktAlter = jetzt - Math.max(muteCache.letzteSyncMillis(), kanal.letzteProxyBestaetigungMillis());
-            // Ein unveränderter Cache benötigt zwischen den Vollabgleichen keine
-            // erneute Übertragung. Die HELLO-Quittung bestätigt den laufenden Kontakt.
-            boolean ok = kontaktAlter <= SYNC_WARN_MILLIS;
-            return new Zeile("Proxy-Sync", ok,
-                    "Abgleich vor " + Math.max(1L, alter / 1000L) + "s; Proxy-Kontakt vor "
-                            + Math.max(1L, kontaktAlter / 1000L) + "s"
-                            + (ok ? "" : " (Verbindung prüfen)"));
-        } catch (Exception e) {
-            return new Zeile("Proxy-Sync", false, "Sync-Status nicht lesbar");
-        }
+        long alter = System.currentTimeMillis() - muteCache.letzteSyncMillis();
+        boolean offen = kanal.vollSyncNoetig();
+        // Regulärer Vollabgleich nach 30 Minuten, dazu die gleiche Toleranz wie beim Kontakt.
+        boolean aktuell = alter >= 0 && alter <= 30L * 60L * 1000L + SYNC_WARN_MILLIS;
+        return new Zeile("Proxy-Sync", !offen && aktuell && pruefeKontakt().ok(),
+                "Letzter vollständiger Strafabgleich vor " + Math.max(0, alter / 1000L) + " s"
+                        + (offen ? " (neuer Stand ausstehend)" : aktuell ? "" : " (veraltet)"));
     }
 
     private Zeile pruefeTextSync() {
-        try {
-            java.io.File syncOrdner = new java.io.File("plugins/PunishSystemBridge/config-sync");
-            java.io.File datenOrdner = null;
-            try {
-                if (config instanceof BridgeKonfiguration bridge) {
-                    datenOrdner = bridge.syncOrdner();
-                }
-            } catch (Exception e) {
-                datenOrdner = null;
-            }
-            java.io.File ordner = datenOrdner != null ? datenOrdner : syncOrdner;
-            if (!ordner.isDirectory()) {
-                return new Zeile("Text-Sync", false, "noch kein Proxy-Kontakt (Fallback-Texte aktiv)");
-            }
-            String[] dateien = ordner.list();
-            int anzahl = dateien == null ? 0 : dateien.length;
-            boolean ok = anzahl > 0;
-            return new Zeile("Text-Sync", ok,
-                    ok ? anzahl + " Datei(en) vom Proxy (Proxy-Master aktiv)"
-                            : "leer (Fallback-Texte aktiv)");
-        } catch (Exception e) {
-            return new Zeile("Text-Sync", false, "Status nicht lesbar");
-        }
+        boolean ok = kanal != null && kanal.textStandAkzeptiert();
+        return new Zeile("Text-Sync", ok, ok ? "Textpaket übernommen"
+                : "aktueller Textstand noch nicht durch eine Übernahme bestätigt");
     }
 
     private Zeile pruefeLimits() {

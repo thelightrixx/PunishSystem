@@ -241,7 +241,8 @@ limits:
   ban-max-minuten: 525600          # Max. 1 Jahr Bann
   # Geteilte IPs (Proxy/NAT/CGNAT): Ab wie vielen betroffenen Online-Spielern
   # warnt (Chat-Hinweis), blockt (Abbruch) bzw. eine Bestätigung verlangt wird.
-  # Bestätigung: /ban-ip <IP> confirm [Dauer] [Grund] (gilt für alle IP-Befehle).
+  # Rufe den Befehl zuerst ohne confirm auf. Bestätige die unveränderte Vorschau
+  # mit demselben Konto innerhalb von 60 Sekunden, etwa /ban-ip <IP> confirm 7d Grund.
   # bestaetigung-ab <= 0 schaltet die Bestätigungspflicht aus.
   ip-geteilt-warn-ab: 4
   ip-geteilt-block-ab: 11
@@ -251,7 +252,9 @@ limits:
 # Bei Massen-Befehlen (z. B. /ban-all oder /kick-all) wird nach einer
 # Bestätigung gefragt, um versehentliche Aktionen zu vermeiden.
 bestaetigungen:
-  # Wenn true: System fragt nach Bestätigung (/ban-all confirm Grund)
+  # Bei true zuerst die Vorschau aufrufen, etwa /ban-all 7d Raid.
+  # Mit demselben Konto innerhalb von 60 Sekunden einmal bestätigen.
+  # Beispiel /ban-all 7d confirm Raid. Bei geänderten Zielen neu beginnen.
   pardon-all: true
   kick-all: true
   ban-all: true
@@ -381,7 +384,8 @@ alt-wache:
 # Beispiel: "https://example.org/vpn-hilfe". Leer oder ungültig blendet sie aus.
 # Cache: <Proxy-Datenordner>/vpn-blocklisten/ (letzter gültiger Stand je URL).
 # Ohne gültige Listen bleiben Logins erlaubt. Downloadfehler behalten den Cache;
-# Wiederholung nach spätestens 5 Minuten, regulär alle 360 Minuten (6 Stunden).
+# Nach einem Fehler wird die Quelle fünf Minuten nach Ende des Durchlaufs wieder fällig.
+# Die Wartung prüft die Fälligkeit einmal pro Minute. Reguläres Intervall sind 360 Minuten (6 Stunden).
 # intervall-minuten: 5-10080. Änderungen mit /punish-reload übernehmen.
 # quellen: max. 32 direkte HTTPS-URLs von raw.githubusercontent.com und die
 # feste Netify-Beispielliste für Hide.me. Die neun mitgelieferten CSV-URLs
@@ -453,7 +457,10 @@ bann-unban-antrag:
 # channel: Release (nur stabile Releases), Beta oder Snapshot (auch Vorabversionen).
 # auto-check-beim-start: meldet beim Start im Log, falls ein Update verfügbar ist.
 # intervall-minuten: steuert den periodischen Hinweis-Check im Proxy (kein Auto-Download).
-# bestaetigung-fuer-apply: true = /punish-update apply verlangt ... apply confirm.
+# Der regelmäßige Hinweis läuft auch bei ausgeschaltetem Startcheck. 0 deaktiviert ihn.
+# Bei bestaetigung-fuer-apply: true zeigt /punish-update apply die persönliche Vorschau.
+# /punish-update confirm bestätigt sie für zehn Minuten. /punish-update apply confirm
+# wählt direkt das bei der Ausführung neueste zulässige Release.
 # Nach apply: Verteilung mit /punish-update status prüfen, dann Backends + Proxy neustarten.
 #   Backends: Der Server übernimmt die JAR automatisch aus seinem konfigurierten Update-Ordner.
 #   Proxy unter Linux/Pelican: Einmalig vor den bisherigen Java-Startbefehl setzen:

@@ -44,6 +44,11 @@ public final class AltsCommand extends PunishCommand {
     }
 
     @Override
+    public boolean ergaenztStandardScope() {
+        return false;
+    }
+
+    @Override
     protected String recht() {
         return Permissions.PUNISH_ALTS.node();
     }
@@ -276,7 +281,7 @@ public final class AltsCommand extends PunishCommand {
             return scopeVorschlaegeMitUnbekannt(letztes);
         }
         if (args.length <= 1) {
-            return filtere(alleSpielerNamen(50), letztes);
+            return spielerNamenMitPrefix(letztes, 50);
         }
         return List.of();
     }

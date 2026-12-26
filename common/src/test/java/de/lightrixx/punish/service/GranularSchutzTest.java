@@ -172,6 +172,7 @@ class GranularSchutzTest {
         schutz.setSelbstbestrafungErlaubt(true);
         var sender = mock(BefehlsSender.class);
         when(sender.istSpieler()).thenReturn(true);
+        when(sender.hatRecht(Permissions.PUNISH_BAN.node())).thenReturn(true);
         when(sender.spielerUuid()).thenReturn(uuid);
         when(sender.name()).thenReturn("Selbst");
         var verzeichnis = mock(SpielerVerzeichnis.class);

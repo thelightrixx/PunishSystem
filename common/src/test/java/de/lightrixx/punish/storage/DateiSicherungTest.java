@@ -4,7 +4,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -15,6 +17,82 @@ class DateiSicherungTest {
 
     @TempDir
     File temp;
+
+    @Test
+    void bootErzeugtKeineKopieVonChatprueftexten() throws Exception {
+        var datei = temp.toPath().resolve("chatfilter-pruefung.yml");
+        Files.writeString(datei, "text: Testmarker");
+        assertEquals(0, DateiSicherung.snapshotOrdnerFuerBoot(temp));
+        assertFalse(Files.exists(datei.resolveSibling("chatfilter-pruefung.yml.pre-boot.bak")));
+        assertEquals("text: Testmarker", Files.readString(datei));
+    }
+
+    @Test
+    void abbruchNachJederDateiLaesstQuelleUndErmoeglichtWiederanlauf() throws Exception {
+        var quelle = Files.createDirectory(temp.toPath().resolve("alt"));
+        var config = Files.createDirectory(quelle.resolve("config"));
+        Files.writeString(config.resolve("general.yml"), "einstellung: alt\n");
+        Files.writeString(quelle.resolve("bans.yml"), "{}\n");
+        Files.createDirectory(quelle.resolve("leerer-ordner"));
+        var ziel = Files.createDirectory(temp.toPath().resolve("neu"));
+        for (int dateiNummer : new int[]{1, 2}) {
+            var kopierteDateien = new AtomicInteger();
+            assertThrows(IOException.class, () -> DateiSicherung.uebernehmeLegacyOrdner(quelle, ziel, (von, nach) -> {
+                Files.copy(von, nach);
+                if (kopierteDateien.incrementAndGet() == dateiNummer) {
+                    throw new IOException("Kopierabbruch nach Datei " + dateiNummer);
+                }
+            }));
+            try (var eintraege = Files.list(ziel)) {
+                assertEquals(0, eintraege.count());
+            }
+            assertEquals("einstellung: alt\n", Files.readString(config.resolve("general.yml")));
+        }
+
+        assertTrue(DateiSicherung.uebernehmeLegacyOrdner(quelle, ziel));
+        assertEquals("einstellung: alt\n", Files.readString(ziel.resolve("config/general.yml")));
+        assertEquals("{}\n", Files.readString(ziel.resolve("bans.yml")));
+        assertTrue(Files.isDirectory(ziel.resolve("leerer-ordner")));
+        assertTrue(Files.isRegularFile(ziel.resolve(".punishsystem-legacy-uebernahme")));
+        assertTrue(Files.isRegularFile(quelle.resolve("bans.yml")));
+        Files.writeString(ziel.resolve("bans.yml"), "stand: neuer\n");
+        assertFalse(DateiSicherung.uebernehmeLegacyOrdner(quelle, ziel));
+        assertEquals("stand: neuer\n", Files.readString(ziel.resolve("bans.yml")));
+    }
+
+    @Test
+    void gesperrteOrdnerkopieKommtNachFreigabeAnAberErsetztKeinNeuesZiel() throws Exception {
+        var kopie = Files.createDirectory(temp.toPath().resolve("kopie"));
+        Files.writeString(kopie.resolve("daten"), "alt");
+        var ziel = temp.toPath().resolve("neu");
+        var versuche = new AtomicInteger();
+        DateiSicherung.aktiviereOrdner(kopie, ziel, (von, nach) -> {
+            if (versuche.incrementAndGet() == 1) {
+                throw new java.nio.file.AccessDeniedException(von.toString());
+            }
+            Files.move(von, nach, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        });
+        assertEquals("alt", Files.readString(ziel.resolve("daten")));
+        assertFalse(Files.exists(kopie));
+
+        assertThrows(IOException.class, () -> DateiSicherung.aktiviereOrdner(ziel, kopie, (von, nach) -> {
+            Files.writeString(nach, "fremd", java.nio.file.StandardOpenOption.CREATE_NEW);
+            throw new java.nio.file.AccessDeniedException(von.toString());
+        }));
+        assertEquals("fremd", Files.readString(kopie));
+        assertEquals("alt", Files.readString(ziel.resolve("daten")));
+    }
+
+    @Test
+    void abweichendeKopieWirdNichtAktiviert() throws Exception {
+        var quelle = Files.createDirectory(temp.toPath().resolve("alt"));
+        Files.writeString(quelle.resolve("bans.yml"), "{}\n");
+        var ziel = temp.toPath().resolve("neu");
+        assertThrows(IOException.class, () -> DateiSicherung.uebernehmeLegacyOrdner(quelle, ziel,
+                (von, nach) -> Files.writeString(nach, "falscher Inhalt")));
+        assertFalse(Files.exists(ziel));
+        assertEquals("{}\n", Files.readString(quelle.resolve("bans.yml")));
+    }
 
     @Test
     void configAbgleichSichertOriginalUndSchreibtNurBeiAenderungen() throws Exception {
@@ -43,6 +121,24 @@ class DateiSicherungTest {
         assertEquals("alt: true\n", Files.readString(datei));
         try (var dateien = Files.list(temp.toPath())) {
             assertTrue(dateien.noneMatch(p -> p.getFileName().toString().endsWith(".tmp")));
+        }
+    }
+
+    @Test
+    void bootBackupSichertZweiGenerationenDerSpielerdateien() throws Exception {
+        var dateien = new java.util.ArrayList<java.nio.file.Path>();
+        for (String name : java.util.List.of("warns", "verstoesse", "notizen")) {
+            var ordner = Files.createDirectory(temp.toPath().resolve(name));
+            dateien.add(Files.writeString(ordner.resolve(java.util.UUID.randomUUID() + ".yml"), "stand: alt"));
+        }
+        assertEquals(3, DateiSicherung.snapshotOrdnerFuerBoot(temp));
+        for (var datei : dateien) {
+            Files.writeString(datei, "stand: neu");
+        }
+        assertEquals(3, DateiSicherung.snapshotOrdnerFuerBoot(temp));
+        for (var datei : dateien) {
+            assertEquals("stand: neu", Files.readString(datei.resolveSibling(datei.getFileName() + ".pre-boot.bak")));
+            assertEquals("stand: alt", Files.readString(datei.resolveSibling(datei.getFileName() + ".pre-boot.bak.1")));
         }
     }
 

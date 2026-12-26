@@ -72,9 +72,16 @@ public final class PunishExpansion extends PlaceholderExpansion {
         if (zielName == null || zielName.isBlank()) {
             return "";
         }
-        Protokoll.PlatzhalterAntwort antwort = cache.aktuelle(onlineBetrachter, zielName);
+        PlatzhalterCache.Stand stand = cache.stand(onlineBetrachter, zielName);
+        if (key.equals("data_status")) {
+            return stand.aktualitaet();
+        }
+        if (key.equals("data_age_seconds")) {
+            return stand.alterMillis() < 0L ? "" : Long.toString(stand.alterMillis() / 1000L);
+        }
+        Protokoll.PlatzhalterAntwort antwort = stand.antwort();
         if (antwort == null || !antwort.erfolg()) {
-            return standardFuer(key);
+            return bekannterWert(key) ? "" : null;
         }
         long jetzt = System.currentTimeMillis();
         boolean muted = antwort.muted() && antwort.muteAblauf() > jetzt;
@@ -127,23 +134,20 @@ public final class PunishExpansion extends PlaceholderExpansion {
         };
     }
 
-    private static String standardFuer(String key) {
+    private static boolean bekannterWert(String key) {
         return switch (key) {
             case "muted", "banned", "timeouted", "frozen", "is_punished",
                     "mute_permanent", "ban_permanent", "timeout_permanent",
-                    "freeze_permanent" -> "false";
-            case "mute_rest", "ban_rest", "timeout_rest", "freeze_rest",
+                    "freeze_permanent", "mute_rest", "ban_rest", "timeout_rest", "freeze_rest",
                     "mute_reason", "mute_by", "mute_since",
                     "ban_reason", "ban_by", "ban_since",
                     "timeout_reason", "timeout_by", "timeout_since",
                     "freeze_reason", "freeze_by", "freeze_since",
-                    "warns_last_reason", "verstoss_stufe" -> "-";
-            case "mute_rest_seconds", "ban_rest_seconds", "timeout_rest_seconds",
-                    "freeze_rest_seconds" -> "-1";
-            case "active_count", "verstoss_anzahl", "verstoss_punkte", "warns",
-                    "notes", "history_count", "reports", "reports_offen" -> "0";
-            case "status" -> "clean";
-            default -> null;
+                    "warns_last_reason", "verstoss_stufe",
+                    "mute_rest_seconds", "ban_rest_seconds", "timeout_rest_seconds", "freeze_rest_seconds",
+                    "active_count", "verstoss_anzahl", "verstoss_punkte", "warns",
+                    "notes", "history_count", "reports", "reports_offen", "status" -> true;
+            default -> false;
         };
     }
 

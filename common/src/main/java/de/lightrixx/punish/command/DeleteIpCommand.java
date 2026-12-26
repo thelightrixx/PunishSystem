@@ -81,11 +81,12 @@ public final class DeleteIpCommand extends PunishCommand {
             messageService.senden(sender, MessageKeys.IP_UNGUELTIG, Map.of("ip", eingabe));
             return;
         }
+        UUID zielUuid = null;
         String kanonisch;
         try {
             kanonisch = IpBanRecord.kanonisieren(eingabe);
         } catch (IllegalArgumentException direktFehler) {
-            Optional<CachedPlayer> ziel = zielAufloesen(eingabe);
+            Optional<CachedPlayer> ziel = ipSpieler(eingabe);
             if (ziel.isEmpty()) {
                 messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", eingabe));
                 return;
@@ -93,6 +94,7 @@ public final class DeleteIpCommand extends PunishCommand {
             if (istAbfrageZielGeschuetzt(sender, ziel.get().uuid())) {
                 return;
             }
+            zielUuid = ziel.get().uuid();
             String letzteIp = ziel.get().letzteIp();
             if (letzteIp == null || letzteIp.isBlank() || letzteIp.equalsIgnoreCase("unbekannt")) {
                 messageService.senden(sender, MessageKeys.IP_NICHT_GEFUNDEN,
@@ -110,74 +112,36 @@ public final class DeleteIpCommand extends PunishCommand {
         if (istIpGeschuetzt(sender, kanonisch)) {
             return;
         }
-        if (!istBestaetigt(args)) {
-            sendeLoeschBestaetigung(sender, kanonisch);
+        if (args.length > 2 || (args.length == 2 && !istBestaetigt(args))) {
+            messageService.senden(sender, MessageKeys.DELETE_IP_SYNTAX);
             return;
         }
-        List<String> fehler = new ArrayList<>();
-        int banns = 0;
-        int mutes = 0;
-        int timeouts = 0;
+        String adresse = kanonisch;
+        Ergebnis ergebnis;
         try {
-            for (var eintrag : new ArrayList<>(ipBanRepository.alleFuer(kanonisch))) {
-                if (eintrag == null) {
-                    continue;
+            var umfang = loeschUmfang(adresse);
+            if (!ipFreigegeben(sender, args, adresse, zielUuid, umfang, istBestaetigt(args), true)) {
+                if (istBestaetigt(args)) {
+                    vorschauErneuern(sender, "punish-delete-ip", args);
+                } else {
+                    sendeLoeschBestaetigung(sender, eingabe, adresse);
                 }
-                if (ipBanRepository.entbannen(kanonisch, eintrag.scope()).isPresent()) {
-                    banns++;
-                }
+                return;
             }
-        } catch (Exception e) {
-            fehler.add("Banns");
-            LOG.warn("Delete-IP: IP-Bann-Löschung fehlgeschlagen.", e);
-        }
-        try {
-            for (var eintrag : new ArrayList<>(ipMuteRepository.alleFuer(kanonisch))) {
-                if (eintrag == null) {
-                    continue;
+            ergebnis = playerCache.dauerhaftIp(() -> {
+                if (!umfang.equals(loeschUmfang(adresse))) {
+                    throw new IllegalStateException("Ziel der IP-Löschung hat sich geändert.");
                 }
-                if (ipMuteRepository.entmuten(kanonisch, eintrag.scope()).isPresent()) {
-                    mutes++;
-                }
-            }
-        } catch (Exception e) {
-            fehler.add("Mutes");
-            LOG.warn("Delete-IP: IP-Mute-Löschung fehlgeschlagen.", e);
+                return loesche(adresse);
+            });
+        } catch (RuntimeException e) {
+            LOG.warn("IP-Löschung konnte nicht vollständig bestätigt werden.", e);
+            messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+            return;
         }
-        try {
-            for (var eintrag : new ArrayList<>(ipTimeoutRepository.alleFuer(kanonisch))) {
-                if (eintrag == null) {
-                    continue;
-                }
-                if (ipTimeoutRepository.timeoutAufheben(kanonisch, eintrag.scope()).isPresent()) {
-                    timeouts++;
-                }
-            }
-        } catch (Exception e) {
-            fehler.add("Timeouts");
-            LOG.warn("Delete-IP: IP-Timeout-Löschung fehlgeschlagen.", e);
-        }
-        int anonymisiert = 0;
-        try {
-            anonymisiert = playerCache.anonymisiereIpUndHistorie(kanonisch);
-        } catch (Exception e) {
-            fehler.add("Cache/IP-Historie");
-            LOG.warn("Delete-IP: IP-Anonymisierung fehlgeschlagen.", e);
-        }
-        LOG.info("IP-Löschung durchgeführt (Banns={}, Mutes={}, Timeouts={}, Cache={}).",
-                banns, mutes, timeouts, anonymisiert);
-        int history = 0;
-        try {
-            de.lightrixx.punish.storage.HistoryRepository repo = this.historyRepository;
-            if (repo != null) {
-                history = repo.loescheIpEintraege(kanonisch);
-            }
-        } catch (Exception e) {
-            fehler.add("History");
-            LOG.warn("Delete-IP: History-Löschung fehlgeschlagen.", e);
-        }
-        LOG.info("IP-Löschung History-Einträge: {}.", history);
-        if (banns + mutes + timeouts > 0) {
+        LOG.info("IP-Löschung bestätigt (Banns={}, Mutes={}, Timeouts={}, Cache={}, Verlauf={}).",
+                ergebnis.banns(), ergebnis.mutes(), ergebnis.timeouts(), ergebnis.anonymisiert(), ergebnis.history());
+        if (ergebnis.banns() + ergebnis.mutes() + ergebnis.timeouts() > 0) {
             Runnable push = nachLoeschung;
             if (push != null) {
                 try {
@@ -187,23 +151,44 @@ public final class DeleteIpCommand extends PunishCommand {
                 }
             }
         }
-        if (!fehler.isEmpty()) {
-            LOG.warn("IP-Löschung unvollständig für {}: {} (Banns={}, Mutes={}, Timeouts={}, Cache={}, "
-                            + "History={}).",
-                    kanonisch, fehler, banns, mutes, timeouts, anonymisiert, history);
-            messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
-            return;
-        }
         messageService.senden(sender, MessageKeys.DELETE_IP_ERFOLG, Map.of(
-                "ip", kanonisch,
-                "banns", String.valueOf(banns),
-                "mutes", String.valueOf(mutes),
-                "timeouts", String.valueOf(timeouts),
-                "anzahl", String.valueOf(anonymisiert)));
+                "ip", PunishStatusCommand.maskeIp(sender, kanonisch),
+                "banns", String.valueOf(ergebnis.banns()),
+                "mutes", String.valueOf(ergebnis.mutes()),
+                "timeouts", String.valueOf(ergebnis.timeouts()),
+                "anzahl", String.valueOf(ergebnis.anonymisiert())));
     }
 
-    private void sendeLoeschBestaetigung(BefehlsSender sender, String kanonisch) {
-        String befehl = "/punish-delete-ip " + kanonisch + " " + BESTAETIGUNGS_ARGUMENT;
+    private List<?> loeschUmfang(String ip) {
+        var verlauf = Objects.requireNonNull(historyRepository, "History für IP-Löschung fehlt.");
+        return List.of(java.util.Set.copyOf(ipBanRepository.alleFuer(ip)),
+                java.util.Set.copyOf(ipMuteRepository.alleFuer(ip)),
+                java.util.Set.copyOf(ipTimeoutRepository.alleFuer(ip)),
+                java.util.Set.copyOf(playerCache.findeNachIpMitHistorie(ip)),
+                verlauf.ipEintragsNummern(ip));
+    }
+    private record Ergebnis(int banns, int mutes, int timeouts, int anonymisiert, int history) { }
+
+    private Ergebnis loesche(String ip) {
+        var verlauf = Objects.requireNonNull(historyRepository, "History für IP-Löschung fehlt.");
+        int banns = 0;
+        int mutes = 0;
+        int timeouts = 0;
+        for (var eintrag : ipBanRepository.alleFuer(ip)) {
+            if (ipBanRepository.entbannen(ip, eintrag.scope()).isPresent()) { banns++; }
+        }
+        for (var eintrag : ipMuteRepository.alleFuer(ip)) {
+            if (ipMuteRepository.entmuten(ip, eintrag.scope()).isPresent()) { mutes++; }
+        }
+        for (var eintrag : ipTimeoutRepository.alleFuer(ip)) {
+            if (ipTimeoutRepository.timeoutAufheben(ip, eintrag.scope()).isPresent()) { timeouts++; }
+        }
+        return new Ergebnis(banns, mutes, timeouts, playerCache.anonymisiereIpUndHistorie(ip),
+                verlauf.loescheIpEintraege(ip));
+    }
+
+    private void sendeLoeschBestaetigung(BefehlsSender sender, String eingabe, String kanonisch) {
+        String befehl = "/punish-delete-ip " + eingabe + " " + BESTAETIGUNGS_ARGUMENT;
         try {
             Component hinweis = messageService.komponente(MessageKeys.BESTAETIGUNG_NOETIG, Map.of());
             Component umfang = Component.text("Entfernt IP-Strafen, Cache-Zuordnungen und geladene History für "
@@ -218,14 +203,15 @@ public final class DeleteIpCommand extends PunishCommand {
         }
     }
 
-    private boolean istIpGeschuetzt(BefehlsSender sender, String kanonisch) {        try {
-            for (CachedPlayer kandidat : playerCache.findeNachIp(kanonisch)) {
+    private boolean istIpGeschuetzt(BefehlsSender sender, String kanonisch) {
+        try {
+            for (CachedPlayer kandidat : playerCache.findeNachIpMitHistorie(kanonisch)) {
                 if (kandidat != null && istAbfrageZielGeschuetzt(sender, kandidat.uuid())) {
                     return true;
                 }
             }
         } catch (Exception e) {
-            LOG.warn("Delete-IP: Schutzprüfung für {} fehlgeschlagen.", kanonisch, e);
+            LOG.warn("Delete-IP: Schutzprüfung fehlgeschlagen.", e);
             if (protectionService.istFailClosed()) {
                 messageService.senden(sender, MessageKeys.GESCHUETZT);
                 return true;

@@ -78,7 +78,18 @@ public final class BanIpCommand extends PunishCommand {
             CachedPlayer cached = ziel.get().spieler();
             final boolean still = silent;
             mitSchutz(sender, bereinigt, cached, ProtectionService.IgnoreTyp.BAN,
-                    () -> verarbeitenBanIpNeu(sender, bereinigt, ip, ausfuehrer, wirksam, still));
+                    () -> {
+                        var aktuell = ipSpieler(eingabe);
+                        if (aktuell.isEmpty() || !cached.uuid().equals(aktuell.get().uuid())
+                                || kanonisierenIp(aktuell.get().letzteIp()).filter(ip::equals).isEmpty()
+                                || istEigeneOderServerIp(sender, ip) || istIpGeschuetzt(ip)) {
+                            messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                            return;
+                        }
+                        if (pruefeGeteilteIp(sender, "ban-ip", args, ip, cached.uuid(), bestaetigt)) {
+                            verarbeitenBanIpNeu(sender, bereinigt, ip, ausfuehrer, wirksam, still);
+                        }
+                    });
             return;
         }
         verarbeitenBanIpNeu(sender, bereinigt, ziel.get().ip(), ausfuehrer, wirksam, silent);
@@ -176,14 +187,13 @@ public final class BanIpCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.GESCHUETZT);
                 return Optional.empty();
             }
-            int betroffen = warneBeiGeteilterIp(sender, kanonischeIp);
-            if (!pruefeGeteilteIp(sender, "ban-ip", args, kanonischeIp, betroffen, bestaetigt)) {
+                if (!pruefeGeteilteIp(sender, "ban-ip", args, kanonischeIp, null, bestaetigt)) {
                 return Optional.empty();
             }
             return Optional.of(new IpZiel(kanonischeIp, null));
         }
 
-        Optional<CachedPlayer> ziel = zielAufloesen(eingabe);
+        Optional<CachedPlayer> ziel = ipSpieler(eingabe);
         if (ziel.isEmpty()) {
             messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", eingabe));
             return Optional.empty();
@@ -213,10 +223,6 @@ public final class BanIpCommand extends PunishCommand {
             return Optional.empty();
         }
 
-        int betroffen = warneBeiGeteilterIp(sender, kanonisierteIp.get());
-        if (!pruefeGeteilteIp(sender, "ban-ip", args, kanonisierteIp.get(), betroffen, bestaetigt)) {
-            return Optional.empty();
-        }
         return Optional.of(new IpZiel(kanonisierteIp.get(), spieler));
     }
 
@@ -226,7 +232,7 @@ public final class BanIpCommand extends PunishCommand {
         if (kategorie != null && !kategorie.isBlank()) {
             return kategorie;
         }
-        int position = args == null ? 0 : args.length;
+        int position = args == null ? 0 : ohneBestaetigung(args).length;
         if (position <= 1) {
             return "Spieler oder IP";
         }
@@ -239,7 +245,8 @@ public final class BanIpCommand extends PunishCommand {
 
     @Override
     public List<String> vervollstaendigen(BefehlsSender sender, String[] args) {
-
+        String[] roh = args;
+        args = ohneBestaetigung(args);
         String letztes = args[args.length - 1];
         if (letztes != null && letztes.startsWith("--")) {
             return scopeVorschlaege(letztes);
@@ -252,13 +259,13 @@ public final class BanIpCommand extends PunishCommand {
         }
         if (args.length == 2) {
 
-            return filtere(dauerUndGrundVorschlaege(sender), args[1]);
+            return ipVorschlaege(dauerUndGrundVorschlaege(sender), roh);
         }
         return grundOderEnde(sender, args, 2, "ban");
     }
 
     private List<String> dauerUndGrundVorschlaege(BefehlsSender sender) {
-        java.util.ArrayList<String> vorschlaege = new java.util.ArrayList<>(dauerVorschlaegeFuer("ban-ip"));
+        java.util.ArrayList<String> vorschlaege = new java.util.ArrayList<>(dauerVorschlaegeOhnePermFuer("ban-ip"));
 
         if ((sender == null || sender.hatRecht(Permissions.PUNISH_PERMABANN.node()))
                 && vorschlaege.stream().noneMatch(d -> d.equalsIgnoreCase("perm"))) {
@@ -296,40 +303,6 @@ public final class BanIpCommand extends PunishCommand {
         } catch (IllegalArgumentException e) {
             return Optional.empty();
         }
-    }
-
-    private int warneBeiGeteilterIp(BefehlsSender sender, String kanonischeIp) {
-        int betroffen = 0;
-        try {
-            for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
-                if (online == null || online.ip() == null || online.ip().isBlank()
-                        || online.ip().equalsIgnoreCase("unbekannt")) {
-                    continue;
-                }
-                try {
-                    String spielerIp = IpBanRecord.kanonisieren(online.ip());
-                    if (spielerIp.equals(kanonischeIp)) {
-                        betroffen++;
-                    }
-                } catch (IllegalArgumentException e) {
-                    LOG.trace("Ungültige IP übersprungen.", e);
-                }
-            }
-            if (betroffen >= ipGeteiltWarnAb()) {
-                LOG.warn("IP-Bann für {} betrifft {} Online-Spieler (Proxy/NAT geteilte IP?). Ausführer: {}",
-                        kanonischeIp, betroffen, ausfuehrerName(sender));
-                try {
-                    messageService.senden(sender, MessageKeys.IP_GETEILT_WARNUNG, Map.of(
-                            "ip", PunishStatusCommand.maskeIp(sender, kanonischeIp),
-                            "anzahl", String.valueOf(betroffen)));
-                } catch (Exception e) {
-                    LOG.debug("Geteilte-IP-Warnung konnte nicht gesendet werden.", e);
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("Geteilte-IP-Warnung fehlgeschlagen.", e);
-        }
-        return betroffen;
     }
 
     private boolean istEigeneOderServerIp(BefehlsSender sender, String kanonischeIp) {

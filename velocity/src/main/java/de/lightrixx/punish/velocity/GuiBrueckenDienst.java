@@ -1,6 +1,8 @@
 package de.lightrixx.punish.velocity;
 
+import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import de.lightrixx.punish.model.VerstossStufe;
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.model.CachedPlayer;
 import de.lightrixx.punish.model.HistoryEntry;
@@ -19,15 +21,20 @@ import de.lightrixx.punish.storage.PlayerCache;
 import de.lightrixx.punish.storage.TimeoutRepository;
 import de.lightrixx.punish.storage.VerstossRepository;
 import de.lightrixx.punish.storage.WarnRepository;
+import de.lightrixx.punish.model.ParseResult;
+import de.lightrixx.punish.util.TimeParser;
 import de.lightrixx.punish.util.ZeitFormat;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import de.lightrixx.punish.model.VerstossRecord;
 
 public final class GuiBrueckenDienst {
 
@@ -37,6 +44,34 @@ public final class GuiBrueckenDienst {
 
     private final ProxyServer proxy;
     private volatile ModerationsDienst moderation;
+    private volatile GuiBefehle befehle;
+    private final Map<UUID, Sitzung> sitzungen = new java.util.LinkedHashMap<>();
+
+    public void mitBefehlen(GuiBefehle befehle) {
+        this.befehle = Objects.requireNonNull(befehle);
+    }
+
+    private record Sitzung(String id, java.lang.ref.WeakReference<Object> verbindung,
+                            java.lang.ref.WeakReference<Object> transport,
+                            Map<String, GuiBefehle.Revision> revisionen) {
+    }
+
+    private synchronized void anmelden(Player spieler, String id, Object transport) {
+        if (sitzungen.size() >= 512) { sitzungen.remove(sitzungen.keySet().iterator().next()); }
+        sitzungen.put(spieler.getUniqueId(), new Sitzung(id,
+                new java.lang.ref.WeakReference<>(spieler.getCurrentServer().orElse(null)),
+                new java.lang.ref.WeakReference<>(transport),
+                new java.util.LinkedHashMap<>()));
+    }
+
+    private synchronized Sitzung sitzung(Protokoll.GuiAnfrage anfrage) {
+        Sitzung sitzung = sitzungen.get(anfrage.absenderUuid());
+        if (sitzung == null || !sitzung.id().equals(anfrage.filter())) { return null; }
+        Object verbindung = sitzung.verbindung().get();
+        return verbindung != null && proxy.getPlayer(anfrage.absenderUuid())
+                .flatMap(Player::getCurrentServer).orElse(null) == verbindung ? sitzung : null;
+    }
+
 
     public void mitModeration(ModerationsDienst moderation) {
         this.moderation = moderation;
@@ -95,18 +130,27 @@ public final class GuiBrueckenDienst {
     }
 
     public Protokoll.GuiAntwort beantworte(Protokoll.GuiAnfrage anfrage) {
+        return beantworte(anfrage, () -> false);
+    }
+
+    public Protokoll.GuiAntwort beantworte(Protokoll.GuiAnfrage anfrage, BooleanSupplier gebunden) {
+        return beantworte(anfrage, gebunden, this);
+    }
+
+    Protokoll.GuiAntwort beantworte(Protokoll.GuiAnfrage anfrage, BooleanSupplier gebunden, Object transport) {
         if (anfrage == null) {
             return new Protokoll.GuiAntwort(1L, false, "Leere Anfrage.", 1, 1, 0, List.of());
         }
         try {
             return switch (anfrage.typ()) {
+                case Protokoll.GUI_AKTION -> aktion(anfrage, gebunden, transport);
                 case Protokoll.GUI_STATUS -> status(anfrage);
                 case Protokoll.GUI_HISTORY -> history(anfrage);
                 case Protokoll.GUI_REPORTS -> reports(anfrage);
                 case Protokoll.GUI_REPORT_INFO -> reportInfo(anfrage);
                 case Protokoll.GUI_KATALOG -> katalog(anfrage);
                 case Protokoll.GUI_DOSSIER -> dossier(anfrage);
-                case Protokoll.GUI_RECHTE -> rechte(anfrage);
+                case Protokoll.GUI_RECHTE -> rechte(anfrage, transport);
                 case Protokoll.GUI_FAELLE, Protokoll.GUI_FALL,
                         Protokoll.GUI_STRAFKATALOG, Protokoll.GUI_PRUEFUNG -> moderation(anfrage);
                 default -> new Protokoll.GuiAntwort(anfrage.requestId(), false,
@@ -114,17 +158,28 @@ public final class GuiBrueckenDienst {
             };
         } catch (Exception e) {
             logger.warn("GUI-Anfrage {} fehlgeschlagen.", anfrage.typ(), e);
+            if (Protokoll.GUI_STATUS.equals(anfrage.typ()) || Protokoll.GUI_DOSSIER.equals(anfrage.typ())) {
+                return fehler(anfrage, "Daten unvollständig. Bitte neu laden.");
+            }
             return new Protokoll.GuiAntwort(anfrage.requestId(), false,
                     "Fehler auf dem Proxy.", 1, 1, 0, List.of());
         }
     }
 
-    private Protokoll.GuiAntwort rechte(Protokoll.GuiAnfrage anfrage) {
+    private Protokoll.GuiAntwort rechte(Protokoll.GuiAnfrage anfrage, Object transport) {
         var spieler = anfrage.absenderUuid() == null ? Optional.<com.velocitypowered.api.proxy.Player>empty()
                 : proxy.getPlayer(anfrage.absenderUuid());
         if (spieler.isEmpty() || !VelocitySender.hatRecht(spieler.get(), "punish.gui")) {
             return new Protokoll.GuiAntwort(anfrage.requestId(), false,
                     "Keine Berechtigung.", 1, 1, 0, List.of());
+        }
+        if (befehle != null) {
+            if (!anfrage.filter().startsWith(Protokoll.GUI_VERSION + ":") || anfrage.filter().length() > 64) {
+                String hinweis = "Bitte die PunishSystem-Bridge aktualisieren. Nutze bis dahin den Chatbefehl.";
+                spieler.get().sendMessage(net.kyori.adventure.text.Component.text(hinweis));
+                return fehler(anfrage, hinweis);
+            }
+            anmelden(spieler.get(), anfrage.filter(), transport);
         }
         List<Protokoll.GuiZeile> zeilen = new ArrayList<>();
         for (String knoten : List.of("punish.gui", "punish.ban", "punish.permabann", "punish.mute",
@@ -136,7 +191,66 @@ public final class GuiBrueckenDienst {
                 zeilen.add(new Protokoll.GuiZeile("RECHT", knoten, "", "", ""));
             }
         }
-        return new Protokoll.GuiAntwort(anfrage.requestId(), true, "", 1, 1, zeilen.size(), zeilen);
+        return new Protokoll.GuiAntwort(anfrage.requestId(), true, befehle == null ? "" : anfrage.filter(),
+                1, 1, zeilen.size(), zeilen);
+    }
+
+    private static Protokoll.GuiAntwort fehler(Protokoll.GuiAnfrage anfrage, String text) {
+        return new Protokoll.GuiAntwort(anfrage.requestId(), false, text, 1, 1, 0, List.of());
+    }
+
+    private Protokoll.GuiAntwort aktion(Protokoll.GuiAnfrage anfrage, BooleanSupplier gebunden, Object transport) {
+        var sitzung = sitzung(anfrage);
+        var spieler = proxy.getPlayer(anfrage.absenderUuid()).orElse(null);
+        if (befehle == null || sitzung == null || transport == null || sitzung.transport().get() != transport
+                || spieler == null || !gebunden.getAsBoolean()
+                || !VelocitySender.hatRecht(spieler, "punish.gui")) {
+            return fehler(anfrage, "Menü abgelaufen. Bitte neu öffnen und die Bridge-Version prüfen.");
+        }
+        String zeile = anfrage.extra();
+        if (zeile.length() > Protokoll.MAX_GUI_BEFEHL) {
+            return fehler(anfrage, "Befehl zu lang (maximal 500 Zeichen).");
+        }
+        if (Protokoll.GUI_VORSCHAU.equals(anfrage.ziel())) {
+            if (!GuiBefehle.aufhebung(zeile) || zeile.startsWith("verstoss ")
+                    || !VelocitySender.hatRecht(spieler, "punish." + zeile.split(" ")[0])) {
+                return fehler(anfrage, "Aufhebung nicht erlaubt.");
+            }
+            var ziel = loeseZiel(zeile.split(" ")[1]);
+            if (ziel.isEmpty()) { return fehler(anfrage, "Spieler nicht gefunden."); }
+            var auswahl = new Auswahl(anfrage, ziel.get());
+            auswahl.strafen(new ArrayList<>(), System.currentTimeMillis());
+            return auswahl.vorschau(zeile);
+        }
+        GuiBefehle.Revision revision = null;
+        if (GuiBefehle.aufhebung(zeile)) {
+            synchronized (sitzung) {
+                revision = sitzung.revisionen().remove(anfrage.ziel());
+            }
+            if (revision == null) { return fehler(anfrage, "Auswahl abgelaufen. Bitte neu laden."); }
+        }
+        BooleanSupplier aktuell = () -> gebunden.getAsBoolean() && sitzung(anfrage) == sitzung
+                && proxy.getPlayer(anfrage.absenderUuid()).orElse(null) == spieler && punktePassen(anfrage);
+        var ergebnis = befehle.ausfuehren(spieler, zeile, revision, banRepository.ioExecutor(), aktuell, moderation);
+        return switch (ergebnis) {
+            case ERFOLG -> new Protokoll.GuiAntwort(anfrage.requestId(), true, "Änderung bestätigt.",
+                    1, 1, 0, List.of());
+            case VERAENDERT -> fehler(anfrage, "Eintrag geändert oder abgelaufen. Bitte neu laden.");
+            case ABGELEHNT -> fehler(anfrage, "Aktion abgelehnt. Bitte Rechte und Auswahl prüfen.");
+            case UNKLAR -> fehler(anfrage, "Ergebnis offen. Vor einem neuen Versuch den Stand prüfen.");
+        };
+    }
+
+    private boolean punktePassen(Protokoll.GuiAnfrage anfrage) {
+        if (!anfrage.extra().startsWith("verstoss add ")) { return true; }
+        String level = anfrage.extra().replaceFirst(" -s$", "");
+        int beginn = level.lastIndexOf(" level=");
+        if (beginn < 0 || level.substring(0, beginn).toLowerCase(java.util.Locale.ROOT).contains(" level=")) {
+            return false;
+        }
+        return VerstossStufe.parse(level.substring(beginn + 7))
+                .map(stufe -> String.valueOf(config.verstossStufenPunkte(stufe)).equals(anfrage.ziel()))
+                .orElse(false);
     }
 
     private Optional<CachedPlayer> loeseZiel(String ziel) {
@@ -194,6 +308,138 @@ public final class GuiBrueckenDienst {
         }
     }
 
+    private boolean aktiv(VerstossRecord v, long jetzt) {
+        return v != null && v.istAktiv(jetzt, config.verstossStufenDauerMillis(v.stufe()));
+    }
+
+    private String verstossAblauf(VerstossRecord v) {
+        long dauer = config.verstossStufenDauerMillis(v.stufe());
+        return dauer <= 0 || dauer > Long.MAX_VALUE - v.erstelltAm()
+                ? "Permanent" : formatZeitpunkt(v.erstelltAm() + dauer);
+    }
+
+    /** Nur die sichtbare Seite erhält einmalige Referenzen. Alte Bridges bekommen
+     * keine direkt ausführbaren Aufhebungsbefehle. */
+    private final class Auswahl {
+        private final Protokoll.GuiAnfrage anfrage;
+        private final CachedPlayer ziel;
+        private final Map<Protokoll.GuiZeile, GuiBefehle.Revision> eintraege = new java.util.IdentityHashMap<>();
+        private int banns;
+        private int mutes;
+        private int timeouts;
+        private int freezes;
+
+        Auswahl(Protokoll.GuiAnfrage anfrage, CachedPlayer ziel) {
+            this.anfrage = anfrage;
+            this.ziel = ziel;
+        }
+
+        void merke(List<Protokoll.GuiZeile> liste, String typ, String titel, String details, String befehl,
+                   BooleanSupplier unveraendert) {
+            var zeile = new Protokoll.GuiZeile(typ, titel, details, "", ziel.name());
+            liste.add(zeile);
+            eintraege.put(zeile, new GuiBefehle.Revision(ziel.uuid(), befehl, unveraendert));
+        }
+
+        Protokoll.GuiAntwort vorschau(String befehl) {
+            for (var eintrag : eintraege.entrySet()) {
+                var revision = eintrag.getValue();
+                if (revision.zeile().equalsIgnoreCase(befehl.replaceFirst(" -s$", ""))) {
+                    var zeile = binde(eintrag.getKey(), new GuiBefehle.Revision(ziel.uuid(), befehl,
+                            revision.unveraendert()));
+                    return new Protokoll.GuiAntwort(anfrage.requestId(), true, "", 1, 1, 1, List.of(zeile));
+                }
+            }
+            return fehler(anfrage, "Keine aktive Strafe in diesem Scope.");
+        }
+
+        Protokoll.GuiAntwort seite(List<Protokoll.GuiZeile> liste, String kopf) {
+            // Die spätere Tokenlänge bereits bei der Berechnung des Paketbudgets einplanen.
+            var platzhalter = new java.util.IdentityHashMap<Protokoll.GuiZeile, GuiBefehle.Revision>();
+            List<Protokoll.GuiZeile> quelle = liste.stream().map(z -> {
+                var revision = eintraege.get(z);
+                if (revision == null) { return z; }
+                var vorlage = new Protokoll.GuiZeile(z.typ(), z.titel(), z.details(),
+                        "gui:aufheben:" + "0".repeat(36), revision.zeile());
+                platzhalter.put(vorlage, revision);
+                return vorlage;
+            }).toList();
+            var seite = paginieren(anfrage, quelle, kopf);
+            return new Protokoll.GuiAntwort(anfrage.requestId(), true, kopf, seite.seite(), seite.seiten(),
+                    seite.gesamt(), seite.eintraege().stream().map(z -> platzhalter.containsKey(z)
+                            ? binde(z, platzhalter.get(z)) : z).toList());
+        }
+
+        private Protokoll.GuiZeile binde(Protokoll.GuiZeile z, GuiBefehle.Revision revision) {
+            var sitzung = sitzung(anfrage);
+            if (sitzung == null) {
+                return new Protokoll.GuiZeile(z.typ(), z.titel(), z.details()
+                        + "\nZum Aufheben Menü neu öffnen oder Bridge aktualisieren.", "", ziel.name());
+            }
+            String id = UUID.randomUUID().toString();
+            synchronized (sitzung) {
+                var map = sitzung.revisionen();
+                if (map.size() >= 128) { map.remove(map.keySet().iterator().next()); }
+                map.put(id, revision);
+            }
+            return new Protokoll.GuiZeile(z.typ(), z.titel(), z.details(), "gui:aufheben:" + id, revision.zeile());
+        }
+
+        void strafen(List<Protokoll.GuiZeile> zeilen, long jetzt) {
+            UUID uuid = ziel.uuid();
+            String name = ziel.name();
+            for (var r : banRepository.alleFuer(uuid)) {
+                if (r != null && r.istAktiv(jetzt)) {
+                    banns++;
+                    merke(zeilen, "BAN", "Bann [" + r.scope().anzeige() + "]",
+                            "Grund: " + r.grund() + "\nVon: " + r.ausfuehrer()
+                                    + "\nSeit: " + formatZeitpunkt(r.erstelltAm())
+                                    + "\nAblauf: " + formatAblauf(r.ablaufAm()),
+                            "pardon " + name + " " + r.scope().alsFlag(),
+                            () -> r.istAktiv(System.currentTimeMillis())
+                                    && banRepository.finden(uuid, r.scope()).filter(r::equals).isPresent());
+                }
+            }
+            for (var r : muteRepository.alleFuer(uuid)) {
+                if (r != null && r.istAktiv(jetzt)) {
+                    mutes++;
+                    merke(zeilen, "MUTE", "Mute [" + r.scope().anzeige() + "]",
+                            "Grund: " + r.grund() + "\nVon: " + r.ausfuehrer()
+                                    + "\nSeit: " + formatZeitpunkt(r.erstelltAm())
+                                    + "\nAblauf: " + formatAblauf(r.ablaufAm()),
+                            "unmute " + name + " " + r.scope().alsFlag(),
+                            () -> r.istAktiv(System.currentTimeMillis())
+                                    && muteRepository.finden(uuid, r.scope()).filter(r::equals).isPresent());
+                }
+            }
+            for (var r : timeoutRepository.alleFuer(uuid)) {
+                if (r != null && r.istAktiv(jetzt)) {
+                    timeouts++;
+                    merke(zeilen, "TIMEOUT", "Timeout [" + r.scope().anzeige() + "]",
+                            "Grund: " + r.grund() + "\nVon: " + r.ausfuehrer()
+                                    + "\nSeit: " + formatZeitpunkt(r.erstelltAm())
+                                    + "\nAblauf: " + formatAblauf(r.ablaufAm()),
+                            "untimeout " + name + " " + r.scope().alsFlag(),
+                            () -> r.istAktiv(System.currentTimeMillis())
+                                    && timeoutRepository.finden(uuid, r.scope()).filter(r::equals).isPresent());
+                }
+            }
+            if (freezeRepository == null) { return; }
+            for (var r : freezeRepository.alleFuer(uuid)) {
+                if (r != null && r.istAktiv(jetzt)) {
+                    freezes++;
+                    merke(zeilen, "FREEZE", "Freeze [" + r.scope().anzeige() + "]",
+                            "Grund: " + r.grund() + "\nVon: " + r.ausfuehrer()
+                                    + "\nSeit: " + formatZeitpunkt(r.erstelltAm())
+                                    + "\nAblauf: " + formatAblauf(r.ablaufAm()),
+                            "unfreeze " + name + " " + r.scope().alsFlag(),
+                            () -> r.istAktiv(System.currentTimeMillis())
+                                    && freezeRepository.finden(uuid, r.scope()).filter(r::equals).isPresent());
+                }
+            }
+        }
+    }
+
     private Protokoll.GuiAntwort status(Protokoll.GuiAnfrage anfrage) {
         Optional<CachedPlayer> ziel = loeseZiel(anfrage.ziel());
         if (ziel.isEmpty()) {
@@ -206,99 +452,41 @@ public final class GuiBrueckenDienst {
         List<Protokoll.GuiZeile> zeilen = new ArrayList<>();
         schutzHinweis(zeilen, uuid, name);
 
-        try {
-            for (var bann : banRepository.alleFuer(uuid)) {
-                if (bann != null && bann.istAktiv(jetzt)) {
-                    zeilen.add(new Protokoll.GuiZeile("BAN",
-                            "Bann [" + bann.scope().anzeige() + "]",
-                            "Grund: " + bann.grund() + "\nVon: " + bann.ausfuehrer()
-                                    + "\nAblauf: " + formatAblauf(bann.ablaufAm()),
-                            "pardon " + name + " " + bann.scope().alsFlag(), name));
+        var auswahl = new Auswahl(anfrage, ziel.get());
+        auswahl.strafen(zeilen, jetzt);
+        if (verstossRepository != null) {
+            for (var verstoss : verstossRepository.finden(uuid)) {
+                if (aktiv(verstoss, jetzt)) {
+                    auswahl.merke(zeilen, "VERSTOSS",
+                            "Verstoß #" + verstoss.nummer()
+                                    + (verstoss.stufe() == null ? ""
+                                            : " [" + verstoss.stufe().schluessel() + "]"),
+                            "Grund: " + verstoss.grund() + "\nVon: " + verstoss.ausfuehrer()
+                                    + "\nAm: " + formatZeitpunkt(verstoss.erstelltAm())
+                                    + "\nPunkte: " + config.verstossStufenPunkte(verstoss.stufe())
+                                    + "\nAblauf: " + verstossAblauf(verstoss),
+                            "verstoss remove " + name + " " + verstoss.nummer(),
+                            () -> verstossRepository.finden(uuid).stream().anyMatch(v ->
+                                    verstoss.equals(v) && aktiv(v, System.currentTimeMillis())));
                 }
             }
-        } catch (Exception e) {
-            logger.debug("GUI-Status Bans fehlgeschlagen.", e);
         }
-        try {
-            for (var mute : muteRepository.alleFuer(uuid)) {
-                if (mute != null && mute.istAktiv(jetzt)) {
-                    zeilen.add(new Protokoll.GuiZeile("MUTE",
-                            "Mute [" + mute.scope().anzeige() + "]",
-                            "Grund: " + mute.grund() + "\nVon: " + mute.ausfuehrer()
-                                    + "\nAblauf: " + formatAblauf(mute.ablaufAm()),
-                            "unmute " + name + " " + mute.scope().alsFlag(), name));
+        if (warnRepository != null) {
+            long warnAblauf = Math.max(0L, config.warnAblaufMillis());
+            for (var warn : warnRepository.finden(uuid)) {
+                if (warn != null && warn.istAktiv(jetzt, warnAblauf)) {
+                    zeilen.add(new Protokoll.GuiZeile("WARN",
+                            "Warnung #" + warn.nummer(),
+                            "Grund: " + warn.grund() + "\nVon: " + warn.ausfuehrer()
+                                    + "\nAm: " + formatZeitpunkt(warn.erstelltAm()),
+                            "", name));
                 }
             }
-        } catch (Exception e) {
-            logger.debug("GUI-Status Mutes fehlgeschlagen.", e);
-        }
-        try {
-            for (var timeout : timeoutRepository.alleFuer(uuid)) {
-                if (timeout != null && timeout.istAktiv(jetzt)) {
-                    zeilen.add(new Protokoll.GuiZeile("TIMEOUT",
-                            "Timeout [" + timeout.scope().anzeige() + "]",
-                            "Grund: " + timeout.grund() + "\nVon: " + timeout.ausfuehrer()
-                                    + "\nAblauf: " + formatAblauf(timeout.ablaufAm()),
-                            "untimeout " + name + " " + timeout.scope().alsFlag(), name));
-                }
-            }
-        } catch (Exception e) {
-            logger.debug("GUI-Status Timeouts fehlgeschlagen.", e);
-        }
-        try {
-            FreezeRepository freezes = freezeRepository;
-            if (freezes != null) {
-                for (var freeze : freezes.alleFuer(uuid)) {
-                    if (freeze != null && freeze.istAktiv(jetzt)) {
-                        zeilen.add(new Protokoll.GuiZeile("FREEZE",
-                                "Freeze [" + freeze.scope().anzeige() + "]",
-                                "Grund: " + freeze.grund() + "\nVon: " + freeze.ausfuehrer()
-                                        + "\nAblauf: " + (freeze.istPermanent() ? "Permanent"
-                                                : formatAblauf(freeze.ablaufAm())),
-                                "unfreeze " + name + " " + freeze.scope().alsFlag(), name));
-                    }
-                }
-            }
-        } catch (Exception e) {
-            logger.debug("GUI-Status Freezes fehlgeschlagen.", e);
-        }
-        try {
-            if (verstossRepository != null) {
-                for (var verstoss : verstossRepository.finden(uuid)) {
-                    if (verstoss != null) {
-                        zeilen.add(new Protokoll.GuiZeile("VERSTOSS",
-                                "Verstoß #" + verstoss.nummer()
-                                        + (verstoss.stufe() == null ? ""
-                                                : " [" + verstoss.stufe().schluessel() + "]"),
-                                "Grund: " + verstoss.grund() + "\nVon: " + verstoss.ausfuehrer()
-                                        + "\nAm: " + formatZeitpunkt(verstoss.erstelltAm()),
-                                "verstoss remove " + name + " " + verstoss.nummer(), name));
-                    }
-                }
-            }
-        } catch (Exception e) {
-            logger.debug("GUI-Status Verstöße fehlgeschlagen.", e);
-        }
-        try {
-            if (warnRepository != null) {
-                long warnAblauf = Math.max(0L, config.warnAblaufMillis());
-                for (var warn : warnRepository.finden(uuid)) {
-                    if (warn != null && warn.istAktiv(jetzt, warnAblauf)) {
-                        zeilen.add(new Protokoll.GuiZeile("WARN",
-                                "Warnung #" + warn.nummer(),
-                                "Grund: " + warn.grund() + "\nVon: " + warn.ausfuehrer()
-                                        + "\nAm: " + formatZeitpunkt(warn.erstelltAm()),
-                                "warn list " + name, name));
-                    }
-                }
-            }
-        } catch (Exception e) {
-            logger.debug("GUI-Status Warns fehlgeschlagen.", e);
         }
         zeilen.sort(Comparator.comparing(
                         (Protokoll.GuiZeile z) -> Objects.requireNonNull(z, "GuiZeile").typ())
                 .thenComparing((Protokoll.GuiZeile z) -> Objects.requireNonNull(z, "GuiZeile").titel()));
-        return paginieren(anfrage, zeilen, "Status für " + name);
+        return auswahl.seite(zeilen, "Status für " + name);
     }
 
     private Protokoll.GuiAntwort history(Protokoll.GuiAnfrage anfrage) {
@@ -336,21 +524,8 @@ public final class GuiBrueckenDienst {
     }
 
     private String klickFuerHistory(HistoryEntry eintrag) {
-        String ziel = eintrag.ziel();
-        if (ziel == null || ziel.isBlank() || !eintrag.istEffektivAktiv(System.currentTimeMillis())) {
-            return null;
-        }
-        String scope = " " + eintrag.scopeAlsObjekt().alsFlag();
-        return switch (eintrag.typ()) {
-            case BAN, BAN_EDIT, PERMABANN, AUTO_BANN -> "pardon " + ziel + scope;
-            case MUTE, MUTE_EDIT -> "unmute " + ziel + scope;
-            case TIMEOUT, TIMEOUT_EDIT -> "untimeout " + ziel + scope;
-            case FREEZE -> "unfreeze " + ziel + scope;
-            case BAN_IP, IP_BAN_EDIT -> "unban-ip " + ziel + scope;
-            case IP_MUTE, IP_MUTE_EDIT -> "unmute-ip " + ziel + scope;
-            case IP_TIMEOUT, IP_TIMEOUT_EDIT -> "untimeout-ip " + ziel + scope;
-            default -> null;
-        };
+        // Ein Verlaufseintrag ist keine aktuelle Strafrevision.
+        return eintrag.istEffektivAktiv(System.currentTimeMillis()) ? "gui:status" : "";
     }
 
     private Protokoll.GuiAntwort reports(Protokoll.GuiAnfrage anfrage) {
@@ -436,63 +611,60 @@ public final class GuiBrueckenDienst {
         return new Protokoll.GuiAntwort(anfrage.requestId(), true, "Report #" + id, 1, 1, zeilen.size(), zeilen);
     }
 
+    private boolean dauerPasst(String befehl, String dauer) {
+        long maximum = switch (befehl) {
+            case "ban" -> config.banMaxMinuten();
+            case "mute" -> config.muteMaxMinuten();
+            case "timeout" -> config.timeoutMaxMinuten();
+            case "freeze" -> config.freezeMaxMinuten();
+            default -> -1;
+        };
+        if (maximum < 0) { return true; }
+        return switch (new TimeParser().parsen(dauer)) {
+            case ParseResult.Geltzeit(long millis) -> millis <= maximum * 60_000L
+                    && (!befehl.equals("ban") || millis >= config.banMinMinuten() * 60_000L);
+            case ParseResult.Permanent permanent -> befehl.equals("freeze");
+            default -> false;
+        };
+    }
+
     private Protokoll.GuiAntwort katalog(Protokoll.GuiAnfrage anfrage) {
         List<Protokoll.GuiZeile> zeilen = new ArrayList<>();
         String befehl = anfrage.extra() == null ? "" : anfrage.extra().trim();
         boolean gefiltert = !befehl.isBlank();
-        try {
-            for (String grund : gefiltert ? config.grundListe(befehl) : config.tabGrundListe()) {
-                if (grund != null && !grund.isBlank()) {
-                    zeilen.add(new Protokoll.GuiZeile("GRUND", grund.trim(), "", "", ""));
-                }
+        for (String grund : gefiltert ? config.grundListe(befehl) : config.tabGrundListe()) {
+            if (grund != null && !grund.isBlank()) {
+                if (grund.trim().length() > 200) { return fehler(anfrage, "Grund im Katalog zu lang."); }
+                zeilen.add(new Protokoll.GuiZeile("GRUND", grund.trim(), "", "", ""));
             }
-        } catch (Exception e) {
-            logger.debug("Katalog-Gründe fehlgeschlagen.", e);
         }
-        try {
-            for (String dauer : gefiltert ? config.dauerListe(befehl) : config.tabDauerListe()) {
-                if (dauer != null && !dauer.isBlank()) {
-                    zeilen.add(new Protokoll.GuiZeile("DAUER", dauer.trim(), "", "", ""));
-                }
+        for (String dauer : gefiltert ? config.dauerListe(befehl) : config.tabDauerListe()) {
+            if (dauer != null && !dauer.isBlank() && dauerPasst(befehl, dauer)) {
+                zeilen.add(new Protokoll.GuiZeile("DAUER", dauer.trim(), "", "", ""));
             }
-        } catch (Exception e) {
-            logger.debug("Katalog-Dauern fehlgeschlagen.", e);
         }
         if (gefiltert) {
-            try {
-                for (var vorlage : config.vorlagenFuer(befehl).entrySet()) {
-                    if (vorlage.getKey() != null && !vorlage.getKey().isBlank()
-                            && vorlage.getValue() != null && !vorlage.getValue().isBlank()) {
-                        zeilen.add(new Protokoll.GuiZeile("VORLAGE",
-                                vorlage.getKey().trim(), vorlage.getValue().trim(), "", ""));
-                    }
-                }
-            } catch (Exception e) {
-                logger.debug("Katalog-Vorlagen fehlgeschlagen.", e);
-            }
-        }
-        try {
-            List<String> server = new ArrayList<>(config.bekannteServer());
-            for (var registered : proxy.getAllServers()) {
-                try {
-                    String name = registered.getServerInfo().getName();
-                    boolean bekannt = name != null && server.stream()
-                            .anyMatch(vorhanden -> vorhanden.equalsIgnoreCase(name));
-                    if (name != null && !name.isBlank() && !bekannt) {
-                        server.add(name);
-                    }
-                } catch (Exception e) {
-                    logger.debug("Katalog Servername-Lookup fehlgeschlagen.", e);
+            for (var vorlage : config.vorlagenFuer(befehl).entrySet()) {
+                if (!vorlage.getKey().isBlank() && !vorlage.getValue().isBlank()
+                        && dauerPasst(befehl, vorlage.getValue())) {
+                    zeilen.add(new Protokoll.GuiZeile("VORLAGE",
+                            vorlage.getKey().trim(), vorlage.getValue().trim(), "", ""));
                 }
             }
-            server.sort(String.CASE_INSENSITIVE_ORDER);
-            for (String s : server) {
-                zeilen.add(new Protokoll.GuiZeile("SERVER", s, "", "", ""));
-            }
-        } catch (Exception e) {
-            logger.debug("Katalog-Server fehlgeschlagen.", e);
         }
-        return katalogSeite(anfrage, zeilen);
+        for (var stufe : VerstossStufe.values()) {
+            zeilen.add(new Protokoll.GuiZeile("STUFE", stufe.schluessel(),
+                    String.valueOf(config.verstossStufenPunkte(stufe)), "", ""));
+        }
+        var server = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        server.addAll(config.bekannteServer());
+        for (var registered : proxy.getAllServers()) {
+            server.add(registered.getServerInfo().getName());
+        }
+        for (String name : server) {
+            if (!name.isBlank()) { zeilen.add(new Protokoll.GuiZeile("SERVER", name, "", "", "")); }
+        }
+        return paginieren(anfrage, zeilen, "Katalog " + zeilen.hashCode(), SEITEN_GROESSE);
     }
 
     static Protokoll.GuiAntwort katalogSeite(Protokoll.GuiAnfrage anfrage,
@@ -514,135 +686,56 @@ public final class GuiBrueckenDienst {
         List<Protokoll.GuiZeile> zeilen = new ArrayList<>();
         schutzHinweis(zeilen, uuid, name);
 
-        int banns = 0;
-        int mutes = 0;
-        int timeouts = 0;
-        int freezes = 0;
+        var auswahl = new Auswahl(anfrage, ziel.get());
+        auswahl.strafen(zeilen, jetzt);
         int verstoesse = 0;
         int warns = 0;
-        long warnAblauf = 0L;
-        try {
-            warnAblauf = Math.max(0L, config.warnAblaufMillis());
-        } catch (Exception e) {
-            logger.debug("Warn-Ablauf für Dossier nicht lesbar.", e);
-        }
-        try {
-            for (var bann : banRepository.alleFuer(uuid)) {
-                if (bann != null && bann.istAktiv(jetzt)) {
-                    banns++;
-                    zeilen.add(new Protokoll.GuiZeile("BAN",
-                            "Bann [" + bann.scope().anzeige() + "]",
-                            "Grund: " + bann.grund() + "\nVon: " + bann.ausfuehrer()
-                                    + "\nAblauf: " + formatAblauf(bann.ablaufAm()),
-                            "pardon " + name + " " + bann.scope().alsFlag(), name));
+        long warnAblauf = Math.max(0L, config.warnAblaufMillis());
+        if (verstossRepository != null) {
+            for (var verstoss : verstossRepository.finden(uuid)) {
+                if (aktiv(verstoss, jetzt)) {
+                    verstoesse++;
                 }
             }
-        } catch (Exception e) {
-            logger.debug("Dossier-Bans fehlgeschlagen.", e);
         }
-        try {
-            for (var mute : muteRepository.alleFuer(uuid)) {
-                if (mute != null && mute.istAktiv(jetzt)) {
-                    mutes++;
-                    zeilen.add(new Protokoll.GuiZeile("MUTE",
-                            "Mute [" + mute.scope().anzeige() + "]",
-                            "Grund: " + mute.grund() + "\nVon: " + mute.ausfuehrer()
-                                    + "\nAblauf: " + formatAblauf(mute.ablaufAm()),
-                            "unmute " + name + " " + mute.scope().alsFlag(), name));
+        if (warnRepository != null) {
+            for (var warn : warnRepository.finden(uuid)) {
+                if (warn == null) {
+                    continue;
                 }
-            }
-        } catch (Exception e) {
-            logger.debug("Dossier-Mutes fehlgeschlagen.", e);
-        }
-        try {
-            for (var timeout : timeoutRepository.alleFuer(uuid)) {
-                if (timeout != null && timeout.istAktiv(jetzt)) {
-                    timeouts++;
-                    zeilen.add(new Protokoll.GuiZeile("TIMEOUT",
-                            "Timeout [" + timeout.scope().anzeige() + "]",
-                            "Grund: " + timeout.grund() + "\nVon: " + timeout.ausfuehrer()
-                                    + "\nAblauf: " + formatAblauf(timeout.ablaufAm()),
-                            "untimeout " + name + " " + timeout.scope().alsFlag(), name));
+                boolean abgelaufen = !warn.istAktiv(jetzt, warnAblauf);
+                if (!abgelaufen) {
+                    warns++;
                 }
+                zeilen.add(new Protokoll.GuiZeile("WARN",
+                        "Warnung #" + warn.nummer() + (abgelaufen ? " (abgelaufen)" : ""),
+                        "Grund: " + warn.grund() + "\nVon: " + warn.ausfuehrer()
+                                + "\nAm: " + formatZeitpunkt(warn.erstelltAm()),
+                        "", name));
             }
-        } catch (Exception e) {
-            logger.debug("Dossier-Timeouts fehlgeschlagen.", e);
-        }
-        try {
-            FreezeRepository freezesRepo = freezeRepository;
-            if (freezesRepo != null) {
-                for (var freeze : freezesRepo.alleFuer(uuid)) {
-                    if (freeze != null && freeze.istAktiv(jetzt)) {
-                        freezes++;
-                        zeilen.add(new Protokoll.GuiZeile("FREEZE",
-                                "Freeze [" + freeze.scope().anzeige() + "]",
-                                "Grund: " + freeze.grund() + "\nVon: " + freeze.ausfuehrer()
-                                        + "\nAblauf: " + (freeze.istPermanent() ? "Permanent"
-                                                : formatAblauf(freeze.ablaufAm())),
-                                "unfreeze " + name + " " + freeze.scope().alsFlag(), name));
-                    }
-                }
-            }
-        } catch (Exception e) {
-            logger.debug("Dossier-Freezes fehlgeschlagen.", e);
-        }
-        try {
-            if (verstossRepository != null) {
-                for (var verstoss : verstossRepository.finden(uuid)) {
-                    if (verstoss != null) {
-                        verstoesse++;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            logger.debug("Dossier-Verstöße fehlgeschlagen.", e);
-        }
-        try {
-            if (warnRepository != null) {
-                for (var warn : warnRepository.finden(uuid)) {
-                    if (warn == null) {
-                        continue;
-                    }
-                    boolean abgelaufen = !warn.istAktiv(jetzt, warnAblauf);
-                    if (!abgelaufen) {
-                        warns++;
-                    }
-                    zeilen.add(new Protokoll.GuiZeile("WARN",
-                            "Warnung #" + warn.nummer() + (abgelaufen ? " (abgelaufen)" : ""),
-                            "Grund: " + warn.grund() + "\nVon: " + warn.ausfuehrer()
-                                    + "\nAm: " + formatZeitpunkt(warn.erstelltAm()),
-                            "warn list " + name, name));
-                }
-            }
-        } catch (Exception e) {
-            logger.debug("Dossier-Warns fehlgeschlagen.", e);
         }
 
         int offeneReports = 0;
-        try {
-            if (reportService != null) {
-                for (ReportRecord report : reportService.alle()) {
-                    if (report == null || !uuid.equals(report.zielUuid()) || !report.istOffen()) {
-                        continue;
-                    }
-                    offeneReports++;
-                    zeilen.add(new Protokoll.GuiZeile("REPORT",
-                            "Report #" + report.id() + " (" + report.status().name() + ")",
-                            "Von: " + report.reporterName() + "\nGrund: " + report.grund()
-                                    + "\nServer: " + report.server()
-                                    + "\nAm: " + formatZeitpunkt(report.erstelltAm()),
-                            "reports info " + report.id(), name));
+        if (reportService != null) {
+            for (ReportRecord report : reportService.alle()) {
+                if (report == null || !uuid.equals(report.zielUuid()) || !report.istOffen()) {
+                    continue;
                 }
+                offeneReports++;
+                zeilen.add(new Protokoll.GuiZeile("REPORT",
+                        "Report #" + report.id() + " (" + report.status().name() + ")",
+                        "Von: " + report.reporterName() + "\nGrund: " + report.grund()
+                                + "\nServer: " + report.server()
+                                + "\nAm: " + formatZeitpunkt(report.erstelltAm()),
+                        "reports info " + report.id(), name));
             }
-        } catch (Exception e) {
-            logger.debug("Dossier-Reports fehlgeschlagen.", e);
         }
 
         List<Protokoll.GuiZeile> kopf = new ArrayList<>();
         kopf.add(new Protokoll.GuiZeile("DOSSIER_STATUS", "Spielerakte " + name,
                 "UUID: " + uuid
-                        + "\nAktiv: Bans " + banns + ", Mutes " + mutes
-                        + ", Timeouts " + timeouts + ", Freezes " + freezes
+                        + "\nAktiv: Bans " + auswahl.banns + ", Mutes " + auswahl.mutes
+                        + ", Timeouts " + auswahl.timeouts + ", Freezes " + auswahl.freezes
                         + "\nVerstöße: " + verstoesse + " | Warns: " + warns
                         + " | Offene Reports: " + offeneReports,
                 "", name));
@@ -657,29 +750,25 @@ public final class GuiBrueckenDienst {
         kopf.add(new Protokoll.GuiZeile("DOSSIER_AKTION", "Strafen",
                 "Zeigt alle aktiven Strafen.", "punish-status " + name, name));
         kopf.add(new Protokoll.GuiZeile("DOSSIER_AKTION", "Verlauf",
-                "Zeigt /punish-history im Chat.", "punish-history " + name, name));
+                "Öffnet den Verlauf dieses Spielers.", "punish-history " + name, name));
         kopf.add(new Protokoll.GuiZeile("DOSSIER_AKTION", "Notizen",
                 "Zeigt Notizen im Chat.", "punish-note list " + name, name));
         kopf.add(new Protokoll.GuiZeile("DOSSIER_AKTION", "Reports",
                 "Öffnet die offene Report-Liste.", "reports", name));
 
-        try {
-            if (historyService != null) {
-                List<HistoryEntry> verlauf = historyService.findeSpielerHistory(uuid, 10);
-                for (HistoryEntry eintrag : verlauf) {
-                    if (eintrag == null) {
-                        continue;
-                    }
-                    String aktion = klickFuerHistory(eintrag);
-                    zeilen.add(new Protokoll.GuiZeile("HISTORY",
-                            eintrag.typ().anzeigename() + " [" + eintrag.scope() + "]",
-                            "Grund: " + eintrag.grund() + "\nVon: " + eintrag.ausfuehrer()
-                                    + "\nAm: " + formatZeitpunkt(eintrag.zeitstempel()),
-                            aktion == null ? "" : aktion, name));
+        if (historyService != null) {
+            List<HistoryEntry> verlauf = historyService.findeSpielerHistory(uuid, 10);
+            for (HistoryEntry eintrag : verlauf) {
+                if (eintrag == null) {
+                    continue;
                 }
+                String aktion = klickFuerHistory(eintrag);
+                zeilen.add(new Protokoll.GuiZeile("HISTORY",
+                        eintrag.typ().anzeigename() + " [" + eintrag.scope() + "]",
+                        "Grund: " + eintrag.grund() + "\nVon: " + eintrag.ausfuehrer()
+                                + "\nAm: " + formatZeitpunkt(eintrag.zeitstempel()),
+                        aktion == null ? "" : aktion, name));
             }
-        } catch (Exception e) {
-            logger.debug("Dossier-History fehlgeschlagen.", e);
         }
 
         List<Protokoll.GuiZeile> alle = new ArrayList<>(kopf);
@@ -698,7 +787,7 @@ public final class GuiBrueckenDienst {
             }
         }
         alle.addAll(zeilen);
-        return paginieren(anfrage, alle, "Dossier für " + name);
+        return auswahl.seite(alle, "Dossier für " + name);
     }
 
     private Protokoll.GuiAntwort paginieren(Protokoll.GuiAnfrage anfrage, List<Protokoll.GuiZeile> alle, String kopf) {

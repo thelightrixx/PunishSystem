@@ -80,20 +80,16 @@ public final class PlatzhalterDienst {
             String muteGrund = "";
             String muteVon = "";
             long muteSeit = 0L;
-            try {
-                for (var mute : muteRepository.alleFuer(uuid)) {
-                    if (mute != null && mute.istAktiv(jetzt)) {
-                        muted = true;
-                        if (mute.ablaufAm() >= muteAblauf) {
-                            muteAblauf = mute.ablaufAm();
-                            muteGrund = text(mute.grund());
-                            muteVon = text(mute.ausfuehrer());
-                            muteSeit = mute.erstelltAm();
-                        }
+            for (var mute : muteRepository.alleFuer(uuid)) {
+                if (mute != null && mute.istAktiv(jetzt)) {
+                    muted = true;
+                    if (mute.ablaufAm() >= muteAblauf) {
+                        muteAblauf = mute.ablaufAm();
+                        muteGrund = text(mute.grund());
+                        muteVon = text(mute.ausfuehrer());
+                        muteSeit = mute.erstelltAm();
                     }
                 }
-            } catch (Exception e) {
-                logger.debug("Platzhalter-Mutes fehlgeschlagen.", e);
             }
 
             boolean banned = false;
@@ -101,22 +97,18 @@ public final class PlatzhalterDienst {
             String banGrund = "";
             String banVon = "";
             long banSeit = 0L;
-            try {
-                for (var bann : banRepository.alleFuer(uuid)) {
-                    if (bann != null && bann.istAktiv(jetzt)) {
-                        banned = true;
-                        Long ablauf = bann.ablaufAm();
-                        long wert = ablauf == null ? Long.MAX_VALUE : ablauf;
-                        if (wert >= banAblauf) {
-                            banAblauf = wert;
-                            banGrund = text(bann.grund());
-                            banVon = text(bann.ausfuehrer());
-                            banSeit = bann.erstelltAm();
-                        }
+            for (var bann : banRepository.alleFuer(uuid)) {
+                if (bann != null && bann.istAktiv(jetzt)) {
+                    banned = true;
+                    Long ablauf = bann.ablaufAm();
+                    long wert = ablauf == null ? Long.MAX_VALUE : ablauf;
+                    if (wert >= banAblauf) {
+                        banAblauf = wert;
+                        banGrund = text(bann.grund());
+                        banVon = text(bann.ausfuehrer());
+                        banSeit = bann.erstelltAm();
                     }
                 }
-            } catch (Exception e) {
-                logger.debug("Platzhalter-Bans fehlgeschlagen.", e);
             }
 
             boolean timeouted = false;
@@ -124,20 +116,16 @@ public final class PlatzhalterDienst {
             String timeoutGrund = "";
             String timeoutVon = "";
             long timeoutSeit = 0L;
-            try {
-                for (var timeout : timeoutRepository.alleFuer(uuid)) {
-                    if (timeout != null && timeout.istAktiv(jetzt)) {
-                        timeouted = true;
-                        if (timeout.ablaufAm() >= timeoutAblauf) {
-                            timeoutAblauf = timeout.ablaufAm();
-                            timeoutGrund = text(timeout.grund());
-                            timeoutVon = text(timeout.ausfuehrer());
-                            timeoutSeit = timeout.erstelltAm();
-                        }
+            for (var timeout : timeoutRepository.alleFuer(uuid)) {
+                if (timeout != null && timeout.istAktiv(jetzt)) {
+                    timeouted = true;
+                    if (timeout.ablaufAm() >= timeoutAblauf) {
+                        timeoutAblauf = timeout.ablaufAm();
+                        timeoutGrund = text(timeout.grund());
+                        timeoutVon = text(timeout.ausfuehrer());
+                        timeoutSeit = timeout.erstelltAm();
                     }
                 }
-            } catch (Exception e) {
-                logger.debug("Platzhalter-Timeouts fehlgeschlagen.", e);
             }
 
             boolean frozen = false;
@@ -145,104 +133,77 @@ public final class PlatzhalterDienst {
             String freezeGrund = "";
             String freezeVon = "";
             long freezeSeit = 0L;
-            try {
-                FreezeRepository freezes = freezeRepository;
-                if (freezes != null) {
-                    for (var freeze : freezes.alleFuer(uuid)) {
-                        if (freeze != null && freeze.istAktiv(jetzt)) {
-                            frozen = true;
-                            if (freeze.ablaufAm() >= freezeAblauf) {
-                                freezeAblauf = freeze.ablaufAm();
-                                freezeGrund = text(freeze.grund());
-                                freezeVon = text(freeze.ausfuehrer());
-                                freezeSeit = freeze.erstelltAm();
-                            }
+            FreezeRepository freezes = freezeRepository;
+            if (freezes != null) {
+                for (var freeze : freezes.alleFuer(uuid)) {
+                    if (freeze != null && freeze.istAktiv(jetzt)) {
+                        frozen = true;
+                        if (freeze.ablaufAm() >= freezeAblauf) {
+                            freezeAblauf = freeze.ablaufAm();
+                            freezeGrund = text(freeze.grund());
+                            freezeVon = text(freeze.ausfuehrer());
+                            freezeSeit = freeze.erstelltAm();
                         }
                     }
                 }
-            } catch (Exception e) {
-                logger.debug("Platzhalter-Freezes fehlgeschlagen.", e);
             }
 
             int verstossAnzahl = 0;
             int verstossPunkte = 0;
             String verstossStufe = "";
-            try {
-                var verstoesse = verstossRepository.finden(uuid);
-                if (verstoesse != null) {
-                    var wirksam = verstoesse.stream().filter(Objects::nonNull)
-                            .filter(v -> !istVerfallen(v, jetzt))
-                            .toList();
-                    verstossAnzahl = wirksam.size();
-                    int maxPunkte = -1;
-                    for (var verstoss : wirksam) {
-                        int punkte = punkteFuer(verstoss);
-                        verstossPunkte = (int) Math.min(Integer.MAX_VALUE, (long) verstossPunkte + punkte);
-                        if (punkte > maxPunkte && verstoss.stufe() != null) {
-                            maxPunkte = punkte;
-                            verstossStufe = verstoss.stufe().schluessel();
-                        }
+            var verstoesse = verstossRepository.finden(uuid);
+            if (verstoesse != null) {
+                var wirksam = verstoesse.stream().filter(Objects::nonNull)
+                        .filter(v -> !istVerfallen(v, jetzt))
+                        .toList();
+                verstossAnzahl = wirksam.size();
+                int maxPunkte = -1;
+                for (var verstoss : wirksam) {
+                    int punkte = punkteFuer(verstoss);
+                    verstossPunkte = (int) Math.min(Integer.MAX_VALUE, (long) verstossPunkte + punkte);
+                    if (punkte > maxPunkte && verstoss.stufe() != null) {
+                        maxPunkte = punkte;
+                        verstossStufe = verstoss.stufe().schluessel();
                     }
                 }
-            } catch (Exception e) {
-                logger.debug("Platzhalter-Verstöße fehlgeschlagen.", e);
             }
 
             int warns = 0;
             String warnsLetzterGrund = "";
-            try {
-                long warnAblauf = Math.max(0L, config.warnAblaufMillis());
-                int maxNummer = -1;
-                for (var warn : warnRepository.finden(uuid)) {
-                    if (warn == null || !warn.istAktiv(jetzt, warnAblauf)) {
-                        continue;
-                    }
-                    warns++;
-                    if (warn != null && warn.nummer() > maxNummer) {
-                        maxNummer = warn.nummer();
-                        warnsLetzterGrund = text(warn.grund());
-                    }
+            long warnAblauf = Math.max(0L, config.warnAblaufMillis());
+            int maxNummer = -1;
+            for (var warn : warnRepository.finden(uuid)) {
+                if (warn == null || !warn.istAktiv(jetzt, warnAblauf)) {
+                    continue;
                 }
-            } catch (Exception e) {
-                logger.debug("Platzhalter-Warns fehlgeschlagen.", e);
+                warns++;
+                if (warn != null && warn.nummer() > maxNummer) {
+                    maxNummer = warn.nummer();
+                    warnsLetzterGrund = text(warn.grund());
+                }
             }
 
             int notizen = 0;
-            try {
-                NoteRepository notizenRepo = noteRepository;
-                if (notizenRepo != null) {
-                    notizen = notizenRepo.anzahl(uuid);
-                }
-            } catch (Exception e) {
-                logger.debug("Platzhalter-Notizen fehlgeschlagen.", e);
+            NoteRepository notizenRepo = noteRepository;
+            if (notizenRepo != null) {
+                notizen = notizenRepo.anzahl(uuid);
             }
 
             int historyAnzahl = 0;
-            try {
-                HistoryService verlaufDienst = historyService;
-                if (verlaufDienst != null) {
-                    var verlauf = verlaufDienst.findeSpielerHistory(uuid, 500);
-                    if (verlauf != null) {
-                        historyAnzahl = verlauf.size();
-                    }
-                }
-            } catch (Exception e) {
-                logger.debug("Platzhalter-History fehlgeschlagen.", e);
+            HistoryService verlaufDienst = historyService;
+            if (verlaufDienst != null) {
+                historyAnzahl = verlaufDienst.anzahlSpielerHistory(uuid);
             }
 
             int reportsGegen = 0;
             int reportsOffen = 0;
-            try {
-                if (reportService != null) {
-                    reportsOffen = reportService.anzahlOffen();
-                    for (var report : reportService.offene()) {
-                        if (report != null && uuid.equals(report.zielUuid())) {
-                            reportsGegen++;
-                        }
+            if (reportService != null) {
+                reportsOffen = reportService.anzahlOffen();
+                for (var report : reportService.offene()) {
+                    if (report != null && uuid.equals(report.zielUuid())) {
+                        reportsGegen++;
                     }
                 }
-            } catch (Exception e) {
-                logger.debug("Platzhalter-Reports fehlgeschlagen.", e);
             }
 
             return new Protokoll.PlatzhalterAntwort(anfrage.requestId(), true,
@@ -253,7 +214,7 @@ public final class PlatzhalterDienst {
                     timeoutGrund, timeoutVon, timeoutSeit, freezeGrund, freezeVon, freezeSeit,
                     notizen, historyAnzahl, warnsLetzterGrund, verstossStufe);
         } catch (Exception e) {
-            logger.debug("Platzhalter-Anfrage fehlgeschlagen.", e);
+            logger.warn("Platzhalter-Anfrage {} konnte nicht vollständig beantwortet werden.", anfrage.requestId(), e);
             return Protokoll.PlatzhalterAntwort.fehler(anfrage.requestId());
         }
     }
@@ -266,23 +227,14 @@ public final class PlatzhalterDienst {
         if (verstoss == null || verstoss.stufe() == null) {
             return 0;
         }
-        try {
-            return Math.max(0, config.verstossStufenPunkte(verstoss.stufe()));
-        } catch (Exception e) {
-            return verstoss.stufe().standardPunkte();
-        }
+        return Math.max(0, config.verstossStufenPunkte(verstoss.stufe()));
     }
 
     private boolean istVerfallen(de.lightrixx.punish.model.VerstossRecord verstoss, long jetzt) {
         if (verstoss == null || verstoss.stufe() == null) {
             return false;
         }
-        long dauer;
-        try {
-            dauer = config.verstossStufenDauerMillis(verstoss.stufe());
-        } catch (Exception e) {
-            return false;
-        }
+        long dauer = config.verstossStufenDauerMillis(verstoss.stufe());
         if (dauer <= 0) {
             return false;
         }
@@ -298,22 +250,6 @@ public final class PlatzhalterDienst {
             return Optional.empty();
         }
         String name = ziel.trim();
-        try {
-            Optional<CachedPlayer> direkt = playerCache.findenNachName(name);
-            if (direkt.isPresent()) {
-                return direkt;
-            }
-        } catch (Exception e) {
-            logger.debug("Platzhalter-Ziel Cache-Lookup fehlgeschlagen.", e);
-        }
-        try {
-            Optional<CachedPlayer> extern = playerCache.findeExternOffline(name);
-            if (extern.isPresent()) {
-                return extern;
-            }
-        } catch (Exception e) {
-            logger.debug("Platzhalter-Ziel Extern-Lookup fehlgeschlagen.", e);
-        }
-        return Optional.empty();
+        return playerCache.findenNachName(name).or(() -> playerCache.findeExternOffline(name));
     }
 }

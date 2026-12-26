@@ -1,4 +1,4 @@
-# PunishSystem v4.6.4
+# PunishSystem v4.7.0
 
 PunishSystem moderiert ein Minecraft-Netzwerk mit Velocity und Paper oder Purpur. Der Proxy verwaltet Befehle, Konfiguration und Strafdaten; je eine Bridge auf den Backends setzt die Strafen durch und ergänzt Menüs, Chatfilter und PlaceholderAPI.
 
@@ -28,13 +28,13 @@ Der [Schnellstart](docs/index.html#/schnellstart) führt durch einen Moderations
 
 ## Betrieb und Updates
 
-Mit v4.6.4 handeln Proxy und Bridge für jede Sitzung neue Schlüssel per X25519 aus. Das gilt für den Direkttunnel und den Plugin-Kanal, sobald beide Seiten aktualisiert sind. Mit älteren v8-Gegenstellen bleibt die bisherige Schlüsselableitung aktiv.
+[v4.7.0](docs/index.html#/changelog/v4-7-0) speichert Strafen und Verlauf gemeinsam. Nach einem Update zeigt `/punish-update status`, welche Bridge die Datei bereitgestellt hat und welche Version tatsächlich läuft. Nutze die Menüs erst, wenn Proxy und Bridges gemeinsam aktualisiert sind. Bei IP- und Massenbefehlen mit Bestätigung brauchen auch Skripte zuerst eine Vorschau und müssen diese innerhalb von 60 Sekunden mit demselben Konto bestätigen.
 
-Aktualisiere Proxy und alle Bridges gemeinsam und starte sie neu. Bestehende Secrets, Konfigurationen und Datenformate bleiben gültig. Prüfe danach mit `/punish-diagnostics` die Verbindung. Weitere Änderungen stehen im [Changelog](docs/index.html#/changelog/v4-6-4).
+Plane ein gemeinsames Wartungsfenster für Proxy und Bridges. Sichere vor dem Wechsel die installierten JARs, alle Plugin-Ordner, die Update-Ordner und bei MySQL die zugehörige Datenbank. Halte den Spielerzugang geschlossen, bis der Proxy den erwarteten Speicher und alle Backend-Verbindungen bestätigt. Bei einer unterbrochenen Migration zuerst die gemeldete Quelle und den Zielbestand prüfen. Bewahre die YAML-Dateien unverändert auf.
 
 Der optionale verschlüsselte Direkttunnel hält jede Bridge mit dem Proxy verbunden. HELLO, Straf-, Text- und Modell-Sync sowie die zusätzliche Update-Verteilung funktionieren damit auch auf leeren Backends. Aktiviere `netzwerk.direkt` auf beiden Seiten, setze Host und Port und auf der Bridge den kanonischen Servernamen; siehe [Einrichtung](docs/index.html#/config-general/direkttunnel). Standardmäßig ist er aus. Der Rückfallweg über Plugin-Messages braucht weiterhin einen Spieler. Reguläre HELLO-Refreshs erscheinen nur im Debug-Log.
 
-Backends laden stabile Updates selbst per HTTPS von GitHub und legen ihre passende JAR für den nächsten Neustart bereit. Die lokalen Schalter stehen unter `backend-update`; `auto-download: false` schaltet eigene Downloads ab. Der Proxy nutzt `/punish-update apply confirm` und einen eingerichteten Start-Hook. Download und Transferquittung bestätigen nur die bereitgestellte Datei; aktiv wird die neue Version erst nach einem regulären Neustart. Lies dafür [Betrieb und Updates](docs/index.html#/betrieb).
+Backends laden stabile Updates selbst per HTTPS von GitHub und legen ihre passende JAR für den nächsten Neustart bereit. Die lokalen Schalter stehen unter `backend-update`; `auto-download: false` schaltet eigene Downloads ab. Am Proxy prüfst du mit `/punish-update check` das Angebot und bestätigst die eigene Vorschau mit `/punish-update confirm`. Der direkte Aufruf `/punish-update apply confirm` wählt das neueste zulässige Angebot. Prüfe die Vormerkungen mit `/punish-update status`. Der Linux-Start-Hook übernimmt die Proxy-JAR vor Java. Unter Windows tauschst du sie bei gestopptem Proxy manuell aus. Vergleiche nach dem Neustart die tatsächlich geladenen Versionen mit `/punish-diagnostics`. Lies dafür [Betrieb und Updates](docs/index.html#/betrieb).
 
 <!-- SHARED:readme-update-note -->
 Lies vor einem Update den [Changelog](docs/index.html#/changelog). [Speicherung und Sicherungen](docs/index.html#/speicher) nennt die zusammengehörigen Daten; [Betrieb und Updates](docs/index.html#/betrieb) beschreibt Vorbereitung, Neustart und Wiederherstellung.
@@ -52,11 +52,13 @@ Direkt zu den [ersten Schritten](docs/index.html#/schnellstart), [Befehlen](docs
 
 ## Download und eigener Build
 
-Im [Release v4.6.4](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.4) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation.
+Im [Release v4.7.0](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.0) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation.
 
 <!-- SHARED:readme-build -->
 Zum Bauen brauchst du JDK 25 oder neuer und Python ab 3.10. Unter Windows führt `build_all_jars.bat nobump ci` alle Prüfungen aus und stellt die Ergebnisse in `dist/` bereit. Unter Linux und macOS kannst du mit Maven über `mvn clean verify` die Module bauen und testen. Ein Build erhöht keine Versionsnummer.
 <!-- /SHARED:readme-build -->
+
+Falls die Ausgabe bereits ausgetauscht wurde und sich die Sperre nicht lösen lässt, nennt der Build beide Pfade. `dist/` enthält dann die neue Ausgabe. Im Sicherungsordner liegen gegebenenfalls `previous-dist` und die vorherigen lokalen JARs. Prüfe vor dem Auflösen von `release.lock`, dass kein Build mehr Dateien übergibt. Stelle bei einer Rückkehr die zusammengehörigen alten Dateien gemeinsam wieder her.
 
 ## Lizenz
 

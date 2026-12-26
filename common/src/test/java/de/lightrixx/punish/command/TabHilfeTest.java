@@ -20,6 +20,63 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 class TabHilfeTest {
+    @Test
+    void ipBestaetigungBindetAdresseKontenGrundUndAbsender() {
+        var verzeichnis = mock(de.lightrixx.punish.core.SpielerVerzeichnis.class);
+        var config = mock(Konfiguration.class);
+        when(config.ipGeteiltBestaetigungAb()).thenReturn(1);
+        when(config.ipGeteiltBlockAb()).thenReturn(5);
+        var sender = mock(BefehlsSender.class);
+        when(sender.abstandsSchluessel()).thenReturn("mod");
+        when(sender.hatRecht(anyString())).thenReturn(true);
+        when(sender.name()).thenReturn("Team");
+        var kick = mock(de.lightrixx.punish.service.KickService.class);
+        var befehl = new KickIpCommand(mock(MessageService.class), config,
+                mock(ProtectionService.class), mock(PlayerCache.class), kick, verzeichnis);
+        UUID id = UUID.randomUUID();
+        when(verzeichnis.onlineSpieler()).thenReturn(List.of(
+                new OnlineSpieler(id, "Alex", "192.0.2.7", false)));
+        String[] vorschau = {"Alex", "Text"};
+        String[] bestaetigung = {"Alex", "confirm", "Text"};
+        befehl.ausfuehren(sender, vorschau);
+        when(verzeichnis.onlineSpieler()).thenReturn(List.of(
+                new OnlineSpieler(id, "Alex", "192.0.2.8", false)));
+        befehl.ausfuehren(sender, bestaetigung);
+        verifyNoInteractions(kick);
+        befehl.ausfuehren(sender, vorschau);
+        when(verzeichnis.onlineSpieler()).thenReturn(List.of(
+                new OnlineSpieler(UUID.randomUUID(), "Alex", "192.0.2.8", false)));
+        befehl.ausfuehren(sender, bestaetigung);
+        befehl.ausfuehren(sender, vorschau);
+        befehl.ausfuehren(sender, new String[]{"Alex", "confirm", "Anders"});
+        befehl.ausfuehren(sender, vorschau);
+        when(sender.abstandsSchluessel()).thenReturn("anderer");
+        befehl.ausfuehren(sender, bestaetigung);
+        verifyNoInteractions(kick);
+        when(sender.abstandsSchluessel()).thenReturn("mod");
+        befehl.ausfuehren(sender, bestaetigung);
+        befehl.ausfuehren(sender, bestaetigung);
+        verify(kick, times(1)).kickenIp(eq("192.0.2.8"), eq("Text"), any(), any(), eq(false));
+    }
+
+    @Test
+    void ipTabBeachtetRechtUndPositionDerDauer() {
+        var config = mock(Konfiguration.class);
+        when(config.dauerListe("ban-ip")).thenReturn(List.of("7d", "perm"));
+        when(config.ipGeteiltBestaetigungAb()).thenReturn(2);
+        var sender = mock(BefehlsSender.class);
+        var befehl = new BanIpCommand(mock(MessageService.class), config, mock(ProtectionService.class),
+                mock(PlayerCache.class), mock(de.lightrixx.punish.service.IpBanService.class),
+                mock(TimeParser.class), mock(AuftragsPlaner.class),
+                mock(de.lightrixx.punish.core.SpielerVerzeichnis.class));
+        var erste = befehl.vervollstaendigen(sender, new String[]{"Alex", ""});
+        assertFalse(erste.contains("perm"));
+        assertTrue(erste.contains("confirm"));
+        assertEquals(List.of("7d"), befehl.vervollstaendigen(sender, new String[]{"Alex", "confirm", "7"}));
+        assertEquals("/banall 7d confirm erst -s confirm dann --global",
+                PunishCommand.massenBestaetigung("banall",
+                        new String[]{"7d", "erst", "-s", "confirm", "dann", "--global"}));
+    }
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})

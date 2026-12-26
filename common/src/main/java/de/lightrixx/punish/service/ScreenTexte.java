@@ -36,6 +36,11 @@ public final class ScreenTexte {
     }
 
     public static Component baueBannScreen(BanRecord bann, long jetztMillis, Konfiguration config) {
+        return baueBannScreen(bann, jetztMillis, config, null, null);
+    }
+
+    public static Component baueBannScreen(BanRecord bann, long jetztMillis, Konfiguration config,
+                                           Integer autoBannPunkte, Integer autoBannSchwelle) {
         Objects.requireNonNull(bann, "Der Bann darf nicht null sein.");
         Objects.requireNonNull(config, "Die Konfiguration darf nicht null sein.");
         String screenTyp;
@@ -63,13 +68,20 @@ public final class ScreenTexte {
                 : "Permanent";
         platzhalter.put("dauer", dauerText);
 
-        int maxPunkte = config.verstoesseMaxPunkte();
-        platzhalter.put("anzahl", String.valueOf(maxPunkte));
-        platzhalter.put("punkte", String.valueOf(maxPunkte));
-        platzhalter.put("max", String.valueOf(maxPunkte));
-        platzhalter.put("scope", bann.scope().anzeige());
+        String punkte = bann.autoBann() ? punktwert(autoBannPunkte) : String.valueOf(config.verstoesseMaxPunkte());
+        String schwelle = bann.autoBann() ? punktwert(autoBannSchwelle) : punkte;
+        platzhalter.put("anzahl", punkte);
+        platzhalter.put("punkte", punkte);
+        platzhalter.put("max", schwelle);
+        platzhalter.put("scope", bann.autoBann()
+                && bann.scope().typ() == de.lightrixx.punish.model.ServerScope.Typ.UNBEKANNT
+                ? "global" : bann.scope().anzeige());
 
         return baueScreen(config, screenTyp, platzhalter);
+    }
+
+    private static String punktwert(Integer wert) {
+        return wert == null ? "unbekannt" : wert.toString();
     }
 
     public static Component baueIpBannScreen(IpBanRecord ipBann, Konfiguration config) {
@@ -95,7 +107,7 @@ public final class ScreenTexte {
         return baueScreen(config, MessageKeys.SCREEN_IP_BANN, platzhalter);
     }
 
-    private static Component baueScreen(Konfiguration config, String screenTyp,
+    static Component baueScreen(Konfiguration config, String screenTyp,
                                         Map<String, String> platzhalter) {
         String vorlage = config.screen(screenTyp);
         String ersetzt = MiniMessageUtil.ersetzen(vorlage, platzhalter);

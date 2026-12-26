@@ -1,12 +1,12 @@
 package de.lightrixx.punish.command;
 
 import de.lightrixx.punish.core.BefehlsSender;
+import de.lightrixx.punish.core.EditTypen;
 import de.lightrixx.punish.core.Permissions;
 import de.lightrixx.punish.model.CachedPlayer;
 import de.lightrixx.punish.model.NoteRecord;
 import de.lightrixx.punish.model.VerstossRecord;
 import de.lightrixx.punish.model.WarnRecord;
-import de.lightrixx.punish.util.TabHinweis;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -66,13 +66,7 @@ final class PunishEditVorschlaege {
         if (args.length == 0) {
             return List.of();
         }
-        String letztes = args[args.length - 1];
-        if (letztes != null && letztes.startsWith("--")) {
-            return befehl.scopeVorschlaege(letztes);
-        }
-        if (letztes != null && letztes.startsWith("-")) {
-            return befehl.silentVorschlag(sender, letztes);
-        }
+        String aktuell = Objects.requireNonNullElse(args[args.length - 1], "");
         if (args.length == 1) {
             List<String> alle = new ArrayList<>();
             alle.add(MODUS_SHOW);
@@ -80,98 +74,52 @@ final class PunishEditVorschlaege {
             return befehl.filtere(alle, args[0]);
         }
         boolean show = MODUS_SHOW.equalsIgnoreCase(args[0]);
+        if (show && args.length == 2) {
+            return befehl.filtere(erlaubteTypen(sender), aktuell);
+        }
+        String typ = normalisiereTyp(args[show ? 1 : 0]);
+        if (typ == null || !darfTypSehen(sender, typ)) {
+            return List.of();
+        }
+        boolean liste = EditTypen.istListenTyp(typ);
+        if (aktuell.startsWith("--")) {
+            return liste ? List.of() : befehl.scopeVorschlaegeMitUnbekannt(aktuell);
+        }
+        if (aktuell.startsWith("-")) {
+            return show ? List.of() : befehl.silentVorschlag(sender, aktuell);
+        }
+        int ziel = show ? 2 : 1;
+        if (args.length == ziel + 1) {
+            return zielKandidaten(sender, typ, aktuell);
+        }
+        if (liste && args.length == ziel + 2) {
+            return nummernVorschlaege(typ, args[ziel], aktuell);
+        }
         if (show) {
-            if (args.length == 2) {
-                return befehl.filtere(erlaubteTypen(sender), args[1]);
-            }
-            String typ = normalisiereTyp(args[1]);
-            if (typ == null) {
-                return List.of();
-            }
-            if (!darfTypSehen(sender, typ)) {
-                return List.of();
-            }
-            if (args.length == 3) {
-                return befehl.filtere(zielKandidaten(sender, typ, args[2]), args[2]);
-            }
-            if (args.length == 4 && istListenTyp(typ)) {
-                return befehl.filtere(nummernVorschlaege(typ, args[2], args[3]), args[3]);
-            }
             return List.of();
         }
-        String typ = normalisiereTyp(args[0]);
-        if (typ == null) {
-            return List.of();
-        }
-        if (!darfTypSehen(sender, typ)) {
-            return List.of();
-        }
-        if (args.length == 2) {
-            return befehl.filtere(zielKandidaten(sender, typ, args[1]), args[1]);
-        }
-        if (args.length == 3 && istListenTyp(typ)) {
-            return befehl.filtere(nummernVorschlaege(typ, args[1], args[2]), args[2]);
-        }
-        String aktuell = args[args.length - 1];
-        if (aktuell != null && aktuell.contains("=")) {
-            String key = aktuell.substring(0, aktuell.indexOf('=')).toLowerCase(Locale.ROOT);
-            if (key.equals("level") || key.equals("stufe")) {
-                return befehl.filtere(TabHinweis.VERSTOSS_LEVEL_VORSCHLAEGE, aktuell);
-            }
-            if (key.equals("dauer") || key.equals("duration") || key.equals("zeit")) {
-                List<String> vorschlaege = new ArrayList<>();
-                for (String d : befehl.dauerVorschlaegeOhnePermFuer(typ)) {
-                    vorschlaege.add("dauer=" + d);
-                }
-                if (TYP_BAN_IP.equals(typ)
-                        && sender != null && sender.hatRecht(Permissions.PUNISH_PERMABANN.node())) {
-                    vorschlaege.add("dauer=perm");
-                }
-                return befehl.filtere(vorschlaege, aktuell);
-            }
-        }
-        if (TYP_VERSTOSS.equals(typ)) {
-            List<String> felder = new ArrayList<>(TabHinweis.VERSTOSS_LEVEL_VORSCHLAEGE);
-            felder.add("grund=");
-            if (args.length == 4) {
+        List<String> felder = EditTypen.felder(typ, aktuell,
+                liste ? List.of() : befehl.dauerVorschlaegeOhnePermFuer(typ),
+                sender.hatRecht(Permissions.PUNISH_PERMABANN.node()));
+        if (!aktuell.contains("=")) {
+            if (!TYP_NOTE.equals(typ) && (!TYP_VERSTOSS.equals(typ) || args.length == 4)) {
                 felder.addAll(befehl.grundVorschlaege(typ));
             }
-            felder.addAll(befehl.silentVorschlag(sender, ""));
-            return befehl.filtere(felder, aktuell);
-        }
-        List<String> gemischt = new ArrayList<>();
-        if (istAktivTyp(typ) || istIpTyp(typ)) {
-            for (String d : befehl.dauerVorschlaegeOhnePermFuer(typ)) {
-                gemischt.add("dauer=" + d);
+            if (!liste) {
+                felder.addAll(befehl.scopeVorschlaegeMitUnbekannt("--"));
             }
-            gemischt.add("grund=");
-        } else if (TYP_NOTE.equals(typ)) {
-            gemischt.add("text=");
-        } else {
-            gemischt.add("grund=");
+            felder.addAll(befehl.silentVorschlag(sender, ""));
         }
-        gemischt.addAll(befehl.grundVorschlaege(typ));
-        gemischt.addAll(befehl.scopeVorschlaege("--"));
-        gemischt.addAll(befehl.silentVorschlag(sender, ""));
-        return befehl.filtere(gemischt, aktuell);
+        return befehl.filtere(felder, aktuell);
     }
 
     private List<String> zielKandidaten(BefehlsSender sender, String typ, String prefix) {
-        if (istIpTyp(typ)) {
-            List<String> alle = new ArrayList<>(befehl.bestrafbareSpielerNamen());
-            alle.addAll(befehl.spielerNamenMitPrefix(prefix, 25));
-            if (sender != null && sender.hatRecht(Permissions.PUNISH_ALTS.node())) {
-                try {
-                    alle.addAll(ipVorschlaege(prefix));
-                } catch (Exception e) {
-                    LOG.debug("IP-Tab-Complete übersprungen.", e);
-                }
-            }
-            return alle.stream().distinct().limit(50).toList();
-        }
         List<String> alle = new ArrayList<>(befehl.bestrafbareSpielerNamen());
         alle.addAll(befehl.spielerNamenMitPrefix(prefix, 25));
-        return alle.stream().distinct().limit(50).toList();
+        if (istIpTyp(typ) && sender != null && sender.hatRecht(Permissions.PUNISH_ALTS.node())) {
+            alle.addAll(ipVorschlaege(prefix));
+        }
+        return befehl.filtere(alle, prefix).stream().distinct().limit(50).toList();
     }
 
     private List<String> ipVorschlaege(String prefix) {
@@ -242,7 +190,7 @@ final class PunishEditVorschlaege {
                 }
                 return befehl.filtere(alle.stream().filter(Objects::nonNull)
                         .sorted(Comparator.comparingInt(VerstossRecord::nummer).reversed())
-                        .limit(10).map(v -> String.valueOf(v.nummer())).toList(), aktuell);
+                        .map(v -> String.valueOf(v.nummer())).toList(), aktuell).stream().limit(10).toList();
             }
             if (TYP_WARN.equals(typ)) {
                 List<WarnRecord> alle = dienste.warnService().findeWarns(ziel.get().uuid());
@@ -251,7 +199,7 @@ final class PunishEditVorschlaege {
                 }
                 return befehl.filtere(alle.stream().filter(Objects::nonNull)
                         .sorted(Comparator.comparingInt(WarnRecord::nummer).reversed())
-                        .limit(10).map(w -> String.valueOf(w.nummer())).toList(), aktuell);
+                        .map(w -> String.valueOf(w.nummer())).toList(), aktuell).stream().limit(10).toList();
             }
             if (TYP_NOTE.equals(typ)) {
                 List<NoteRecord> alle = dienste.noteService().findeNotizen(ziel.get().uuid());
@@ -260,21 +208,13 @@ final class PunishEditVorschlaege {
                 }
                 return befehl.filtere(alle.stream().filter(Objects::nonNull)
                         .sorted(Comparator.comparingInt(NoteRecord::nummer).reversed())
-                        .limit(10).map(n -> String.valueOf(n.nummer())).toList(), aktuell);
+                        .map(n -> String.valueOf(n.nummer())).toList(), aktuell).stream().limit(10).toList();
             }
         } catch (Exception e) {
             LOG.debug("Edit-Nummern-Vorschau für '{}' fehlgeschlagen.", typ, e);
             return List.of();
         }
         return List.of();
-    }
-
-    private static boolean istListenTyp(String typ) {
-        return TYP_VERSTOSS.equals(typ) || TYP_WARN.equals(typ) || TYP_NOTE.equals(typ);
-    }
-
-    private static boolean istAktivTyp(String typ) {
-        return TYP_BAN.equals(typ) || TYP_MUTE.equals(typ) || TYP_TIMEOUT.equals(typ);
     }
 
     private static boolean istIpTyp(String typ) {

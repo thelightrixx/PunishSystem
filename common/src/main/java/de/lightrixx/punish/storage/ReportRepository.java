@@ -31,6 +31,7 @@ public final class ReportRepository {
     private static final String DATEI_NAME = "reports.yml";
     private static final String SCHLUESSEL_ZAEHLER = "zaehler";
     private static final String META_ZAEHLER = "report_zaehler";
+    private static final String QUARANTAENE = "quarantaene";
     private static final String SCHLUESSEL_LISTE = "reports";
     private static final String SCHLUESSEL_ID = "id";
     private static final String SCHLUESSEL_ZIEL_UUID = "ziel-uuid";
@@ -137,7 +138,10 @@ public final class ReportRepository {
             long geladenerZaehler = Karten.zahl(daten, SCHLUESSEL_ZAEHLER, 0L);
             List<Object> rohEintraege = Karten.liste(daten, SCHLUESSEL_LISTE);
             ConcurrentHashMap<Long, ReportRecord> tmp = new ConcurrentHashMap<>();
-            List<Object> quar = new ArrayList<>();
+            List<Object> quar = new ArrayList<>(Karten.liste(daten, QUARANTAENE));
+            if (daten.get(QUARANTAENE) != null && !(daten.get(QUARANTAENE) instanceof List<?>)) {
+                quar.add(daten.get(QUARANTAENE));
+            }
             long maxId = geladenerZaehler;
             for (Object rohObj : rohEintraege) {
                 Map<String, Object> eintrag = Karten.abschnitt(rohObj);
@@ -164,7 +168,7 @@ public final class ReportRepository {
                 }
             }
             reports = tmp;
-            rohQuarantaene = List.copyOf(quar);
+            rohQuarantaene = java.util.Collections.unmodifiableList(quar);
             zaehler.set(Math.max(geladenerZaehler, maxId));
             if (!quar.isEmpty()) {
                 LOG.warn("{} korrupte Report-Einträge in Quarantäne (bleiben auf Disk erhalten).", quar.size());
@@ -216,7 +220,7 @@ public final class ReportRepository {
             ReportRecord neu = new ReportRecord(id, zielUuid, zielName.trim(),
                     reporterUuid, reporterName.trim(), grund.trim(),
                     server == null || server.isBlank() ? "unbekannt" : server.trim(),
-                    System.currentTimeMillis(), ReportStatus.OFFEN, "", 0L, "");
+                    System.currentTimeMillis(), ReportStatus.OFFEN, "", 0L, "", 1L);
             bestand().put(id, neu);
             if (mysql != null) {
                 final ReportRecord snapshot = neu;
@@ -339,13 +343,16 @@ public final class ReportRepository {
     }
 
     public void gibUebernahmenFrei(long stichtag) {
+        freigegebeneUebernahmen(stichtag);
+    }
+
+    public List<ReportRecord> freigegebeneUebernahmen(long stichtag) {
         if (!SpeicherTransaktion.istGesichert(this)) {
-            dauerhaft(() -> { gibUebernahmenFrei(stichtag); return null; });
-            return;
+            return dauerhaft(() -> freigegebeneUebernahmen(stichtag));
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            boolean geaendert = false;
+            List<ReportRecord> freigegeben = new ArrayList<>();
             for (ReportRecord report : bestand().values()) {
                 if (report.status() != ReportStatus.ANGENOMMEN) {
                     continue;
@@ -359,11 +366,12 @@ public final class ReportRepository {
                 if (mysql != null) {
                     ioExecutor.ausfuehren(() -> upsertZeileNachMysql(offen));
                 }
-                geaendert = true;
+                freigegeben.add(offen);
             }
-            if (geaendert && mysql == null) {
+            if (!freigegeben.isEmpty() && mysql == null) {
                 persistiere();
             }
+            return List.copyOf(freigegeben);
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -385,7 +393,7 @@ public final class ReportRepository {
             ioExecutor.ausfuehren(() -> speichereNachMysql(snapshot));
             return;
         }
-        final List<Object> rohSnapshot = List.copyOf(rohQuarantaene);
+        final List<Object> rohSnapshot = rohQuarantaene;
         final long zaehlerSnapshot = zaehler.get();
         final Map<String, Object> daten = konfigurationErstellen(snapshot, rohSnapshot, zaehlerSnapshot);
         ioExecutor.ausfuehrenMitSchluessel(datei.getName(), () -> yamlSpeicher.speichern(daten, datei));
@@ -437,7 +445,7 @@ public final class ReportRepository {
                  Statement statement = verbindung.createStatement();
                  ResultSet ergebnis = statement.executeQuery(
                          "SELECT id, ziel_uuid, ziel_name, reporter_uuid, reporter_name, grund, server,"
-                                 + " erstellt_am, status, bearbeiter, bearbeitet_am, close_grund"
+                                 + " erstellt_am, status, bearbeiter, bearbeitet_am, close_grund, fall_revision"
                                  + " FROM " + MysqlSchema.T_REPORTS)) {
                 while (ergebnis.next()) {
                     try {
@@ -494,8 +502,8 @@ public final class ReportRepository {
             try (PreparedStatement einfuegen = verbindung.prepareStatement(
                     "INSERT INTO " + MysqlSchema.T_REPORTS
                             + " (id, ziel_uuid, ziel_name, reporter_uuid, reporter_name, grund, server,"
-                            + " erstellt_am, status, bearbeiter, bearbeitet_am, close_grund)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                            + " erstellt_am, status, bearbeiter, bearbeitet_am, close_grund, fall_revision)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
                 for (ReportRecord report : snapshot) {
                     if (report == null) {
                         continue;
@@ -513,6 +521,7 @@ public final class ReportRepository {
                     einfuegen.setString(10, report.bearbeiter());
                     einfuegen.setLong(11, report.bearbeitetAm());
                     einfuegen.setString(12, report.closeGrund());
+                    einfuegen.setLong(13, report.revision());
                     einfuegen.addBatch();
                 }
                 einfuegen.executeBatch();
@@ -556,14 +565,15 @@ public final class ReportRepository {
             try (PreparedStatement upsert = verbindung.prepareStatement(
                     "INSERT INTO " + MysqlSchema.T_REPORTS
                             + " (id, ziel_uuid, ziel_name, reporter_uuid, reporter_name, grund, server,"
-                            + " erstellt_am, status, bearbeiter, bearbeitet_am, close_grund)"
-                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                            + " erstellt_am, status, bearbeiter, bearbeitet_am, close_grund, fall_revision)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                             + " ON DUPLICATE KEY UPDATE ziel_uuid = VALUES(ziel_uuid),"
                             + " ziel_name = VALUES(ziel_name), reporter_uuid = VALUES(reporter_uuid),"
                             + " reporter_name = VALUES(reporter_name), grund = VALUES(grund),"
                             + " server = VALUES(server), erstellt_am = VALUES(erstellt_am),"
                             + " status = VALUES(status), bearbeiter = VALUES(bearbeiter),"
-                            + " bearbeitet_am = VALUES(bearbeitet_am), close_grund = VALUES(close_grund)")) {
+                            + " bearbeitet_am = VALUES(bearbeitet_am), close_grund = VALUES(close_grund),"
+                            + " fall_revision = VALUES(fall_revision)")) {
                 schreibeReportZeile(upsert, report);
                 upsert.executeUpdate();
             }
@@ -648,6 +658,7 @@ public final class ReportRepository {
         statement.setString(10, report.bearbeiter());
         statement.setLong(11, report.bearbeitetAm());
         statement.setString(12, report.closeGrund());
+        statement.setLong(13, report.revision());
     }
 
     private static ReportRecord zeileLesen(ResultSet ergebnis) throws Exception {
@@ -671,7 +682,7 @@ public final class ReportRepository {
                 status,
                 ergebnis.getString("bearbeiter"),
                 ergebnis.getLong("bearbeitet_am"),
-                ergebnis.getString("close_grund"));
+                ergebnis.getString("close_grund"), ergebnis.getLong("fall_revision"));
     }
 
     private List<ReportRecord> alleAufsteigend() {
@@ -708,7 +719,8 @@ public final class ReportRepository {
             throw new IllegalArgumentException("Unbekannter Report-Status: " + statusText);
         }
         return new ReportRecord(id, zielUuid, zielName, reporterUuid, reporterName,
-                grund, server, erstelltAm, status, bearbeiter, bearbeitetAm, closeGrund);
+                grund, server, erstelltAm, status, bearbeiter, bearbeitetAm, closeGrund,
+                Karten.zahl(eintrag, "fall-revision", 0L));
     }
 
     private Map<String, Object> konfigurationErstellen(List<ReportRecord> liste,
@@ -732,14 +744,11 @@ public final class ReportRepository {
             eintrag.put(SCHLUESSEL_BEARBEITER, report.bearbeiter());
             eintrag.put(SCHLUESSEL_BEARBEITET_AM, report.bearbeitetAm());
             eintrag.put(SCHLUESSEL_CLOSE_GRUND, report.closeGrund());
+            eintrag.put("fall-revision", report.revision());
             eintraege.add(eintrag);
         }
-        if (rohQuarantaeneListe != null) {
-            for (Object roh : rohQuarantaeneListe) {
-                if (roh != null) {
-                    eintraege.add(roh);
-                }
-            }
+        if (!rohQuarantaeneListe.isEmpty()) {
+            daten.put(QUARANTAENE, rohQuarantaeneListe);
         }
         daten.put(SCHLUESSEL_LISTE, eintraege);
         return daten;

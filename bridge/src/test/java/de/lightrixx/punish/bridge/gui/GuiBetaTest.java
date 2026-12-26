@@ -43,8 +43,10 @@ class GuiBetaTest {
         try (var bukkit = mockStatic(Bukkit.class); var menues = mockStatic(GuiMenues.class)) {
             bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
             bukkit.when(() -> Bukkit.getPlayer(uuid)).thenReturn(spieler);
-            menues.when(() -> GuiMenues.grund(katalog.gruende(), katalog.vorlagen()))
-                    .thenReturn(urspruenglich, frisch);
+            menues.when(() -> GuiMenues.grund(katalog.gruende(), katalog.vorlagen(), 1, true))
+                    .thenReturn(urspruenglich);
+            menues.when(() -> GuiMenues.grund(katalog.gruende(), katalog.vorlagen(), 1, false))
+                    .thenReturn(frisch);
             var manager = new GuiManager(plugin, mock(de.lightrixx.punish.bridge.KanalClient.class),
                     mock(de.lightrixx.punish.bridge.BridgeKonfiguration.class), daten);
             manager.sitzung(spieler).aktion(GuiSitzung.Aktion.BAN);

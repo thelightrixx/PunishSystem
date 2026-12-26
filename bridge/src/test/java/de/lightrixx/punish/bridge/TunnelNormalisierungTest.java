@@ -26,13 +26,14 @@ class TunnelNormalisierungTest {
     }
 
     @Test
-    void konsoleSendetOhneUuid() {
+    void konsoleVerweistOhneWeiterleitungAufProxy() {
         KanalClient kanal = Mockito.mock(KanalClient.class);
         BridgeBefehlWeiterleitung weiterleitung =
                 new BridgeBefehlWeiterleitung(kanal, "kick", "punish.kick", false);
         CommandSender konsole = Mockito.mock(CommandSender.class);
         Mockito.when(konsole.hasPermission(Mockito.anyString())).thenReturn(true);
         weiterleitung.fuehreAus(konsole, new String[]{"Ziel", "Grund"});
-        verify(kanal).sendeBefehl(eq(null), eq("kick Ziel Grund"));
+        Mockito.verifyNoInteractions(kanal);
+        verify(konsole).sendMessage(Mockito.any(net.kyori.adventure.text.Component.class));
     }
 }

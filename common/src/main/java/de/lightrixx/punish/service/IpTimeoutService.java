@@ -234,8 +234,14 @@ public final class IpTimeoutService {
 
     public Optional<IpTimeoutRecord> bearbeiten(String ip, long dauerMillis, String grund, String ausfuehrer,
                                                 ServerScope scopeSelektor, String herkunft, boolean silent) {
+        return bearbeiten(ip, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent, null);
+    }
+
+    public Optional<IpTimeoutRecord> bearbeiten(String ip, long dauerMillis, String grund, String ausfuehrer,
+                                                ServerScope scopeSelektor, String herkunft, boolean silent,
+                                          IpTimeoutRecord erwartet) {
         if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(repository.ioExecutor(), () -> bearbeiten(ip, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent));
+            return SpeicherTransaktion.ausfuehren(repository.ioExecutor(), () -> bearbeiten(ip, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent, erwartet));
         }
         Objects.requireNonNull(scopeSelektor, "Der Scope-Selektor darf nicht null sein.");
         String kanonisch;
@@ -264,7 +270,7 @@ public final class IpTimeoutService {
         }
         Optional<IpTimeoutRecord> alt = repository.finden(kanonisch, scopeSelektor)
                 .filter(eintrag -> eintrag.istAktiv(jetzt));
-        if (alt.isEmpty()) {
+        if (alt.isEmpty() || (erwartet != null && !erwartet.equals(alt.get()))) {
             return Optional.empty();
         }
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT

@@ -13,6 +13,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.FileSystemException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
@@ -233,17 +234,18 @@ final class VpnBlocklistenDienst implements AutoCloseable {
         this.uhr = Objects.requireNonNull(uhr, "Die Uhr darf nicht null sein.");
     }
 
-    synchronized void neuLaden() {
-        if (geschlossen) {
-            return;
-        }
+    static void pruefeKonfiguration(VelocityKonfiguration kandidat) {
+        einstellungen(kandidat);
+    }
+
+    private static Einstellungen einstellungen(VelocityKonfiguration config) {
         boolean aktiv = config.vpnSchutzAktiv();
-        Modus modus = switch (Objects.requireNonNullElse(config.vpnSchutzModus(), "streng")) {
+        Modus modus = !aktiv ? Modus.STRENG : switch (Objects.requireNonNullElse(config.vpnSchutzModus(), "streng")) {
             case "streng" -> Modus.STRENG;
             case "ausgewogen" -> Modus.AUSGEWOGEN;
             default -> throw new IllegalArgumentException("vpn-schutz.modus muss streng oder ausgewogen sein.");
         };
-        var routing = config.vpnSchutzRoutingQuellen().stream().map(VpnBlocklistenDienst::pruefeQuelle)
+        var routing = !aktiv ? java.util.Set.<URI>of() : config.vpnSchutzRoutingQuellen().stream().map(VpnBlocklistenDienst::pruefeQuelle)
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
         var quellen = aktiv ? config.vpnSchutzQuellen().stream()
                 .map(VpnBlocklistenDienst::pruefeQuelle).distinct().map(url -> quelle(url, routing)).toList()
@@ -257,8 +259,17 @@ final class VpnBlocklistenDienst implements AutoCloseable {
                 freigaben.add(parseBereich(eintrag));
             }
         }
-        var einstellungen = new Einstellungen(aktiv, modus, quellen, BereichsIndex.aus(freigaben),
-                TimeUnit.MINUTES.toMillis(config.vpnSchutzIntervallMinuten()));
+        return new Einstellungen(aktiv, modus, quellen, BereichsIndex.aus(freigaben),
+                TimeUnit.MINUTES.toMillis(aktiv ? config.vpnSchutzIntervallMinuten() : 360L));
+    }
+
+    synchronized void neuLaden() {
+        if (geschlossen) {
+            return;
+        }
+        var einstellungen = einstellungen(config);
+        boolean aktiv = einstellungen.aktiv();
+        var quellen = einstellungen.quellen();
         var geladen = new LinkedHashMap<URI, Daten>();
         var fehler = new LinkedHashMap<URI, Fehler>();
         for (var eintrag : quellen) {
@@ -532,14 +543,34 @@ final class VpnBlocklistenDienst implements AutoCloseable {
         Path temp = Files.createTempFile(ordner, "vpn-", ".tmp");
         try {
             Files.write(temp, daten);
-            try {
-                Files.move(temp, ziel, StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temp, ziel, StandardCopyOption.REPLACE_EXISTING);
-            }
+            ersetzeCacheDatei(temp, ziel);
         } finally {
             Files.deleteIfExists(temp);
+        }
+    }
+
+    private static void ersetzeCacheDatei(Path temp, Path ziel) throws IOException {
+        for (int versuch = 0; ; versuch++) {
+            try {
+                try {
+                    Files.move(temp, ziel, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(temp, ziel, StandardCopyOption.REPLACE_EXISTING);
+                }
+                return;
+            } catch (FileSystemException e) {
+                // Unter Windows kann ein kurzzeitig offener Leser den Austausch blockieren.
+                if (java.io.File.separatorChar != '\\' || versuch >= 3 || !Files.isRegularFile(ziel)) {
+                    throw e;
+                }
+                try {
+                    Thread.sleep(20L << versuch);
+                } catch (InterruptedException abbruch) {
+                    Thread.currentThread().interrupt();
+                    e.addSuppressed(abbruch);
+                    throw e;
+                }
+            }
         }
     }
 

@@ -9,6 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class UpdateVergleichTest {
 
     @Test
+    void ueberlangeVersionsnummerWirdNichtZuNull() {
+        assertFalse(UpdateVergleich.neuerVerfuegbar("v4.7.2147483648", "v4.7.1"));
+        assertFalse(UpdateVergleich.neuerVerfuegbar("v4.7.1", "v2147483648.7.0"));
+    }
+
+    @Test
     void gleicheVersionIstKeinUpdate() {
         assertFalse(UpdateVergleich.neuerVerfuegbar("4.0-beta+011126-1853", "4.0-beta+011126-1853"));
     }

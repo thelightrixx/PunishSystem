@@ -65,15 +65,15 @@ class GuiSitzungTest {
     }
 
     @Test
-    @DisplayName("Freeze ohne Dauer wird permanent gebaut")
-    void bautFreezeZeileOhneDauerPermanent() {
+    @DisplayName("Freeze ohne Dauer bleibt unvollständig")
+    void keinImplizitesPermanent() {
         GuiSitzung sitzung = new GuiSitzung();
         sitzung.ziel("Max");
         sitzung.aktion(GuiSitzung.Aktion.FREEZE);
         sitzung.grund("Cheating-Verdacht");
         sitzung.dauer("");
         sitzung.scope("--global");
-        assertEquals("freeze Max perm Cheating-Verdacht --global", sitzung.baueZeile());
+        assertEquals("", sitzung.baueZeile());
     }
 
     @Test
@@ -159,5 +159,53 @@ class GuiSitzungTest {
         assertFalse(sitzung.silent());
         assertEquals(1, sitzung.seite());
         assertFalse(sitzung.bereitZumSenden());
+    }
+
+    @Test
+    void nurEinzelargumenteUndExpliziteDauer() {
+        var s = new GuiSitzung();
+        s.ziel("Max");
+        for (var aktion : GuiSitzung.Aktion.values()) {
+            if (!aktion.brauchtDauer()) { continue; }
+            s.aktion(aktion);
+            s.grund("Beispiel");
+            for (String ungueltig : java.util.List.of("kurz", "1h 30m", "7x", "0m", "0".repeat(32) + "1h")) {
+                s.dauer(ungueltig);
+                assertFalse(s.bereitZumSenden(), aktion + " " + ungueltig);
+                assertTrue(s.baueZeile().isEmpty());
+            }
+            s.dauer("1h30m");
+            assertTrue(s.bereitZumSenden());
+            assertEquals(new de.lightrixx.punish.model.ParseResult.Geltzeit(5400000L),
+                    new de.lightrixx.punish.util.TimeParser().parsen(s.baueZeile().split(" ")[2]));
+            s.dauer("perm");
+            assertEquals(aktion == GuiSitzung.Aktion.FREEZE, s.bereitZumSenden());
+            s.grund("x".repeat(121));
+            assertFalse(s.bereitZumSenden());
+        }
+    }
+
+    @Test
+    void nurDerselbeEntwurfBleibtErhalten() {
+        for (boolean zielwechsel : new boolean[]{true, false}) {
+            var s = new GuiSitzung();
+            s.ziel("Max");
+            s.aktion(GuiSitzung.Aktion.BAN);
+            s.grund("Test");
+            s.dauer("2h");
+            s.silent(true);
+            s.scope("--lobby");
+            s.stufe("high");
+            s.aktion(GuiSitzung.Aktion.BAN);
+            s.ziel("Max");
+            assertTrue(s.bereitZumSenden());
+            if (zielwechsel) { s.ziel("Tom"); } else { s.aktion(GuiSitzung.Aktion.MUTE); }
+            assertFalse(s.bereitZumSenden());
+            assertFalse(s.silent());
+            assertEquals("--global", s.scope());
+            assertEquals("", s.grund());
+            assertEquals("", s.dauer());
+            assertEquals("medium", s.stufe());
+        }
     }
 }

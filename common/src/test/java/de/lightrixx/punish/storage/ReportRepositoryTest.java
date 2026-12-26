@@ -158,8 +158,8 @@ class ReportRepositoryTest {
         @SuppressWarnings("unchecked")
         java.util.List<Object> gespeichert = (java.util.List<Object>) speicher.dateien
                 .get(new File(temp, "reports.yml").getAbsolutePath())
-                .get("reports");
-        assertEquals(2, gespeichert.size(),
+                .get("quarantaene");
+        assertEquals(1, gespeichert.size(),
                 "Der korrupte Roheintrag muss in der Quarantäne erhalten bleiben: " + gespeichert);
         assertTrue(gespeichert.contains("kein-map-eintrag"),
                 "Roheintrag fehlt nach dem Speichern: " + gespeichert);
@@ -169,7 +169,7 @@ class ReportRepositoryTest {
         assertEquals(1, nachReload.alle().size());
         assertEquals("kein-map-eintrag",
                 ((java.util.List<?>) speicher.dateien
-                        .get(new File(temp, "reports.yml").getAbsolutePath()).get("reports"))
+                        .get(new File(temp, "reports.yml").getAbsolutePath()).get("quarantaene"))
                         .stream()
                         .filter(eintrag -> !(eintrag instanceof java.util.Map<?, ?>))
                         .findFirst()

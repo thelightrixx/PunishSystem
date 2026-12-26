@@ -40,6 +40,7 @@ public final class VelocityReloadBefehl extends PunishCommand {
     private static final Logger LOG = LoggerFactory.getLogger(VelocityReloadBefehl.class);
 
     private final VelocityKonfiguration konfiguration;
+    private Runnable updateHinweise = () -> {};
     private final BanRepository banRepository;
     private final IpBanRepository ipBanRepository;
     private final MuteRepository muteRepository;
@@ -149,6 +150,10 @@ public final class VelocityReloadBefehl extends PunishCommand {
         this.vpnBlocklistenDienst = vpnBlocklistenDienst;
     }
 
+    void setUpdateHinweise(Runnable auftrag) {
+        updateHinweise = Objects.requireNonNull(auftrag);
+    }
+
     @Override
     protected String recht() {
         return Permissions.PUNISH_RELOAD.node();
@@ -175,7 +180,8 @@ public final class VelocityReloadBefehl extends PunishCommand {
         try {
             taskScheduler.aufgabeAsync(() -> {
                 final java.util.List<String> teilfehler = new java.util.ArrayList<>();
-                try {
+                final long generation;
+                try (var sperre = de.lightrixx.punish.storage.SpeicherTransaktion.sperreFuerReload(ioExecutor)) {
                     de.lightrixx.punish.storage.IoExecutor io = ioExecutor;
                     if (io != null) {
                         boolean idle;
@@ -211,6 +217,21 @@ public final class VelocityReloadBefehl extends PunishCommand {
                         }
                         return;
                     }
+                    generation = konfiguration.generation();
+                    try {
+                        protectionService.setFailClosed(konfiguration.schutzFailClosed());
+                        protectionService.setSelbstbestrafungErlaubt(
+                                konfiguration.selbstbestrafungErlaubt());
+                    } catch (Exception e) {
+                        teilfehler.add("Schutz");
+                        LOG.warn("Schutz-Config konnte nach Reload nicht übernommen werden.", e);
+                    }
+                    try {
+                        playerCache.setAllowNeverSeen(konfiguration.offlineAllowNeverSeen());
+                    } catch (Exception e) {
+                        teilfehler.add("Offline-Auflösung");
+                        LOG.warn("Offline-Resolution-Config konnte nicht übernommen werden.", e);
+                    }
                     var vpn = vpnBlocklistenDienst;
                     if (vpn != null) {
                         ladeRepo(teilfehler, "VPN-Schutz", vpn::neuLaden);
@@ -234,11 +255,13 @@ public final class VelocityReloadBefehl extends PunishCommand {
                         ladeRepo(teilfehler, "Reports", reportRepository::laden);
                     }
                     ladeRepo(teilfehler, "History", historyRepository::laden);
+                    playerCache.setIpRetentionTage(konfiguration.ipAufbewahrungTage());
                     ladeRepo(teilfehler, "Player-Cache", playerCache::laden);
                     long jetzt = System.currentTimeMillis();
                     try {
                         autoBannService.bereinigeAbgelaufeneMitZeremonie(jetzt);
                     } catch (Exception e) {
+                        teilfehler.add("Auto-Bann-Cleanup");
                         LOG.warn("Auto-Bann-Cleanup beim Reload fehlgeschlagen.", e);
                     }
                     try {
@@ -248,6 +271,7 @@ public final class VelocityReloadBefehl extends PunishCommand {
                             muteRepository.entferneAbgelaufene(jetzt);
                         }
                     } catch (Exception e) {
+                        teilfehler.add("Mute-Cleanup");
                         LOG.warn("Mute-Cleanup beim Reload fehlgeschlagen.", e);
                     }
                     try {
@@ -257,6 +281,7 @@ public final class VelocityReloadBefehl extends PunishCommand {
                             timeoutRepository.entferneAbgelaufene(jetzt);
                         }
                     } catch (Exception e) {
+                        teilfehler.add("Timeout-Cleanup");
                         LOG.warn("Timeout-Cleanup beim Reload fehlgeschlagen.", e);
                     }
                     try {
@@ -266,6 +291,7 @@ public final class VelocityReloadBefehl extends PunishCommand {
                             ipBanRepository.entferneAbgelaufene(jetzt);
                         }
                     } catch (Exception e) {
+                        teilfehler.add("IP-Bann-Cleanup");
                         LOG.warn("IP-Bann-Cleanup beim Reload fehlgeschlagen.", e);
                     }
                     try {
@@ -291,6 +317,7 @@ public final class VelocityReloadBefehl extends PunishCommand {
                             ipMuteRepository.entferneAbgelaufene(jetzt);
                         }
                     } catch (Exception e) {
+                        teilfehler.add("IP-Mute-Cleanup");
                         LOG.warn("IP-Mute-Cleanup beim Reload fehlgeschlagen.", e);
                     }
                     try {
@@ -300,6 +327,7 @@ public final class VelocityReloadBefehl extends PunishCommand {
                             ipTimeoutRepository.entferneAbgelaufene(jetzt);
                         }
                     } catch (Exception e) {
+                        teilfehler.add("IP-Timeout-Cleanup");
                         LOG.warn("IP-Timeout-Cleanup beim Reload fehlgeschlagen.", e);
                     }
                     geladen.set(true);
@@ -316,25 +344,19 @@ public final class VelocityReloadBefehl extends PunishCommand {
                         laeuft.set(false);
                     }
                 }
+                BrueckenKanal modellKanal = brueckenKanal;
+                if (modellKanal != null && !taskScheduler.istGeschlossen()) {
+                    ladeRepo(teilfehler, "Modell-Sync", modellKanal::ladeModellAenderung);
+                }
                 try {
                     taskScheduler.aufgabe(() -> {
-                        try {
-                            protectionService.setFailClosed(konfiguration.schutzFailClosed());
-                            protectionService.setSelbstbestrafungErlaubt(
-                                    konfiguration.selbstbestrafungErlaubt());
-                        } catch (Exception e) {
-                            teilfehler.add("Schutz");
-                            LOG.warn("Schutz-Config konnte nach Reload nicht übernommen werden.", e);
+                        if (taskScheduler.istGeschlossen() || generation != konfiguration.generation()) {
+                            laeuft.set(false);
+                            LOG.info("Rückmeldung für einen überholten Konfigurationsstand verworfen.");
+                            return;
                         }
+                        ladeRepo(teilfehler, "Update-Hinweise", updateHinweise);
                         try {
-                            playerCache.setAllowNeverSeen(konfiguration.offlineAllowNeverSeen());
-                        } catch (Exception e) {
-                            teilfehler.add("Offline-Auflösung");
-                            LOG.warn("Offline-Resolution-Config konnte nicht übernommen werden.", e);
-                        }
-                        try {
-                            playerCache.setIpRetentionTage(konfiguration.ipAufbewahrungTage());
-                            playerCache.sweepAbgelaufeneIps();
                             historyRepository.anonymisiereAbgelaufeneIps(System.currentTimeMillis(),
                                     konfiguration.ipAufbewahrungTage() * 86_400_000L);
                         } catch (Exception e) {
@@ -373,24 +395,24 @@ public final class VelocityReloadBefehl extends PunishCommand {
                             teilfehler.add("Mute-Sync");
                             LOG.warn("Mute-Sync nach Reload fehlgeschlagen (heilt per Join nach).", e);
                         }
-                        try {
-                            BrueckenKanal kanal = brueckenKanal;
-                            if (kanal != null) {
-                                kanal.reloadAnAlle();
-                            }
-                        } catch (Exception e) {
-                            teilfehler.add("Bridge-Push");
-                            LOG.warn("Reload-Push an Bridges fehlgeschlagen.", e);
-                        }
-                        try {
-                            BrueckenKanal kanal = brueckenKanal;
-                            if (kanal != null) {
-                                kanal.textNeuLadenAnAlle();
-                            }
-                        } catch (Exception e) {
-                            teilfehler.add("Text-Sync");
-                            LOG.warn("Text-Sync nach Reload fehlgeschlagen (heilt per Join nach).", e);
-                        }
+        try {
+            BrueckenKanal kanal = brueckenKanal;
+            if (kanal != null && !kanal.textNeuLadenAnAlle()) {
+                teilfehler.add("Textpaket oder Versand nicht gestartet");
+            }
+        } catch (Exception e) {
+            teilfehler.add("Text-Sync");
+            LOG.warn("Text-Sync nach Reload fehlgeschlagen.", e);
+        }
+        try {
+            BrueckenKanal kanal = brueckenKanal;
+            if (kanal != null) {
+                kanal.reloadAnAlle();
+            }
+        } catch (Exception e) {
+            teilfehler.add("Bridge-Push");
+            LOG.warn("Reload-Push an Bridges fehlgeschlagen.", e);
+        }
                         try {
                             if (teilfehler.isEmpty()) {
                                 messageService.senden(sender, MessageKeys.RELOAD_ERFOLGREICH);

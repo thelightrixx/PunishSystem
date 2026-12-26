@@ -243,8 +243,15 @@ public final class MuteService {
     public Optional<MuteRecord> bearbeiten(UUID zielUuid, String zielName, long dauerMillis,
                                            String grund, String ausfuehrer,
                                            ServerScope scopeSelektor, String herkunft, boolean silent) {
+        return bearbeiten(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent, null);
+    }
+
+    public Optional<MuteRecord> bearbeiten(UUID zielUuid, String zielName, long dauerMillis,
+                                           String grund, String ausfuehrer,
+                                           ServerScope scopeSelektor, String herkunft, boolean silent,
+                                          MuteRecord erwartet) {
         if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(muteRepository.ioExecutor(), () -> bearbeiten(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent));
+            return SpeicherTransaktion.ausfuehren(muteRepository.ioExecutor(), () -> bearbeiten(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent, erwartet));
         }
         Objects.requireNonNull(scopeSelektor, "Der Scope-Selektor darf nicht null sein.");
         try {
@@ -272,7 +279,7 @@ public final class MuteService {
 
         Optional<MuteRecord> alt = muteRepository.finden(zielUuid, scopeSelektor)
                 .filter(eintrag -> eintrag.istAktiv(jetzt));
-        if (alt.isEmpty()) {
+        if (alt.isEmpty() || (erwartet != null && !erwartet.equals(alt.get()))) {
             return Optional.empty();
         }
         String herkunftNorm = normiereHerkunft(herkunft);
@@ -321,12 +328,19 @@ public final class MuteService {
 
     public MassenErgebnis muteAlle(long dauerMillis, String grund, String ausfuehrer, UUID ausfuehrerUuid,
                         ServerScope scope, String herkunft, boolean silent) {
+        return muteAlle(dauerMillis, grund, ausfuehrer, ausfuehrerUuid, scope, herkunft, silent,
+                kandidaten -> true).orElseThrow();
+    }
+
+    public Optional<MassenErgebnis> muteAlle(long dauerMillis, String grund, String ausfuehrer, UUID ausfuehrerUuid,
+                        ServerScope scope, String herkunft, boolean silent,
+                       java.util.function.Predicate<List<UUID>> freigabe) {
         if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(muteRepository.ioExecutor(), () -> muteAlle(dauerMillis, grund, ausfuehrer, ausfuehrerUuid, scope, herkunft, silent));
+            return SpeicherTransaktion.ausfuehren(muteRepository.ioExecutor(), () -> muteAlle(dauerMillis, grund, ausfuehrer, ausfuehrerUuid, scope, herkunft, silent, freigabe));
         }
         if (dauerMillis <= 0) {
             LOG.warn("muteAlle: ungültige Dauer {} – Abbruch, kein Spieler gemutet", dauerMillis);
-            return MassenErgebnis.leer();
+            return Optional.of(MassenErgebnis.leer());
         }
         long jetzt = System.currentTimeMillis();
         long ablaufAm;
@@ -334,7 +348,7 @@ public final class MuteService {
             ablaufAm = Math.addExact(jetzt, dauerMillis);
         } catch (ArithmeticException e) {
             LOG.warn("muteAlle: Ablauf-Überlauf (jetzt={}, dauer={}) - Abbruch, kein Spieler gemutet", jetzt, dauerMillis, e);
-            return MassenErgebnis.leer();
+            return Optional.of(MassenErgebnis.leer());
         }
         ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
@@ -355,6 +369,12 @@ public final class MuteService {
                 LOG.warn("muteAlle: ungültige Eingabedaten für {} – übersprungen.", online.uuid(), e);
             }
         }
+        // Vorschau und Bestätigung prüfen genau die für diesen Aufruf ermittelte Auswahl.
+        // Die Reihenfolge bestimmt bei Überschreiten des Limits die betroffenen Spieler.
+        if (!freigabe.test(kandidaten.stream().map(MuteRecord::spielerUuid).toList())) {
+            return Optional.empty();
+        }
+
         int gekuerzt = 0;
         if (kandidaten.size() > Limits.MUTE_ALL_MAX) {
             gekuerzt = kandidaten.size() - Limits.MUTE_ALL_MAX;
@@ -367,7 +387,7 @@ public final class MuteService {
             gesetzt = new ArrayList<>(muteRepository.mutenAlleWennFrei(kandidaten));
         } catch (Exception e) {
             LOG.warn("muteAlle-Batch fehlgeschlagen (Teile ggf. gesetzt).", e);
-            return MassenErgebnis.leer();
+            return Optional.of(MassenErgebnis.leer());
         }
         for (MuteRecord kandidat : kandidaten) {
             if (!gesetzt.contains(kandidat)) {
@@ -375,7 +395,7 @@ public final class MuteService {
             }
         }
         if (gesetzt.isEmpty()) {
-            return new MassenErgebnis(0, gekuerzt);
+            return Optional.of(new MassenErgebnis(0, gekuerzt));
         }
         for (MuteRecord record : gesetzt) {
             try {
@@ -405,7 +425,7 @@ public final class MuteService {
             zielInformieren(record.spielerUuid(), MessageKeys.ZIEL_GEMUTET, einzel, record.scope());
             benachrichtige(record.spielerUuid());
         }
-        return new MassenErgebnis(gesetzt.size(), gekuerzt);
+        return Optional.of(new MassenErgebnis(gesetzt.size(), gekuerzt));
     }
 
     public int zaehleMuteAlleKandidaten(UUID ausfuehrerUuid) {
@@ -429,26 +449,24 @@ public final class MuteService {
 
     public int entmutenAlle(String grund, String ausfuehrer, String herkunft, ServerScope scopeFilter,
                             boolean silent) {
+        return entmutenAlle(grund, ausfuehrer, herkunft, scopeFilter, silent, eintraege -> true).orElseThrow();
+    }
+
+    public java.util.OptionalInt entmutenAlle(String grund, String ausfuehrer, String herkunft,
+            ServerScope scopeFilter, boolean silent, java.util.function.Predicate<List<MuteRecord>> freigabe) {
         if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(muteRepository.ioExecutor(), () -> entmutenAlle(grund, ausfuehrer, herkunft, scopeFilter, silent));
+            return SpeicherTransaktion.ausfuehren(muteRepository.ioExecutor(),
+                    () -> entmutenAlle(grund, ausfuehrer, herkunft, scopeFilter, silent, freigabe));
         }
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
-        Collection<MuteRecord> alle;
-        try {
-            alle = List.copyOf(muteRepository.alle());
-        } catch (Exception e) {
-            LOG.warn("unmute-all: Mute-Scan fehlgeschlagen.", e);
-            return 0;
+        var alle = muteRepository.alle().stream()
+                .filter(eintrag -> scopeFilter == null || scopeFilter.equals(eintrag.scope())).toList();
+        if (!freigabe.test(alle)) {
+            return java.util.OptionalInt.empty();
         }
         List<MuteRecord> entfernt = new ArrayList<>();
         for (MuteRecord kandidat : alle) {
-            if (kandidat == null) {
-                continue;
-            }
-            if (scopeFilter != null && !kandidat.scope().equals(scopeFilter)) {
-                continue;
-            }
             try {
                 Optional<MuteRecord> weg = muteRepository.entmuten(kandidat.spielerUuid(), kandidat.scope());
                 weg.ifPresent(entfernt::add);
@@ -469,7 +487,7 @@ public final class MuteService {
         if (entfernt.isEmpty()) {
             LOG.info("unmute-all von '{}' ohne Treffer (Scope: {}).", ausfuehrer,
                     scopeFilter == null ? "alle" : scopeFilter.anzeige());
-            return 0;
+            return java.util.OptionalInt.of(0);
         }
         Map<String, String> platzhalter = new HashMap<>();
         platzhalter.put("ausfuehrer", ausfuehrer);
@@ -483,7 +501,7 @@ public final class MuteService {
                 "Anzahl: " + entfernt.size() + ", Grund: " + grund
                         + (scopeFilter == null ? "" : ", Scope: " + scopeFilter.anzeige()),
                 scopeFilter == null ? ServerScope.unbekannt() : scopeFilter, herkunftNorm);
-        return entfernt.size();
+        return java.util.OptionalInt.of(entfernt.size());
     }
 
     public boolean istAbgedeckt(UUID spielerUuid, ServerScope ziel) {
@@ -604,11 +622,8 @@ public final class MuteService {
             }
             if (muteRepository.findeAbdeckend(echteUuid, vorab.scope(),
                     System.currentTimeMillis()).isPresent()) {
-                try {
-                    muteRepository.entmuten(vorabUuid, vorab.scope());
-                } catch (Exception e) {
-                    LOG.debug("Verwaister Vorab-Mute für {} konnte nicht aufgeräumt werden.", vorabUuid, e);
-                }
+                LOG.warn("Vorab-Mute und vorhandene Strafe für {} im Bereich {} überschneiden sich. "
+                        + "Beide bleiben erhalten, bitte Laufzeiten und Zuordnung prüfen.", echteUuid, vorab.scope());
                 continue;
             }
             long jetzt = System.currentTimeMillis();

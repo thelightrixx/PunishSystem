@@ -106,6 +106,21 @@ class VpnErweiterungenTest {
     }
 
     @Test
+    void ausschaltenIgnoriertUngueltigeInaktiveQuellen() {
+        when(config.vpnSchutzQuellen()).thenReturn(List.of(VPN.toString()));
+        try (var dienst = dienst(q -> bytes("198.51.100.0/24"))) {
+            dienst.neuLaden();
+            dienst.aktualisieren();
+            assertTrue(dienst.gesperrt("198.51.100.7"));
+            when(config.vpnSchutzAktiv()).thenReturn(false);
+            when(config.vpnSchutzModus()).thenReturn("unbekannt");
+            when(config.vpnSchutzRoutingQuellen()).thenReturn(List.of("keine-url"));
+            dienst.neuLaden();
+            assertFalse(dienst.gesperrt("198.51.100.7"));
+        }
+    }
+
+    @Test
     void eigeneRoutingQuellenSindKonfigurierbarUndUngueltigerModusErsetztKeinenStand() {
         when(config.vpnSchutzQuellen()).thenReturn(List.of(VPN.toString()));
         when(config.vpnSchutzModus()).thenReturn("ausgewogen");
@@ -167,6 +182,33 @@ class VpnErweiterungenTest {
             assertEquals(zeit.get(), fehler.fehlerSeit());
             assertEquals("Offline", fehler.fehler());
             assertTrue(neu.gesperrt("190.2.154.240"));
+        }
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS)
+    void kurzzeitigeDateisperreVerliertKeineNeueListeBeimNeustart() throws Exception {
+        var daten = new AtomicReference<>(bytes("190.2.128.0/19"));
+        try (var dienst = dienst(q -> daten.get())) {
+            dienst.neuLaden();
+            dienst.aktualisieren();
+            zeit.addAndGet(60_000L);
+            daten.set(bytes("190.2.128.0/19\n2001:db8::/32"));
+            try (var kanal = java.nio.channels.FileChannel.open(dienst.cacheDatei(ROUTING),
+                    java.nio.file.StandardOpenOption.READ, com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE);
+                 var planer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()) {
+                var freigabe = planer.schedule(() -> {
+                    kanal.close();
+                    return true;
+                }, 40L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                dienst.aktualisieren();
+                assertTrue(freigabe.get(2L, java.util.concurrent.TimeUnit.SECONDS));
+            }
+        }
+        try (var neu = dienst(q -> { throw new IOException("Offline"); })) {
+            neu.neuLaden();
+            assertTrue(neu.gesperrt("2001:db8::10"));
+            assertEquals(zeit.get(), neu.status().quellen().getFirst().letzterDownload());
         }
     }
 

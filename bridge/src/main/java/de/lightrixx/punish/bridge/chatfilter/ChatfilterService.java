@@ -122,6 +122,10 @@ public final class ChatfilterService implements AutoCloseable {
         return kiFehlerFolge.get();
     }
 
+    public boolean hatModell() {
+        return modell != null;
+    }
+
     public boolean kiDefekt() {
         return kiFehlerFolge.get() >= KI_DEFEKT_SCHWELLE
                 && System.currentTimeMillis() < kiDefektBis;

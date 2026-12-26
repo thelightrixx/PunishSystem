@@ -126,6 +126,7 @@ public final class MysqlSchema {
                     + "grund VARCHAR(1024) NOT NULL,"
                     + "ausfuehrer VARCHAR(64) NOT NULL,"
                     + "erstellt_am BIGINT NOT NULL,"
+                    + "eskalation VARCHAR(1100) NULL,"
                     + "PRIMARY KEY (uuid, nummer))" + ENGINE);
             statement.execute("CREATE TABLE IF NOT EXISTS " + T_VERSTOESSE + " ("
                     + "uuid CHAR(36) NOT NULL,"
@@ -157,6 +158,7 @@ public final class MysqlSchema {
                     + "bearbeiter VARCHAR(64) NOT NULL,"
                     + "bearbeitet_am BIGINT NOT NULL,"
                     + "close_grund VARCHAR(1024) NOT NULL,"
+                    + "fall_revision BIGINT NOT NULL DEFAULT 0,"
                     + "PRIMARY KEY (id),"
                     + "KEY idx_reports_ziel (ziel_uuid))" + ENGINE);
             statement.execute("CREATE TABLE IF NOT EXISTS " + T_HISTORY + " ("
@@ -237,12 +239,25 @@ public final class MysqlSchema {
                         + "'). Bitte Plugin-Stände und Datenbank abgleichen – Start verweigert, "
                         + "damit kein leerer Strafbestand entsteht.");
             }
+            // Additiv und wiederholbar, auch nach einem Abbruch zwischen CREATE und ALTER.
+            ergaenzeSpalte(statement, T_WARNS, "eskalation", "VARCHAR(1100) NULL");
+            ergaenzeSpalte(statement, T_REPORTS, "fall_revision", "BIGINT NOT NULL DEFAULT 0");
         } catch (IllegalStateException e) {
             throw e;
         } catch (Exception e) {
             throw new IllegalStateException("MySQL-Schema konnte nicht angelegt werden.", e);
         }
         LOG.info("MySQL-Schema geprüft ({} Tabellen).", ALLE_TABELLEN.size());
+    }
+
+    private static void ergaenzeSpalte(Statement statement, String tabelle, String spalte, String typ)
+            throws java.sql.SQLException {
+        try (var spalten = statement.executeQuery("SHOW COLUMNS FROM " + tabelle + " WHERE Field = '" + spalte + "'")) {
+            if (spalten.next()) {
+                return;
+            }
+        }
+        statement.execute("ALTER TABLE " + tabelle + " ADD COLUMN " + spalte + " " + typ);
     }
 
     private static void ipHistorieNachfuellen(Connection verbindung) throws Exception {
@@ -260,11 +275,18 @@ public final class MysqlSchema {
     }
 
     public static boolean istLeer(MysqlVerbindung mysql) {
+        return istLeer(mysql, false);
+    }
+
+    private static boolean istLeer(MysqlVerbindung mysql, boolean leereModerationsMarkerErlaubt) {
         Objects.requireNonNull(mysql, "Die MySQL-Verbindung darf nicht null sein.");
         try (Connection verbindung = mysql.verbindung();
              Statement statement = verbindung.createStatement()) {
             for (String tabelle : ALLE_TABELLEN) {
-                try (ResultSet ergebnis = statement.executeQuery("SELECT COUNT(*) FROM " + tabelle)) {
+                // Ältere Builds erzeugten diese Bereichsmarker sogar bei deaktiviertem Import.
+                String filter = leereModerationsMarkerErlaubt && T_MODERATION.equals(tabelle)
+                        ? " WHERE id <> 0 OR zaehler <> 0 OR bereich NOT IN ('faelle','chatfilter-pruefung')" : "";
+                try (ResultSet ergebnis = statement.executeQuery("SELECT COUNT(*) FROM " + tabelle + filter)) {
                     if (ergebnis.next() && ergebnis.getLong(1) > 0L) {
                         return false;
                     }
@@ -277,10 +299,28 @@ public final class MysqlSchema {
         }
     }
 
+    public static boolean sollMigrieren(MysqlVerbindung mysql, boolean aktiviert) {
+        String status = migrationsStatus(mysql);
+        if (MIGRATION_LAEUFT.equals(status)) {
+            if (!aktiviert) {
+                throw new IllegalStateException("Offene YAML-Migration. Bestand prüfen und Migration wieder einschalten "
+                        + "oder zusammengehörige Sicherung einspielen.");
+            }
+            return true;
+        }
+        if (MIGRATION_FERTIG.equals(status)) { return false; }
+        if (status != null) { throw new IllegalStateException("Unbekannter Migrationsstatus. Sicherung prüfen."); }
+        return aktiviert && istLeer(mysql, true);
+    }
+
     public static boolean migrationOffen(MysqlVerbindung mysql) {
+        return MIGRATION_LAEUFT.equals(migrationsStatus(mysql));
+    }
+
+    private static String migrationsStatus(MysqlVerbindung mysql) {
         Objects.requireNonNull(mysql, "Die MySQL-Verbindung darf nicht null sein.");
         try (Connection verbindung = mysql.verbindung()) {
-            return MIGRATION_LAEUFT.equals(metaLesen(verbindung, META_MIGRATION));
+            return metaLesen(verbindung, META_MIGRATION);
         } catch (Exception e) {
             throw new IllegalStateException("Migrationsstatus konnte nicht gelesen werden.", e);
         }

@@ -109,7 +109,7 @@ public final class UnfreezeCommand extends PunishCommand {
             List<String> gefroren = freezeService.findeAktiveFreezesFuerTab().stream()
                     .map(de.lightrixx.punish.model.FreezeRecord::spielerName)
                     .toList();
-            return filtere(aktiveStrafNamen(50, gefroren), args[0]);
+            return aktiveStrafNamen(50, filtere(new java.util.ArrayList<>(gefroren), args[0]));
         }
         return List.of();
     }

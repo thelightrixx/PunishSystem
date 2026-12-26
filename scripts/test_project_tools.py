@@ -1,20 +1,51 @@
 """Regression tests for release identity and offline handbook validation."""
 from pathlib import Path
 from unittest import mock
+import importlib
 import hashlib
 import json
 import os
+import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
 import zipfile
 import project_tools as tools
-from documentation import check_navigation, fragments, replace_fragments
+from documentation import check_navigation, check_structure, fragments, replace_fragments
 
 from project_tools import Handbook, check_jar, field, source_files, VERSION
 
 
+requires_git = unittest.skipUnless(shutil.which("git"), "Git fehlt für die Checkout-Fixture.")
+
+
 class ProjectToolsTest(unittest.TestCase):
+    def test_handbook_identity_survives_extraction_and_renaming(self):
+        project = "Test"
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("Test-v1.2.3", "Eigene Quellen"):
+                with self.subTest(name=name):
+                    root = Path(directory) / name
+                    (root / "scripts").mkdir(parents=True)
+                    (root / "scripts/project.json").write_text(json.dumps({
+                        "name": project, "repository": "example/Test",
+                        "artifacts": [{"module": "paper", "metadata": "plugin.yml"}],
+                    }), encoding="utf-8")
+                    (root / "README.md").write_text(
+                        "<!-- SHARED:help -->README<!-- /SHARED:help -->", encoding="utf-8")
+                    handbook = ('<html lang="de" data-project="Test">'
+                                '<section data-id="ueberblick" data-title="Überblick" data-group="Einstieg">'
+                                '<h1>Test Handbuch</h1></section>'
+                                '<!-- SHARED:help -->Handbuch<!-- /SHARED:help --></html>')
+                    with mock.patch.multiple("documentation", PAGES={"ueberblick": ("Überblick", "Einstieg")},
+                                             README_HEADINGS=(), README_FRAGMENTS={"help"}, HANDBOOK_FRAGMENTS={"help"}):
+                        check_structure(root, handbook)
+                        with self.assertRaisesRegex(ValueError, "Kapitelüberschrift"):
+                            check_structure(root, handbook.replace("Test Handbuch", name + " Handbuch"))
+                        with self.assertRaisesRegex(ValueError, "Handbuchpalette"):
+                            check_structure(root, handbook.replace('data-project="Test"', 'data-project="Falsch"'))
+
     def test_navigation_keeps_extra_pages_in_reading_order(self):
         def page(identifier, group, title):
             return (f'<section data-id="{identifier}" data-title="{title}" data-group="{group}">'
@@ -70,6 +101,19 @@ class ProjectToolsTest(unittest.TestCase):
                 archive.writestr("de/lightrixx/Test.class", b"\xca\xfe\xba\xbe\x00\x00" + major.to_bytes(2, "big"))
         return path
 
+    def test_configured_plugin_id_and_main_are_binding(self):
+        artifact = {"module": "velocity", "metadata": "velocity-plugin.json",
+                    "pluginId": "test", "mainClass": "de.lightrixx.Test"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Test.jar"
+            for plugin_id, main in (("anders", "de.lightrixx.Test"), ("test", "de.lightrixx.Anders")):
+                with zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("velocity-plugin.json", json.dumps({
+                        "id": plugin_id, "name": "Test", "version": "v1.2.3", "main": main}))
+                    archive.writestr(main.replace(".", "/") + ".class", b"\xca\xfe\xba\xbe\x00\x00\x00\x41")
+                with self.subTest(id=plugin_id, main=main), self.assertRaises(ValueError):
+                    check_jar(path, artifact, "v1.2.3", {"name": "Test"})
+
     def test_wrong_version_api_entrypoint_and_bytecode_are_rejected(self):
         artifact = {"module": "paper-1.21", "metadata": "plugin.yml"}
         with tempfile.TemporaryDirectory() as directory:
@@ -80,6 +124,7 @@ class ProjectToolsTest(unittest.TestCase):
                 with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                     check_jar(self.make_jar(root, **kwargs), artifact, "v1.2.3", {"name": "Test"})
 
+    @requires_git
     def test_source_archive_excludes_local_data_and_keeps_build_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -90,9 +135,98 @@ class ProjectToolsTest(unittest.TestCase):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("fixture", encoding="utf-8")
+            subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(root), "add", "."], check=True, capture_output=True)
             files = {p.relative_to(root).as_posix() for p in source_files(root)}
             self.assertEqual({"pom.xml", "scripts/project.json", "paper/src/main/java/Main.java",
                               ".github/workflows/build.yml"}, files)
+
+
+class TemplateSyncTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.workspace = Path(temporary.name)
+        self.sync = importlib.import_module("sync-standard")
+        for project in ("PunishSystem", "Beispiel"):
+            root = self.workspace / project
+            (root / "scripts").mkdir(parents=True)
+            (root / "docs").mkdir()
+            (root / "scripts/project.json").write_text(json.dumps({
+                "name": project, "repository": "example/" + project, "reference": "PunishSystem",
+                "artifacts": [{"module": "paper", "metadata": "plugin.yml"}],
+            }), encoding="utf-8")
+            (root / "docs/index.html").write_text(
+                f'<html lang="de" data-project="{project}"><style>{project}</style>'
+                '<script>boot</script><script>engine/* PROJECT CONTENT */</script>'
+                f'<section data-id="ueberblick" data-title="Überblick" data-group="Einstieg">'
+                f'<h1>{project} Handbuch</h1></section></html>', encoding="utf-8")
+            (root / "README.md").write_text("README", encoding="utf-8")
+        rendering = mock.patch.multiple(self.sync, FILES=[], contract=lambda *_: None, runtime_files=lambda *_: {},
+                                       replace_permission_table=lambda text, *_: text,
+                                       replace_command_table=lambda text, *_: text,
+                                       replace_command_readme=lambda text, *_: text)
+        structure = mock.patch.multiple(
+            "documentation", PAGES={"ueberblick": ("Überblick", "Einstieg")},
+            README_HEADINGS=(), README_FRAGMENTS=set(), HANDBOOK_FRAGMENTS=set())
+        for patch in (rendering, structure):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_external_docs_link_is_rejected_before_any_write(self):
+        docs = self.workspace / "Beispiel/docs"
+        outside = self.workspace / "extern"
+        docs.rename(outside)
+        try:
+            docs.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            if os.name != "nt":
+                raise
+            import _winapi
+            try:
+                _winapi.CreateJunction(str(outside), str(docs))
+            except OSError:
+                self.skipTest("Verzeichnislink kann in der Testumgebung nicht erstellt werden.")
+        before = (outside / "index.html").read_bytes()
+        with self.assertRaisesRegex(ValueError, "Link"):
+            self.sync.sync(self.workspace, write=True)
+        self.assertEqual(before, (outside / "index.html").read_bytes())
+        self.assertFalse((self.workspace / "Beispiel/scripts/standard.json").exists())
+
+    def test_sync_reports_partial_write_and_can_resume(self):
+        write = self.sync.atomic_write
+        blocked = self.workspace / "Beispiel/docs/index.html"
+        before = blocked.read_bytes()
+
+        def lock_handbook(path, data):
+            if path == blocked:
+                raise PermissionError("locked handbook")
+            write(path, data)
+
+        with mock.patch.object(self.sync, "atomic_write", side_effect=lock_handbook):
+            with self.assertRaisesRegex(OSError, r"Beispiel/docs/index.html.*Beispiel/scripts/standard.json"):
+                self.sync.sync(self.workspace, write=True)
+        self.assertEqual(before, blocked.read_bytes())
+        self.sync.sync(self.workspace, write=True)
+        self.assertIn(b"<style>PunishSystem</style>", blocked.read_bytes())
+        self.sync.sync(self.workspace)
+
+    def test_reparse_attribute_stops_sync_before_any_write(self):
+        docs = self.workspace / "Beispiel/docs"
+        handbook = docs / "index.html"
+        before = handbook.read_bytes()
+        lstat = Path.lstat
+
+        def reparse(path, *args, **kwargs):
+            if path == docs:
+                return mock.Mock(st_mode=stat.S_IFDIR, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            return lstat(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "lstat", reparse):
+            with self.assertRaisesRegex(ValueError, "Reparse Point"):
+                self.sync.sync(self.workspace, write=True)
+        self.assertEqual(before, handbook.read_bytes())
+        self.assertFalse((self.workspace / "Beispiel/scripts/standard.json").exists())
 
 
 class ReleaseContractTest(unittest.TestCase):
@@ -115,12 +249,159 @@ class ReleaseContractTest(unittest.TestCase):
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr("plugin.yml", "name: Test\nversion: v1.2.3\nmain: de.lightrixx.Test\napi-version: '1.21.8'\n")
             archive.writestr("de/lightrixx/Test.class", b"\xca\xfe\xba\xbe\x00\x00\x00\x41")
+        # Diese Fixture repräsentiert ein entpacktes Quellarchiv. Die JARs sind Buildausgaben.
+        self.write(".source-manifest.json", json.dumps([
+            ".gitignore", "README.md", "docs/index.html", "paper/pom.xml", "pom.xml", "scripts/project.json",
+        ]))
 
     def write(self, name, text):
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         return path
+
+    @requires_git
+    def test_archive_omits_untracked_drafts_even_in_source_folders(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True, capture_output=True)
+        tracked = self.write("docs/freigegeben.txt", "erste Fassung")
+        subprocess.run(["git", "-C", str(self.root), "add", "."], check=True, capture_output=True)
+        tracked.write_text("zweite Fassung", encoding="utf-8")
+        self.write("docs/entwurf.txt", "lokal")
+        self.write("docs/private.yml", "ignoriert")
+        archive_path = self.root / "source.zip"
+        tools.write_sources(archive_path, self.root, "v1.2.3", "Test")
+        with zipfile.ZipFile(archive_path) as archive:
+            self.assertNotIn("Test-v1.2.3/docs/entwurf.txt", archive.namelist())
+            self.assertNotIn("Test-v1.2.3/docs/private.yml", archive.namelist())
+            self.assertEqual(b"zweite Fassung", archive.read("Test-v1.2.3/docs/freigegeben.txt"))
+            archive.extractall(self.root / "entpackt")
+        extracted = self.root / "entpackt/Test-v1.2.3"
+        (extracted / "scripts/eigener-entwurf.txt").write_text("lokal", encoding="utf-8")
+        repacked = self.root / "repacked.zip"
+        tools.write_sources(repacked, extracted, "v1.2.3", "Test")
+        self.assertEqual(archive_path.read_bytes(), repacked.read_bytes())
+
+    @requires_git
+    def test_tagged_sources_require_checkout_and_use_only_the_tag(self):
+        with self.assertRaisesRegex(ValueError, "Git-Checkout"):
+            tools.prepare_release(self.root, "v1.2.3")
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True, capture_output=True)
+        git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+               "-c", "commit.gpgsign=false", "-C", str(self.root)]
+        subprocess.run(git + ["add", "."], check=True, capture_output=True)
+        subprocess.run(git + ["-c", "core.hooksPath=" + str(self.root / "kein-hook"),
+                              "commit", "-qm", "Archivfixture"], check=True, capture_output=True)
+        subprocess.run(git + ["tag", "v1.2.3"], check=True, capture_output=True)
+        self.write("docs/entwurf.txt", "lokal")
+        tools.prepare_release(self.root, "v1.2.3")
+        archive_path = self.root / "dist/Test-v1.2.3-sources.zip"
+        with zipfile.ZipFile(archive_path) as archive:
+            self.assertNotIn("Test-v1.2.3/docs/entwurf.txt", archive.namelist())
+            committed = subprocess.run(git + ["show", "HEAD:.gitignore"], check=True, capture_output=True)
+            self.assertEqual(committed.stdout, archive.read("Test-v1.2.3/.gitignore"))
+        before = archive_path.read_bytes()
+        self.write("docs/index.html", self.docs.replace("Eine Korrektur.", "Unfreigegebene Änderung."))
+        with self.assertRaisesRegex(ValueError, "Git-Stand sauber"):
+            tools.prepare_release(self.root, "v1.2.3")
+        self.assertEqual(before, archive_path.read_bytes())
+
+    def test_persistent_local_failure_still_restores_dist_and_prior_copy(self):
+        self.write("dist/previous.jar", "previous")
+        first = self.write("Test-v1.2.3-(paper).jar", "previous-paper")
+        second = self.write("Test-v1.2.3-(second).jar", "previous-second")
+        artifact = {"module": "second", "metadata": "plugin.yml", "apiVersion": "1.21.8"}
+        settings = tools.config(self.root)
+        settings["artifacts"].append(artifact)
+        self.write("scripts/project.json", json.dumps(settings))
+        path = self.root / "pom.xml"
+        path.write_text(path.read_text().replace("</modules>", "<module>second</module></modules>"))
+        self.write("second/pom.xml", (self.root / "paper/pom.xml").read_text())
+        second_source = tools.jar_path(self.root, artifact, "v1.2.3")
+        second_source.parent.mkdir()
+        second_source.write_bytes(tools.jar_path(self.root, settings["artifacts"][0], "v1.2.3").read_bytes())
+        manifest = self.root / ".source-manifest.json"
+        self.write(manifest.name, json.dumps([*json.loads(manifest.read_text()), "second/pom.xml"]))
+        replace = Path.replace
+        failures = []
+
+        def lock_second(path, target):
+            if target == second:
+                failures.append(path)
+                raise PermissionError("locked second JAR")
+            return replace(path, target)
+
+        with mock.patch.object(Path, "replace", lock_second):
+            with self.assertRaisesRegex(OSError, "locked second JAR"):
+                tools.prepare_release(self.root)
+        self.assertEqual("previous", (self.root / "dist/previous.jar").read_text())
+        self.assertEqual("previous-paper", first.read_text())
+        self.assertEqual("previous-second", second.read_text())
+        self.assertEqual(1, len(failures), "Die unveränderte zweite JAR darf nicht zurückgesetzt werden.")
+
+    def test_failed_dist_restore_keeps_backup_and_reports_path(self):
+        self.write("dist/previous.jar", "previous")
+        local = self.write("Test-v1.2.3-(paper).jar", "previous-local")
+        replace = Path.replace
+
+        def lock_outputs(path, target):
+            if target == local:
+                raise PermissionError("locked JAR")
+            if path.name == "previous-dist":
+                raise PermissionError("locked previous dist")
+            return replace(path, target)
+
+        with mock.patch.object(Path, "replace", lock_outputs):
+            with self.assertRaises(OSError) as failure:
+                tools.prepare_release(self.root)
+        backups = list((self.root / ".tools").glob("release-*/previous-dist/previous.jar"))
+        self.assertEqual(1, len(backups))
+        self.assertEqual("previous", backups[0].read_text())
+        self.assertIn(str(backups[0].parent), str(failure.exception))
+        self.assertEqual("previous-local", local.read_text())
+
+    def test_locked_release_cleanup_keeps_recovery_files(self):
+        self.write("dist/previous.jar", "previous")
+        local = self.write("Test-v1.2.3-(paper).jar", "previous-local")
+        replace = Path.replace
+        rmdir = Path.rmdir
+
+        def lock_outputs(path, target):
+            if target == local or path.name == "previous-dist":
+                raise PermissionError("locked output")
+            return replace(path, target)
+
+        def lock_cleanup(path):
+            if path.name == "release.lock":
+                raise PermissionError("locked cleanup")
+            return rmdir(path)
+
+        with mock.patch.object(Path, "replace", lock_outputs), mock.patch.object(Path, "rmdir", lock_cleanup):
+            with self.assertRaisesRegex(OSError, "Sicherungen zur Wiederherstellung") as failure:
+                tools.prepare_release(self.root)
+        backups = list((self.root / ".tools").glob("release-*/previous-dist/previous.jar"))
+        self.assertEqual(1, len(backups))
+        self.assertEqual("previous", backups[0].read_text())
+        self.assertIn("release.lock", str(failure.exception))
+
+    def test_cleanup_failure_after_publication_keeps_previous_handoff(self):
+        self.write("dist/previous.jar", "previous")
+        local = self.write("Test-v1.2.3-(paper).jar", "previous-local")
+        rmdir = Path.rmdir
+
+        def lock_cleanup(path):
+            if path.name == "release.lock":
+                raise PermissionError("locked cleanup")
+            return rmdir(path)
+
+        with mock.patch.object(Path, "rmdir", lock_cleanup):
+            with self.assertRaisesRegex(tools.ReleaseRecoveryError, "Neue Release-Übergabe") as failure:
+                tools.prepare_release(self.root)
+        stage, = (self.root / ".tools").glob("release-*")
+        self.assertEqual("previous", (stage / "previous-dist/previous.jar").read_text())
+        self.assertEqual("previous-local", (stage / local.name).read_text())
+        self.assertIn(str(stage), str(failure.exception))
+        self.assertTrue((self.root / ".tools/release.lock").is_dir())
+        self.assertEqual((self.root / "dist/Test-v1.2.3-paper.jar").read_bytes(), local.read_bytes())
 
     def test_consistent_project_tag_and_module_version(self):
         self.assertEqual("v1.2.3", tools.check_versions(self.root, "v1.2.3"))
@@ -140,7 +421,7 @@ class ReleaseContractTest(unittest.TestCase):
         self.write("docs/index.html", self.docs.replace(
             '<h2 class="cl-entry" data-anchor="v1-2-3" data-cats="stabilitaet">v1.2.3</h2>', heading))
         self.assertEqual("v1.2.3", tools.check_versions(self.root, "v1.2.3"))
-        tools.prepare_release(self.root, "v1.2.3")
+        tools.prepare_release(self.root)
         notes = (self.root / "dist/RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertIn("Eine Korrektur.", notes)
         self.assertNotIn("Alte Änderung.", notes)
@@ -247,15 +528,19 @@ class ReleaseContractTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Standardkonfiguration"):
             tools.check_docs(self.root)
 
+    @requires_git
     def test_source_archive_keeps_resources_and_omits_local_data(self):
         keep = {"paper/src/main/resources/icon.png", "paper/src/main/resources/schema.sql", "paper/src/main/resources/LICENSE", "paper/src/main/resources/messages.properties", "paper/src/test/resources/fixture.bin", ".github/workflows/build.yml"}
         exclude = {"paper/target/Generated.java", ".tools/private.py", "AGENTS.md", "docs/.env", "scripts/__pycache__/private.py", "docs/private.log", ".secrets/private.txt"}
         for name in keep | exclude:
             self.write(name, "fixture")
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(self.root), "add", "."], check=True, capture_output=True)
         files = {p.relative_to(self.root).as_posix() for p in tools.source_files(self.root)}
         self.assertTrue(keep <= files, keep - files)
         self.assertFalse(exclude & files)
 
+    @requires_git
     def test_git_ignored_files_stay_local(self):
         subprocess.run(["git", "init", "-q", str(self.root)], check=True, capture_output=True)
         self.write("docs/private.yml", "local")
@@ -307,7 +592,7 @@ class ReleaseContractTest(unittest.TestCase):
         self.assertFalse((self.root / "dist").exists())
 
     def test_release_files_checksums_and_notes(self):
-        self.assertEqual(1, len(tools.prepare_release(self.root, "v1.2.3")))
+        self.assertEqual(1, len(tools.prepare_release(self.root)))
         for line in (self.root / "dist/SHA256SUMS.txt").read_text().splitlines():
             digest, name = line.split(None, 1)
             self.assertEqual(digest, hashlib.sha256((self.root / "dist" / name.strip()).read_bytes()).hexdigest())

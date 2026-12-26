@@ -11,12 +11,16 @@ import org.mockito.ArgumentCaptor;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -58,8 +62,14 @@ class HistoryArchivUeberschussTest {
         shardLoeschen = mock(PreparedStatement.class);
         when(mysql.verbindung()).thenReturn(verbindung);
         when(verbindung.getAutoCommit()).thenReturn(true);
+        var meta = mock(PreparedStatement.class);
+        var zaehler = mock(ResultSet.class);
+        when(meta.executeQuery()).thenReturn(zaehler);
+        when(zaehler.next()).thenReturn(true);
+        when(zaehler.getString(1)).thenReturn("0");
         when(verbindung.prepareStatement(anyString())).thenAnswer(aufruf -> {
             String sql = aufruf.getArgument(0);
+            if (sql.contains(MysqlSchema.T_META)) { return meta; }
             if (sql.contains(MysqlSchema.T_HISTORY_ARCHIV)) {
                 return archivEinfuegen;
             }
@@ -113,6 +123,39 @@ class HistoryArchivUeberschussTest {
         verify(archivLoeschen, atLeastOnce()).executeBatch();
         verify(archivLoeschen, atLeastOnce()).setLong(eq(1), anyLong());
         verify(shardEinfuegen, atLeastOnce()).executeUpdate();
+    }
+
+    @Test
+    void archivLesenGruppiertVollstaendigeZeilenUndBrichtBeiUngueltigerZeileAb() throws Exception {
+        var statement = mock(Statement.class);
+        var zeilen = mock(ResultSet.class);
+        when(verbindung.createStatement()).thenReturn(statement);
+        when(statement.executeQuery(org.mockito.ArgumentMatchers.contains("FROM " + MysqlSchema.T_HISTORY_ARCHIV)))
+                .thenReturn(zeilen);
+        UUID eins = UUID.randomUUID();
+        UUID zwei = UUID.randomUUID();
+        when(zeilen.next()).thenReturn(true, true, true, false);
+        when(zeilen.getString("schluessel")).thenReturn(eins.toString(), eins.toString(), zwei.toString());
+        when(zeilen.getLong("id")).thenReturn(21L, 22L, 23L);
+        when(zeilen.getString("typ")).thenReturn("BAN", "BAN_IP", "MUTE");
+        when(zeilen.getString("ausfuehrer")).thenReturn("Moderator");
+        when(zeilen.getString("ziel")).thenReturn("Spieler", "192.0.2.1", "Anderer");
+        when(zeilen.getString("grund")).thenReturn("A", "B", "C");
+        when(zeilen.getLong("zeitstempel")).thenReturn(100L, 101L, 102L);
+        when(zeilen.getObject("ablauf")).thenReturn(null, 150L, 180L);
+        when(zeilen.getBoolean("aktiv")).thenReturn(false, true, true);
+        when(zeilen.getString("scope")).thenReturn("global");
+        when(zeilen.getString("herkunft")).thenReturn("lobby");
+
+        assertEquals(Map.of(eins, List.of(
+                        new HistoryEntry(21L, HistoryType.BAN, "Moderator", "Spieler", "A", 100, null, false, "global", "lobby"),
+                        new HistoryEntry(22L, HistoryType.BAN_IP, "Moderator", "192.0.2.1", "B", 101, 150L, true, "global", "lobby")),
+                zwei, List.of(new HistoryEntry(23L, HistoryType.MUTE, "Moderator", "Anderer", "C", 102, 180L, true, "global", "lobby"))),
+                repository.archivEintraege());
+
+        when(zeilen.next()).thenReturn(true, true, false);
+        when(zeilen.getString("typ")).thenReturn("MUTE", "unbekannt");
+        assertThrows(IllegalStateException.class, repository::archivEintraege);
     }
 
     private void assertBestand(UUID ziel, int erwartet) throws Exception {

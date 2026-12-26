@@ -85,7 +85,7 @@ public final class DiscordBenachrichtigung implements AutoCloseable {
             String ziel = art.equals("ip") ? "IP-Adresse (ausgeblendet)" : h.ziel();
             String fall = moderation.faelle(uuid).stream().filter(f -> f.eintraege().stream()
                     .anyMatch(e -> e.typ().equals("HISTORY") && e.referenz() == h.id()))
-                    .findFirst().map(f -> " · Fall #" + f.id()).orElse("");
+                    .map(f -> " · Fall #" + f.id()).collect(java.util.stream.Collectors.joining());
             return h.typ().anzeigename() + " · " + ziel + fall + "\nGrund: " + h.grund()
                     + "\nTeam: " + h.ausfuehrer() + " · Scope: " + h.scope() + " · History #" + h.id();
         });

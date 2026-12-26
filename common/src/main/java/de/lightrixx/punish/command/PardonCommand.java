@@ -76,9 +76,10 @@ public final class PardonCommand extends PunishCommand {
         CachedPlayer spieler = ziel.get();
         de.lightrixx.punish.model.ServerScope zielScope = scope.scope();
 
-        var bestehender = banService.finden(spieler.uuid(), zielScope)
-                .filter(bann -> bann.istAktiv(System.currentTimeMillis()));
-        if (bestehender.isEmpty()) {
+        var entfernt = banService.finden(spieler.uuid(), zielScope)
+                .flatMap(bann -> banService.aufheben(bann, spieler.name(), ausfuehrerName(sender),
+                        herkunftVon(sender), silent, verstossService));
+        if (entfernt.isEmpty()) {
             messageService.senden(sender, MessageKeys.NICHT_GEBANNT, Map.of("spieler", spieler.name()));
             try {
                 var abdeckend = banService.findeAbdeckend(spieler.uuid(), zielScope);
@@ -94,33 +95,11 @@ public final class PardonCommand extends PunishCommand {
             return;
         }
 
-        boolean warAutoBann = bestehender.get().autoBann();
-
-        boolean erfolg = banService.entbannen(
-                spieler.uuid(),
-                spieler.name(),
-                ausfuehrerName(sender),
-                zielScope,
-                herkunftVon(sender), silent);
-
-        if (!erfolg) {
-            messageService.senden(sender, MessageKeys.NICHT_GEBANNT, Map.of("spieler", spieler.name()));
-            return;
-        }
-
         messageService.senden(sender, MessageKeys.PARDON_ERFOLG, Map.of("spieler", spieler.name()));
 
-        if (warAutoBann) {
+        if (entfernt.get().autoBann()) {
 
             messageService.senden(sender, MessageKeys.PARDON_AUTO_HINWEIS, Map.of("spieler", spieler.name()));
-        }
-        try {
-            de.lightrixx.punish.service.VerstossService verstoesse = verstossService;
-            if (verstoesse != null && !warAutoBann) {
-                verstoesse.autoBannErneutPruefen(spieler.uuid(), spieler.name(), ausfuehrerName(sender));
-            }
-        } catch (Exception e) {
-            LOG.debug("Auto-Bann-Re-Evaluierung nach Pardon fehlgeschlagen.", e);
         }
     }
 
@@ -150,7 +129,7 @@ public final class PardonCommand extends PunishCommand {
                     break;
                 }
             }
-            return filtere(aktiveStrafNamen(50, gebannt), args[0]);
+            return aktiveStrafNamen(50, filtere(new java.util.ArrayList<>(gebannt), args[0]));
         }
         return List.of();
     }

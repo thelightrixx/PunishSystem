@@ -344,10 +344,9 @@ public final class WarnCommand extends PunishCommand {
         List<String> vorschlaege = warns.stream()
                 .filter(Objects::nonNull)
                 .sorted(java.util.Comparator.comparingInt(WarnRecord::nummer).reversed())
-                .limit(25)
                 .map(warn -> warn.nummer() + " " + mini.escapeTags(vorschau(warn)))
                 .toList();
-        return filtere(vorschlaege, aktuell);
+        return filtere(vorschlaege, aktuell).stream().limit(25).toList();
     }
 
     private Optional<Integer> parseNummer(String roh) {

@@ -96,12 +96,191 @@ class MysqlEchtIntegrationTest {
     }
 
     @Test
+    void alteIpBanRevisionSchuetztDenErsatzBeiAufhebungEditUndAblauf() {
+        var ziel = "192.0.2.41";
+        var scope = ServerScope.global();
+        var a = new IpBanRepository(mysql, io);
+        var b = new IpBanRepository(mysql, io);
+        long ende = System.currentTimeMillis() + 60_000L;
+        var alt = new IpBanRecord(ziel, "Alt", "Mod", 1L, ende, scope);
+        var neu = new IpBanRecord(ziel, "Neu", "Mod", 1L, ende, scope);
+        assertTrue(a.bannenWennFrei(alt));
+        b.laden();
+        assertTrue(a.ersetzenWenn(ziel, scope, alt::equals, neu).isPresent());
+        assertThrows(IllegalStateException.class, () -> b.entbannenWenn(ziel, scope, alt::equals));
+        assertThrows(IllegalStateException.class, () -> b.ersetzenWenn(ziel, scope, alt::equals, neu));
+        assertThrows(IllegalStateException.class, () -> b.entferneAbgelaufene(ende + 1));
+        assertEquals(alt, b.finden(ziel, scope).orElseThrow());
+        b.laden();
+        assertEquals(neu, b.finden(ziel, scope).orElseThrow());
+        assertEquals(1, b.entferneAbgelaufene(ende + 1));
+        a.laden();
+        assertTrue(a.finden(ziel, scope).isEmpty());
+    }
+
+    @Test
+    void alteMuteRevisionSchuetztDenErsatzBeiAufhebungEditUndAblauf() {
+        var ziel = UUID.randomUUID();
+        var scope = ServerScope.global();
+        var a = new MuteRepository(mysql, io);
+        var b = new MuteRepository(mysql, io);
+        long ende = System.currentTimeMillis() + 60_000L;
+        var alt = new MuteRecord(ziel, "Alex", "Alt", "Mod", 1L, ende, scope);
+        var neu = new MuteRecord(ziel, "Alex", "Neu", "Mod", 1L, ende, scope);
+        assertTrue(a.mutenWennFrei(alt));
+        b.laden();
+        assertTrue(a.ersetzenWenn(ziel, scope, alt::equals, neu).isPresent());
+        assertThrows(IllegalStateException.class, () -> b.entmutenWenn(ziel, scope, alt::equals));
+        assertThrows(IllegalStateException.class, () -> b.ersetzenWenn(ziel, scope, alt::equals, neu));
+        assertThrows(IllegalStateException.class, () -> b.entferneAbgelaufene(ende + 1));
+        assertEquals(alt, b.finden(ziel, scope).orElseThrow());
+        b.laden();
+        assertEquals(neu, b.finden(ziel, scope).orElseThrow());
+        assertEquals(1, b.entferneAbgelaufene(ende + 1));
+        a.laden();
+        assertTrue(a.finden(ziel, scope).isEmpty());
+    }
+
+    @Test
+    void alteTimeoutRevisionSchuetztDenErsatzBeiAufhebungEditUndAblauf() {
+        var ziel = UUID.randomUUID();
+        var scope = ServerScope.global();
+        var a = new TimeoutRepository(mysql, io);
+        var b = new TimeoutRepository(mysql, io);
+        long ende = System.currentTimeMillis() + 60_000L;
+        var alt = new TimeoutRecord(ziel, "Alex", "Alt", "Mod", 1L, ende, scope);
+        var neu = new TimeoutRecord(ziel, "Alex", "Neu", "Mod", 1L, ende, scope);
+        assertTrue(a.timeoutVerhaengenWennFrei(alt));
+        b.laden();
+        assertTrue(a.ersetzenWenn(ziel, scope, alt::equals, neu).isPresent());
+        assertThrows(IllegalStateException.class, () -> b.timeoutAufhebenWenn(ziel, scope, alt::equals));
+        assertThrows(IllegalStateException.class, () -> b.ersetzenWenn(ziel, scope, alt::equals, neu));
+        assertThrows(IllegalStateException.class, () -> b.entferneAbgelaufene(ende + 1));
+        assertEquals(alt, b.finden(ziel, scope).orElseThrow());
+        b.laden();
+        assertEquals(neu, b.finden(ziel, scope).orElseThrow());
+        assertEquals(1, b.entferneAbgelaufene(ende + 1));
+        a.laden();
+        assertTrue(a.finden(ziel, scope).isEmpty());
+    }
+
+    @Test
+    void alteFreezeRevisionSchuetztDenErsatzBeiAufhebungEditUndAblauf() {
+        var ziel = UUID.randomUUID();
+        var scope = ServerScope.global();
+        var a = new FreezeRepository(mysql, io);
+        var b = new FreezeRepository(mysql, io);
+        long ende = System.currentTimeMillis() + 60_000L;
+        var alt = new FreezeRecord(ziel, "Alex", "Alt", "Mod", 1L, ende, scope);
+        var neu = new FreezeRecord(ziel, "Alex", "Neu", "Mod", 1L, ende, scope);
+        assertTrue(a.freezenWennFrei(alt));
+        b.laden();
+        assertTrue(a.ersetzenWenn(ziel, scope, alt::equals, neu).isPresent());
+        assertThrows(IllegalStateException.class, () -> b.entfreezenWenn(ziel, scope, alt::equals));
+        assertThrows(IllegalStateException.class, () -> b.ersetzenWenn(ziel, scope, alt::equals, neu));
+        assertThrows(IllegalStateException.class, () -> b.entferneAbgelaufene(ende + 1));
+        assertEquals(alt, b.finden(ziel, scope).orElseThrow());
+        b.laden();
+        assertEquals(neu, b.finden(ziel, scope).orElseThrow());
+        assertEquals(1, b.entferneAbgelaufene(ende + 1));
+        a.laden();
+        assertTrue(a.finden(ziel, scope).isEmpty());
+    }
+
+    @Test
+    void alteIpMuteRevisionSchuetztDenErsatzBeiAufhebungEditUndAblauf() {
+        var ziel = "192.0.2.41";
+        var scope = ServerScope.global();
+        var a = new IpMuteRepository(mysql, io);
+        var b = new IpMuteRepository(mysql, io);
+        long ende = System.currentTimeMillis() + 60_000L;
+        var alt = new IpMuteRecord(ziel, "Alt", "Mod", 1L, ende, scope);
+        var neu = new IpMuteRecord(ziel, "Neu", "Mod", 1L, ende, scope);
+        assertTrue(a.mutenWennFrei(alt));
+        b.laden();
+        assertTrue(a.ersetzenWenn(ziel, scope, alt::equals, neu).isPresent());
+        assertThrows(IllegalStateException.class, () -> b.entmutenWenn(ziel, scope, alt::equals));
+        assertThrows(IllegalStateException.class, () -> b.ersetzenWenn(ziel, scope, alt::equals, neu));
+        assertThrows(IllegalStateException.class, () -> b.entferneAbgelaufene(ende + 1));
+        assertEquals(alt, b.finden(ziel, scope).orElseThrow());
+        b.laden();
+        assertEquals(neu, b.finden(ziel, scope).orElseThrow());
+        assertEquals(1, b.entferneAbgelaufene(ende + 1));
+        a.laden();
+        assertTrue(a.finden(ziel, scope).isEmpty());
+    }
+
+    @Test
+    void alteIpTimeoutRevisionSchuetztDenErsatzBeiAufhebungEditUndAblauf() {
+        var ziel = "192.0.2.41";
+        var scope = ServerScope.global();
+        var a = new IpTimeoutRepository(mysql, io);
+        var b = new IpTimeoutRepository(mysql, io);
+        long ende = System.currentTimeMillis() + 60_000L;
+        var alt = new IpTimeoutRecord(ziel, "Alt", "Mod", 1L, ende, scope);
+        var neu = new IpTimeoutRecord(ziel, "Neu", "Mod", 1L, ende, scope);
+        assertTrue(a.timeoutVerhaengenWennFrei(alt));
+        b.laden();
+        assertTrue(a.ersetzenWenn(ziel, scope, alt::equals, neu).isPresent());
+        assertThrows(IllegalStateException.class, () -> b.timeoutAufhebenWenn(ziel, scope, alt::equals));
+        assertThrows(IllegalStateException.class, () -> b.ersetzenWenn(ziel, scope, alt::equals, neu));
+        assertThrows(IllegalStateException.class, () -> b.entferneAbgelaufene(ende + 1));
+        assertEquals(alt, b.finden(ziel, scope).orElseThrow());
+        b.laden();
+        assertEquals(neu, b.finden(ziel, scope).orElseThrow());
+        assertEquals(1, b.entferneAbgelaufene(ende + 1));
+        a.laden();
+        assertTrue(a.finden(ziel, scope).isEmpty());
+    }
+
+    @Test
     @DisplayName("Schema-Anlage ist idempotent und setzt die Schema-Version")
     void schemaIstIdempotent() {
         MysqlSchema.initialisieren(mysql);
         MysqlSchema.initialisieren(mysql);
         assertTrue(MysqlSchema.istLeer(mysql), "Frische Schema-Anlage ohne Strafen gilt als leer");
         assertEquals("2", metaWert("schema_version"));
+    }
+
+    @Test
+    void alteHistorySichtLoeschtKeinenFremdenEintragBeiIpBereinigung() {
+        var a = new HistoryRepository(mysql, io);
+        var b = new HistoryRepository(mysql, io);
+        UUID id = UUID.randomUUID();
+        a.hinzufuegenNeu(HistoryType.BAN_IP, "Mod", id, "192.0.2.1", "Alt", null);
+        b.laden();
+        a.hinzufuegenNeu(HistoryType.MUTE, "Mod", id, "Alex", "Erhalten", null);
+        assertEquals(1, b.loescheIpEintraege("192.0.2.1"));
+        a.laden();
+        assertEquals(List.of("Erhalten"), a.finden(id, 10).stream().map(HistoryEntry::grund).toList());
+        a.hinzufuegenNeu(HistoryType.BAN_IP, "Mod", id, "192.0.2.1", "Alt", null);
+        b.laden();
+        a.hinzufuegenNeu(HistoryType.WARN_ADD, "Mod", id, "Alex", "Neuer", null);
+        assertEquals(1, b.anonymisiereAbgelaufeneIps(System.currentTimeMillis() + 100, 1));
+        a.laden();
+        assertEquals(3, a.anzahlFuer(id));
+        assertTrue(a.ipEintragsNummern("192.0.2.1").isEmpty());
+    }
+
+    @Test
+    void fremderNeuerKontaktBrichtManuelleIpLoeschungAb() {
+        var offline = org.mockito.Mockito.mock(de.lightrixx.punish.core.OfflineVerzeichnis.class);
+        var a = new de.lightrixx.punish.storage.PlayerCache(mysql, io, offline);
+        var b = new de.lightrixx.punish.storage.PlayerCache(mysql, io, offline);
+        var id = UUID.randomUUID();
+        long zeit = System.currentTimeMillis();
+        a.aktualisieren(new de.lightrixx.punish.model.CachedPlayer(id, "Alex", "192.0.2.1", zeit));
+        b.laden();
+        a.aktualisieren(new de.lightrixx.punish.model.CachedPlayer(id, "AlexNeu", "192.0.2.1", zeit + 1));
+        assertTrue(io.warteAufIdle(10, TimeUnit.SECONDS));
+        a.laden();
+        assertEquals(zeit + 1, a.finden(id).orElseThrow().zuletztGesehen());
+        assertThrows(IllegalStateException.class, () -> b.anonymisiereIpUndHistorie("192.0.2.1"));
+        b.laden();
+        assertEquals(1, b.findeNachIpMitHistorie("192.0.2.1").size());
+        assertEquals(1, b.anonymisiereIpUndHistorie("192.0.2.1"));
+        a.laden();
+        assertTrue(a.findeNachIpMitHistorie("192.0.2.1").isEmpty());
     }
 
     @Test

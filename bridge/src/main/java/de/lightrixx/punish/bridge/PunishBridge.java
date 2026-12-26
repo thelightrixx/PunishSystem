@@ -1,5 +1,9 @@
 package de.lightrixx.punish.bridge;
 
+import de.lightrixx.punish.bridge.chatfilter.ChatfilterDateisatz;
+import de.lightrixx.punish.bridge.chatfilter.ChatfilterKonfiguration;
+import de.lightrixx.punish.bridge.chatfilter.ChatfilterReload;
+import de.lightrixx.punish.bridge.chatfilter.ChatfilterService;
 import de.lightrixx.punish.core.BukkitAuftragsPlaner;
 import de.lightrixx.punish.storage.BukkitOfflineVerzeichnis;
 import de.lightrixx.punish.storage.BukkitYamlSpeicher;
@@ -25,14 +29,16 @@ public final class PunishBridge extends JavaPlugin {
 
     private IoExecutor ioExecutor;
     private BukkitAuftragsPlaner planer;
+    private volatile de.lightrixx.punish.bridge.gui.GuiManager guiManager;
     private KanalClient kanal;
     private BridgeEnforcementListener enforcementListener;
     private BridgeKonfiguration bridgeKonfiguration;
-    private de.lightrixx.punish.bridge.chatfilter.ChatfilterKonfiguration chatfilterKonfiguration;
-    private de.lightrixx.punish.bridge.chatfilter.ChatfilterService chatfilterService;
+    private volatile ChatfilterKonfiguration chatfilterKonfiguration;
+    private volatile ChatfilterService chatfilterService;
     private volatile java.util.Optional<String> chatfilterDateiStand = java.util.Optional.of("");
-    private final java.util.concurrent.atomic.AtomicBoolean chatfilterReloadLaeuft =
-            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private final ChatfilterReload chatfilterReload = new ChatfilterReload(
+            auftrag -> planer.spaeterAsync(auftrag, 0L), this::ladeChatfilterNeu);
+    private volatile boolean gestoppt;
     private final Object chatfilterSchalterSperre = new Object();
     private volatile Boolean ausstehenderFilterSchalter;
     private volatile Boolean ausstehenderKiSchalter;
@@ -40,6 +46,8 @@ public final class PunishBridge extends JavaPlugin {
     private volatile de.lightrixx.punish.bridge.TextEmpfaenger textEmpfaengerAktuell;
     private volatile de.lightrixx.punish.bridge.JarEmpfaenger jarEmpfaengerAktuell;
     private volatile boolean kiAusfallBereitsGemeldet;
+    private final de.lightrixx.punish.update.UpdateZeitplan updateZeitplan =
+            new de.lightrixx.punish.update.UpdateZeitplan();
     private BridgeUpdater bridgeUpdater;
     private Object papiExpansion;
     private BanCache banCache;
@@ -88,6 +96,11 @@ public final class PunishBridge extends JavaPlugin {
         BridgeDateien.migriereLegacyOrdner(datenOrdner);
         if (!datenOrdner.exists() && !datenOrdner.mkdirs()) {
             LOG.warn("Der Datenordner konnte nicht angelegt werden.");
+        }
+        try {
+            ChatfilterDateisatz.wiederherstellen(datenOrdner.toPath());
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Letzter Chatfilter-Dateisatz konnte nicht wiederhergestellt werden.", e);
         }
         try {
             int snapshots = de.lightrixx.punish.storage.DateiSicherung.snapshotOrdnerFuerBoot(datenOrdner);
@@ -242,7 +255,7 @@ public final class PunishBridge extends JavaPlugin {
         registriereDiagnose(config, kanalClient, muteCache);
         try {
             var datenDienst = new de.lightrixx.punish.bridge.gui.GuiDatenDienst(kanalClient, config);
-            var guiManager = new de.lightrixx.punish.bridge.gui.GuiManager(this, kanalClient, config, datenDienst);
+            guiManager = new de.lightrixx.punish.bridge.gui.GuiManager(this, kanalClient, config, datenDienst);
             var guiBefehl = new de.lightrixx.punish.bridge.gui.PunishGuiCommand(guiManager);
             PluginCommand punish = getCommand("punish-gui");
             if (punish != null) {
@@ -334,10 +347,11 @@ public final class PunishBridge extends JavaPlugin {
             LOG.debug("HELLO-Retry konnte nicht geplant werden.", e);
         }
         try {
-            String refreshServer = config.serverName();
             planerLokal.intervallAsync(() -> {
                 try {
-                    kanalClient.sendeHello(refreshServer);
+                    var empfaenger = jarEmpfaengerAktuell;
+                    if (empfaenger != null) empfaenger.pruefeVormerkung();
+                    kanalClient.sendeHello(config.serverName());
                 } catch (Exception e) {
                     LOG.debug("Periodischer HELLO-Refresh verworfen.", e);
                 }
@@ -387,17 +401,18 @@ public final class PunishBridge extends JavaPlugin {
 
     @Override
     public void onDisable() {
-        if (bridgeUpdater != null) {
-            bridgeUpdater.schliessen();
+        gestoppt = true;
+        chatfilterReload.schliessen();
+        synchronized (updateZeitplan) {
+            updateZeitplan.schliessen();
+            if (bridgeUpdater != null) bridgeUpdater.schliessen();
         }
-        if (chatfilterService != null) {
-            try {
-                chatfilterService.close();
-            } catch (Exception e) {
-                LOG.debug("Chatfilter konnte nicht beendet werden.", e);
-            }
+        ChatfilterService zuSchliessen;
+        synchronized (chatfilterSchalterSperre) {
+            zuSchliessen = chatfilterService;
             chatfilterService = null;
         }
+        schliesseChatfilter(zuSchliessen);
         if (papiExpansion != null) {
             try {
                 papiExpansion.getClass().getMethod("unregister").invoke(papiExpansion);
@@ -474,6 +489,7 @@ public final class PunishBridge extends JavaPlugin {
             // Persistierte /chatfilter-Schalter gelten auch nach einem Neustart.
             // Der Dienst kennt sie erst, wenn sie nach dem Bau angewendet werden.
             wendeAusstehendeSchalterAn(dienst);
+            enforcementListener.setChatfilter(dienst);
         }
         chatfilterDateiStand = BridgeDateien.chatfilterStand(getDataFolder(), cfConfig);
         return dienst;
@@ -537,20 +553,8 @@ public final class PunishBridge extends JavaPlugin {
     }
 
     private void planeChatfilterReload() {
-        if (!chatfilterReloadLaeuft.compareAndSet(false, true)) {
-            LOG.debug("Chatfilter-Reload abgewiesen: läuft bereits.");
-            return;
-        }
-        BukkitAuftragsPlaner planerLokal = planer;
-        if (planerLokal == null) {
-            chatfilterReloadLaeuft.set(false);
-            return;
-        }
-        try {
-            planerLokal.spaeterAsync(this::ladeChatfilterNeu, 0L);
-        } catch (Exception e) {
-            chatfilterReloadLaeuft.set(false);
-            LOG.debug("Chatfilter-Reload konnte nicht geplant werden.", e);
+        if (planer != null && !gestoppt) {
+            chatfilterReload.anfordern();
         }
     }
 
@@ -565,104 +569,114 @@ public final class PunishBridge extends JavaPlugin {
     }
 
     private void ladeChatfilterNeu() {
-        try {
-            BridgeKonfiguration config = bridgeKonfiguration;
-            KanalClient kanalClient = kanal;
-            if (config == null || kanalClient == null || enforcementListener == null) {
-                LOG.warn("Chatfilter-Reload abgebrochen: Bridge nicht vollständig gestartet.");
-                return;
-            }
-            if (config != null) {
-                try {
-                    config.laden();
-                } catch (Exception e) {
-                    LOG.warn("Bridge-Konfiguration konnte nicht neu geladen werden.", e);
-                }
-                try {
-                    KanalClient aktuell = kanal;
-                    if (aktuell != null) {
-                        aktuell.setTunnelSecret(config.tunnelSecret());
-                        aktuell.konfiguriereDirekt(config.direktAktiv(), config.direktHost(), config.direktPort(), config.serverName());
-                    }
-                } catch (Exception e) {
-                    LOG.debug("Tunnel-Secret konnte nach Reload nicht übernommen werden.", e);
-                }
-                try {
-                    enforcementListener.invalidiereBlockliste();
-                } catch (Exception e) {
-                    LOG.debug("Blocklisten-Cache konnte nach Reload nicht invalidiert werden.", e);
-                }
-            }
-            var cfConfig = new de.lightrixx.punish.bridge.chatfilter.ChatfilterKonfiguration(this);
+        BridgeKonfiguration config = bridgeKonfiguration;
+        KanalClient kanalClient = kanal;
+        if (gestoppt || config == null || kanalClient == null || enforcementListener == null) {
+            return;
+        }
+        ChatfilterKonfiguration cfConfig = new ChatfilterKonfiguration(this);
+        synchronized (ChatfilterDateisatz.SPERRE) {
             try {
-                cfConfig.laden();
-            } catch (Exception e) {
-                LOG.warn("Chatfilter-Reload fehlgeschlagen, alte Konfiguration bleibt aktiv.", e);
-                return;
+                ChatfilterDateisatz.wiederherstellen(getDataFolder().toPath());
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("Chatfilter-Dateisatz konnte nicht wiederhergestellt werden.", e);
             }
+            cfConfig.laden();
             if (cfConfig.hatLadeFehler()) {
-                LOG.warn("Chatfilter-Reload fehlgeschlagen (chatfilter.yml nicht lesbar), "
-                        + "alte Konfiguration bleibt aktiv.");
+                LOG.warn("Chatfilter-Konfiguration nicht lesbar. Letzter gültiger Stand bleibt erhalten.");
                 return;
             }
-            this.chatfilterKonfiguration = cfConfig;
-            kiAusfallBereitsGemeldet = false;
-            richteModellEmpfaengerEin(cfConfig);
-            richteTextEmpfaengerEin();
-            var dateiStand = BridgeDateien.chatfilterStand(getDataFolder(), cfConfig);
-            if (chatfilterDateiStand.isPresent() && dateiStand.isPresent()
-                    && !rebuildNoetig(chatfilterDateiStand.get(), dateiStand.get(), chatfilterService != null)) {
-                LOG.debug("Chatfilter-Dateien unverändert, kein Neubau (Modell bleibt geladen).");
-                aktualisiereModellStand();
-                aktualisiereTextStand();
+            config.laden();
+            uebernehmeChatfilter(config, cfConfig, kanalClient);
+        }
+        if (gestoppt) { return; }
+        // Empfänger quittieren unter eigenen Sperren. Keine Dateisperre beim Wechsel der Handler halten.
+        planeBackendUpdate();
+        richteModellSyncEin();
+        var gui = guiManager;
+        if (gui != null) { getServer().getScheduler().runTask(this, gui::konfigurationGeaendert); }
+        enforcementListener.invalidiereBlockliste();
+        kanalClient.setTunnelSecret(config.tunnelSecret());
+        kanalClient.konfiguriereDirekt(config.direktAktiv(), config.direktHost(), config.direktPort(), config.serverName());
+    }
+
+    private void uebernehmeChatfilter(BridgeKonfiguration config, ChatfilterKonfiguration cfConfig,
+                                      KanalClient kanalClient) {
+        var dateiStand = BridgeDateien.chatfilterStand(getDataFolder(), cfConfig);
+        if (chatfilterDateiStand.isPresent() && dateiStand.isPresent()
+                && !rebuildNoetig(chatfilterDateiStand.get(), dateiStand.get(), chatfilterService != null)) {
+            return;
+        }
+        kiAusfallBereitsGemeldet = false;
+        ChatfilterService neu = baueChatfilterService(config, cfConfig, kanalClient);
+        ChatfilterService alt;
+        synchronized (chatfilterSchalterSperre) {
+            if (gestoppt) {
+                schliesseChatfilter(neu);
                 return;
             }
-            var neu = baueChatfilterService(config, cfConfig, kanalClient);
-            var alt = chatfilterService;
+            alt = chatfilterService;
             if (neu != null) {
                 if (alt != null) {
                     neu.uebernimmSchalterVon(alt);
                 }
                 wendeAusstehendeSchalterAn(neu);
-                enforcementListener.setChatfilter(neu);
-                chatfilterService = neu;
-                chatfilterDateiStand = dateiStand;
                 LOG.info("Chatfilter neu geladen (Schwelle {}, Timeout {}ms).",
                         cfConfig.schwelle(), cfConfig.kiTimeoutMillis());
-            } else if (!sollChatfilterGebautWerden(cfConfig)) {
-                enforcementListener.setChatfilter(null);
-                chatfilterService = null;
-                chatfilterDateiStand = java.util.Optional.of("");
-                LOG.info("Chatfilter per Reload deaktiviert.");
-            } else {
-                LOG.warn("Chatfilter-Reload fehlgeschlagen, alte Konfiguration bleibt aktiv.");
+            } else if (sollChatfilterGebautWerden(cfConfig)) {
+                LOG.warn("Chatfilter konnte nicht aufgebaut werden. Letzter gültiger Stand bleibt erhalten.");
                 return;
+            } else {
+                LOG.info("Chatfilter per Reload deaktiviert.");
             }
-            if (alt != null) {
-                try {
-                    alt.close();
-                } catch (Exception e) {
-                    LOG.debug("Alter Chatfilter konnte nicht beendet werden.", e);
-                }
+            enforcementListener.setChatfilter(neu);
+            chatfilterService = neu;
+            chatfilterKonfiguration = cfConfig;
+            chatfilterDateiStand = dateiStand;
+        }
+        schliesseChatfilter(alt);
+    }
+
+    private static void schliesseChatfilter(ChatfilterService dienst) {
+        if (dienst != null) {
+            try {
+                dienst.close();
+            } catch (Exception e) {
+                LOG.warn("Chatfilter konnte nicht beendet werden.", e);
             }
-            aktualisiereModellStand();
-            aktualisiereTextStand();
-        } finally {
-            chatfilterReloadLaeuft.set(false);
         }
     }
 
     private void richteModellSyncEin() {
         var cfConfig = chatfilterKonfiguration;
-        if (cfConfig == null) {
-            return;
+        if (cfConfig != null) {
+            richteModellEmpfaengerEin(cfConfig);
+            aktualisiereModellStand();
         }
-        richteModellEmpfaengerEin(cfConfig);
-        aktualisiereModellStand();
         richteTextEmpfaengerEin();
         aktualisiereTextStand();
     }
 
+    private void planeBackendUpdate() {
+        synchronized (updateZeitplan) {
+            var config = bridgeKonfiguration;
+            var empfaenger = jarEmpfaengerAktuell;
+            if (gestoppt || config == null || empfaenger == null || kanal == null) return;
+            String quelle = config.backendUpdateAktiv() ? config.backendUpdateRepository() : "";
+            long minuten = config.backendUpdateIntervallMinuten();
+            if (updateZeitplan.passt(quelle, minuten)) return;
+            if (bridgeUpdater != null) bridgeUpdater.schliessen();
+            var neu = quelle.isBlank() ? null : new BridgeUpdater(liesPluginVersion(), kanal.variante(), empfaenger,
+                    de.lightrixx.punish.update.GithubUpdateService.standardAbruf());
+            bridgeUpdater = neu;
+            updateZeitplan.plane(planer, quelle, minuten, true, () -> {
+                if (neu == null) return;
+                neu.pruefeMitLog(quelle);
+                var aktuell = kanal;
+                if (aktuell != null && !gestoppt) aktuell.sendeUpdateStand();
+            });
+        }
+    }
     private void richteUpdateEmpfaengerEin() {
         KanalClient kanalClient = kanal;
         if (kanalClient == null) {
@@ -673,7 +687,8 @@ public final class PunishBridge extends JavaPlugin {
             if (getServer().getUpdateFolder().isBlank()) {
                 throw new IllegalStateException("Der Update-Ordner des Servers ist deaktiviert.");
             }
-            var empfaenger = new JarEmpfaenger(ordner, getFile().getName(), kanalClient.variante(), new JarEmpfaenger.Rueckmeldung() {
+            var empfaenger = new JarEmpfaenger(ordner, getFile().getName(), kanalClient.variante(),
+                    getFile().toPath(), getDataFolder().toPath().toAbsolutePath().getParent(), new JarEmpfaenger.Rueckmeldung() {
                 @Override
                 public void quittung(String variante, String version, boolean erfolg) {
                     try {
@@ -699,21 +714,9 @@ public final class PunishBridge extends JavaPlugin {
                 }
             });
             jarEmpfaengerAktuell = empfaenger;
+            empfaenger.pruefeVormerkung();
             kanalClient.mitUpdateHandler(empfaenger);
-            BridgeKonfiguration config = bridgeKonfiguration;
-            if (config != null && config.backendUpdateAktiv()) {
-                var updater = new BridgeUpdater(liesPluginVersion(), kanalClient.variante(), empfaenger,
-                        de.lightrixx.punish.update.GithubUpdateService.standardAbruf());
-                bridgeUpdater = updater;
-                Runnable pruefung = () -> updater.pruefeMitLog(config.backendUpdateRepository());
-                long minuten = config.backendUpdateIntervallMinuten();
-                if (minuten > 0) {
-                    planer.intervallAsync(pruefung, 20L,
-                            de.lightrixx.punish.update.HangarUpdateService.ticksFuerIntervallMinuten(minuten));
-                } else {
-                    planer.spaeterAsync(pruefung, 20L);
-                }
-            }
+            planeBackendUpdate();
         } catch (Exception e) {
             LOG.warn("Update-Empfänger konnte nicht eingerichtet werden.", e);
         }
@@ -722,16 +725,11 @@ public final class PunishBridge extends JavaPlugin {
     private void richteTextEmpfaengerEin() {
         KanalClient kanalClient = kanal;
         var cfConfig = chatfilterKonfiguration;
-        if (kanalClient == null || cfConfig == null) {
+        if (kanalClient == null) { return; }
+        var alt = textEmpfaengerAktuell;
+        if (alt != null) {
+            alt.setKonfiguration(cfConfig);
             return;
-        }
-        try {
-            var alt = textEmpfaengerAktuell;
-            if (alt != null) {
-                alt.abbrechen();
-            }
-        } catch (Exception e) {
-            LOG.debug("Alter Text-Empfänger konnte nicht abgebrochen werden.", e);
         }
         var empfaenger = new de.lightrixx.punish.bridge.TextEmpfaenger(this, cfConfig,
                 new de.lightrixx.punish.bridge.TextEmpfaenger.Rueckmeldung() {
@@ -763,32 +761,9 @@ public final class PunishBridge extends JavaPlugin {
 
     private void aktualisiereTextStand() {
         KanalClient kanalClient = kanal;
-        var cfConfig = chatfilterKonfiguration;
-        if (kanalClient == null || cfConfig == null) {
-            return;
-        }
-        try {
-            java.util.Map<String, byte[]> stand = new java.util.LinkedHashMap<>();
-            java.io.File syncOrdner = new java.io.File(getDataFolder(),
-                    de.lightrixx.punish.bridge.TextEmpfaenger.SYNC_ORDNER);
-            for (String name : new String[]{"general.yml", "messages.yml", "screens.yml", "broadcasts.yml",
-                    "gui.yml"}) {
-                java.io.File datei = new java.io.File(syncOrdner, name);
-                if (datei.isFile() && datei.length() > 0) {
-                    stand.put(name, java.nio.file.Files.readAllBytes(datei.toPath()));
-                }
-            }
-            java.io.File wortliste = cfConfig.dateiAufloesen(cfConfig.wortlisteDateiname());
-            if (wortliste.isFile() && wortliste.length() > 0) {
-                stand.put("wortliste.txt", java.nio.file.Files.readAllBytes(wortliste.toPath()));
-            }
-            if (stand.isEmpty()) {
-                kanalClient.setTextStand("");
-                return;
-            }
-            kanalClient.setTextStand(de.lightrixx.punish.net.Protokoll.textPaketHash(stand));
-        } catch (Exception e) {
-            LOG.debug("Text-Stand konnte nicht berechnet werden.", e);
+        var empfaenger = textEmpfaengerAktuell;
+        if (kanalClient != null && empfaenger != null) {
+            kanalClient.setTextStand(empfaenger.paketHash());
         }
     }
 
@@ -798,13 +773,10 @@ public final class PunishBridge extends JavaPlugin {
         if (kanalClient == null || cfConfig == null) {
             return;
         }
-        try {
-            var alt = modellEmpfaengerAktuell;
-            if (alt != null) {
-                alt.abbrechen();
-            }
-        } catch (Exception e) {
-            LOG.debug("Alter Modell-Empfänger konnte nicht abgebrochen werden.", e);
+        var alt = modellEmpfaengerAktuell;
+        if (alt != null) {
+            alt.setKonfiguration(cfConfig);
+            return;
         }
         var empfaenger = new de.lightrixx.punish.bridge.chatfilter.ModellEmpfaenger(cfConfig,
                 new de.lightrixx.punish.bridge.chatfilter.ModellEmpfaenger.Rueckmeldung() {
@@ -839,7 +811,7 @@ public final class PunishBridge extends JavaPlugin {
                     public void neuLaden() {
                         planeChatfilterReload();
                     }
-                });
+                }, auftrag -> Thread.ofPlatform().daemon(true).name("punish-modell-pruefung").start(auftrag));
         modellEmpfaengerAktuell = empfaenger;
         kanalClient.mitModellHandler(empfaenger);
     }
@@ -850,8 +822,10 @@ public final class PunishBridge extends JavaPlugin {
         if (kanalClient == null || cfConfig == null) {
             return;
         }
-        kanalClient.setModellStand(BridgeDateien.hashDateiStill(cfConfig, cfConfig.modellDateiname()),
-                BridgeDateien.hashDateiStill(cfConfig, cfConfig.vocabDateiname()));
+        synchronized (ChatfilterDateisatz.SPERRE) {
+            kanalClient.setModellStand(BridgeDateien.hashDateiStill(cfConfig, cfConfig.modellDateiname()),
+                    BridgeDateien.hashDateiStill(cfConfig, cfConfig.vocabDateiname()));
+        }
     }
 
     private de.lightrixx.punish.bridge.chatfilter.ChatfilterService baueChatfilterService(
@@ -867,6 +841,10 @@ public final class PunishBridge extends JavaPlugin {
             wortliste = new de.lightrixx.punish.chatfilter.WortlistenFilter(zeilen);
             LOG.info("Chatfilter-Wortliste geladen ({} Einträge).", wortliste.eintraege().size());
         } catch (Exception e) {
+            if (chatfilterService != null) {
+                LOG.warn("Wortliste nicht lesbar. Der bisherige Filter bleibt geladen.", e);
+                return null;
+            }
             LOG.warn("Wortliste konnte nicht geladen werden, Stufe 1 bleibt aus.", e);
         }
         de.lightrixx.punish.chatfilter.ToxizitaetsModell modell = null;
@@ -882,10 +860,13 @@ public final class PunishBridge extends JavaPlugin {
                 modell = de.lightrixx.punish.bridge.chatfilter.OnnxToxicityService.laden(
                         cfConfig.dateiAufloesen(cfConfig.modellDateiname()), tokenizer,
                         cfConfig.maxZeichen());
-            } catch (de.lightrixx.punish.chatfilter.ChatfilterAusfall e) {
-                LOG.warn("KI-Modell konnte nicht geladen werden, nur Wortliste aktiv.", e);
-            } catch (Exception e) {
-                LOG.warn("KI-Modell konnte nicht geladen werden, nur Wortliste aktiv.", e);
+            } catch (Exception | LinkageError e) {
+                ChatfilterService alt = chatfilterService;
+                if (alt != null && alt.hatModell()) {
+                    LOG.warn("Neues KI-Modell unbrauchbar. Der bisherige Filter bleibt geladen.", e);
+                    return null;
+                }
+                LOG.warn("KI-Modell konnte nicht geladen werden, nur Wortliste verfügbar.", e);
             }
         }
         if (brauchtKi && modell == null) {
@@ -921,7 +902,6 @@ public final class PunishBridge extends JavaPlugin {
                         LOG.debug("Chatfilter-Treffer konnte nicht gemeldet werden.", e);
                     }
                 });
-        enforcementListener.setChatfilter(dienst);
         LOG.info("Chatfilter aktiviert (Server '{}', Schwelle {}, Timeout {}ms).",
                 serverName, cfConfig.schwelle(), cfConfig.kiTimeoutMillis());
         return dienst;
@@ -1265,6 +1245,7 @@ public final class PunishBridge extends JavaPlugin {
         if (tunnel != null) {
             try {
                 tunnel.mitStrafCaches(banCache, muteCache, timeoutCache, ipMuteCache);
+                tunnel.mitFreezeCache(freezeCache);
             } catch (Exception e) {
                 LOG.debug("Straf-Caches konnten nicht verdrahtet werden.", e);
             }
@@ -1279,6 +1260,8 @@ public final class PunishBridge extends JavaPlugin {
             LOG.warn("Der Tunnel-Befehl '{}' ist nicht in der plugin.yml definiert.", name);
             return;
         }
+        // Der Tunnel prüft auch alternative Rechte wie punish.chatfilter.sync.
+        if (tunnel != null) { befehl.setPermission(null); }
         befehl.setExecutor(tunnel);
         befehl.setTabCompleter(tunnel);
     }

@@ -39,7 +39,9 @@ class MuteAllTimeoutAllTest {
         var onlineGeschuetzt = new OnlineSpieler(geschuetzt, "Sicher", "1.1.1.3", false);
         SpielerVerzeichnis verzeichnis = mock(SpielerVerzeichnis.class);
         when(verzeichnis.onlineSpieler()).thenReturn(List.of(onlineSelbst, onlineFrei, onlineGeschuetzt));
-        when(verzeichnis.onlineSpieler(any(UUID.class))).thenReturn(Optional.empty());
+        when(verzeichnis.onlineSpieler(selbst)).thenReturn(Optional.of(onlineSelbst));
+        when(verzeichnis.onlineSpieler(frei)).thenReturn(Optional.of(onlineFrei));
+        when(verzeichnis.onlineSpieler(geschuetzt)).thenReturn(Optional.of(onlineGeschuetzt));
         when(verzeichnis.darfDirektAusfuehren()).thenReturn(true);
         when(verzeichnis.hatRecht(eq(geschuetzt), any(String.class))).thenReturn(false);
         when(verzeichnis.hatRecht(eq(frei), any(String.class))).thenReturn(false);

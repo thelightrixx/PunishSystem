@@ -1,5 +1,6 @@
 package de.lightrixx.punish.bridge;
 
+import de.lightrixx.punish.bridge.chatfilter.ChatfilterDateisatz;
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.RangBuendel;
 import de.lightrixx.punish.model.ParseResult;
@@ -117,6 +118,17 @@ public final class BridgeKonfiguration implements Konfiguration {
     }
 
     public void laden() {
+        synchronized (ChatfilterDateisatz.SPERRE) {
+            try {
+                ChatfilterDateisatz.wiederherstellen(plugin.getDataFolder().toPath());
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("Zentraler Dateisatz konnte nicht wiederhergestellt werden.", e);
+            }
+            ladenIntern();
+        }
+    }
+
+    private void ladenIntern() {
         try {
             migriereLegacyFallsNoetig();
         } catch (Exception e) {
@@ -128,11 +140,11 @@ public final class BridgeKonfiguration implements Konfiguration {
             LOG.warn("Standard-Config konnte nicht sichergestellt werden.", e);
         }
         FileConfiguration zusammen = new YamlConfiguration();
-        merge(zusammen, yamlUtil.laden(generalDatei));
-        merge(zusammen, yamlUtil.laden(messagesDatei));
-        merge(zusammen, yamlUtil.laden(screensDatei));
-        merge(zusammen, yamlUtil.laden(broadcastsDatei));
-        merge(zusammen, yamlUtil.laden(guiDatei));
+        merge(zusammen, ladeGeprueft(generalDatei));
+        merge(zusammen, ladeGeprueft(messagesDatei));
+        merge(zusammen, ladeGeprueft(screensDatei));
+        merge(zusammen, ladeGeprueft(broadcastsDatei));
+        merge(zusammen, ladeGeprueft(guiDatei));
         mergeFallbackAusJar(zusammen);
         mergeProxyCacheFallsVorhanden(zusammen);
         this.konfiguration = zusammen;
@@ -230,6 +242,15 @@ public final class BridgeKonfiguration implements Konfiguration {
         }
     }
 
+    private FileConfiguration ladeGeprueft(File datei) {
+        var stand = yamlUtil.ladenMitStatus(datei);
+        if (stand.fehler() || (stand.dateiVorhanden() && datei.getName().equals("general.yml")
+                && stand.konfiguration().getKeys(false).isEmpty())) {
+            throw new IllegalStateException("Konfiguration unlesbar oder leer: " + datei.getName());
+        }
+        return stand.konfiguration();
+    }
+
     private void mergeProxyCacheFallsVorhanden(FileConfiguration zusammen) {
         Object lokalerServerName = zusammen.get("netzwerk.server-name");
         Object lokalesTunnelSecret = zusammen.get("netzwerk.tunnel-secret");
@@ -239,13 +260,10 @@ public final class BridgeKonfiguration implements Konfiguration {
         for (String name : dateien) {
             try {
                 File cache = new File(syncOrdner, name);
-                if (!cache.isFile()) {
+                if (java.nio.file.Files.notExists(cache.toPath())) {
                     continue;
                 }
-                FileConfiguration proxy = yamlUtil.laden(cache);
-                if (proxy == null) {
-                    continue;
-                }
+                FileConfiguration proxy = ladeGeprueft(cache);
                 for (String key : proxy.getKeys(true)) {
                     try {
                         if (key.equals("backend-update") || key.startsWith("backend-update.")
@@ -257,12 +275,12 @@ public final class BridgeKonfiguration implements Konfiguration {
                         }
                         zusammen.set(key, proxy.get(key));
                     } catch (Exception e) {
-                        LOG.debug("Proxy-Text-Key {} konnte nicht übernommen werden.", key, e);
+                        throw new IllegalStateException("Proxy-Text konnte nicht übernommen werden: " + key, e);
                     }
                 }
                 angewendet = true;
             } catch (Exception e) {
-                LOG.debug("Proxy-Cache {} konnte nicht gelesen werden.", name, e);
+                throw new IllegalStateException("Proxy-Cache konnte nicht gelesen werden: " + name, e);
             }
         }
         if (angewendet) {
@@ -746,6 +764,12 @@ public final class BridgeKonfiguration implements Konfiguration {
             LOG.trace("Config-Pfad {} konnte nicht gelesen werden.", pfad, e);
             return standard;
         }
+    }
+
+    @Override
+    public int ipGeteiltBestaetigungAb() {
+        int wert = leseInt("limits.ip-geteilt-bestaetigung-ab", 2);
+        return wert <= 0 ? Integer.MAX_VALUE : wert;
     }
 
     private int leseInt(String pfad, int standard) {

@@ -230,8 +230,15 @@ public final class IpBanService {
     public Optional<IpBanRecord> ipBannBearbeiten(String ip, Long dauerMillis,
                                                   String grund, String ausfuehrer,
                                                   ServerScope scopeSelektor, String herkunft, boolean silent) {
+        return ipBannBearbeiten(ip, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent, null);
+    }
+
+    public Optional<IpBanRecord> ipBannBearbeiten(String ip, Long dauerMillis,
+                                                  String grund, String ausfuehrer,
+                                                  ServerScope scopeSelektor, String herkunft, boolean silent,
+                                          IpBanRecord erwartet) {
         if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(ipBanRepository.ioExecutor(), () -> ipBannBearbeiten(ip, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent));
+            return SpeicherTransaktion.ausfuehren(ipBanRepository.ioExecutor(), () -> ipBannBearbeiten(ip, dauerMillis, grund, ausfuehrer, scopeSelektor, herkunft, silent, erwartet));
         }
         Objects.requireNonNull(scopeSelektor, "Der Scope-Selektor darf nicht null sein.");
         if (istIpDurchOnlineSchutzBlockiert(ip)) {
@@ -256,7 +263,7 @@ public final class IpBanService {
 
         Optional<IpBanRecord> alt = ipBanRepository.finden(ip, scopeSelektor)
                 .filter(eintrag -> eintrag.istAktiv(jetzt));
-        if (alt.isEmpty()) {
+        if (alt.isEmpty() || (erwartet != null && !erwartet.equals(alt.get()))) {
             return Optional.empty();
         }
         String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT

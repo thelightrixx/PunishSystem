@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
@@ -96,6 +97,20 @@ public final class DirektServer implements AutoCloseable {
     public int port() { return listener.getLocalPort(); }
     public boolean istVerbunden(String name) { var kanal = verbunden.get(name); return kanal != null && kanal.bereit(); }
     public boolean senden(String name, byte[] paket) { var kanal = verbunden.get(name); return kanal != null && kanal.senden(paket); }
+    public Object bindung(String name) {
+        var kanal = verbunden.get(name);
+        return kanal != null && kanal.bereit() ? kanal : null;
+    }
+
+    public boolean sendeGebunden(String name, Object bindung, byte[] paket) {
+        var kanal = verbunden.get(name);
+        return kanal != null && kanal == bindung && kanal.senden(paket);
+    }
+
+    public boolean sendeSnapshot(String name, Object bindung, List<byte[]> pakete) {
+        var kanal = verbunden.get(name);
+        return kanal != null && kanal == bindung && kanal.sendeSnapshot(pakete);
+    }
     public void trennen(String name) { var kanal = verbunden.remove(name); if (kanal != null) { kanal.close(); } }
 
     @Override public void close() {

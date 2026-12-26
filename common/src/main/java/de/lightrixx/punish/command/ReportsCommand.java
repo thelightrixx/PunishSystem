@@ -213,6 +213,9 @@ public final class ReportsCommand extends PunishCommand {
             return;
         }
         messageService.senden(sender, MessageKeys.REPORT_INFO, platzhalter(gefunden.get()));
+        if (reportService.fallAusstehend(id.get())) {
+            messageService.senden(sender, MessageKeys.REPORT_FALL_OFFEN, Map.of("id", rohId));
+        }
     }
 
     private void verarbeitenStatus(BefehlsSender sender, String rohId, ReportStatus status, String grund,
@@ -290,10 +293,9 @@ public final class ReportsCommand extends PunishCommand {
         }
         List<String> ids = offene.stream()
                 .filter(Objects::nonNull)
-                .limit(25)
                 .map(r -> String.valueOf(r.id()))
                 .toList();
-        return filtere(ids, aktuell);
+        return filtere(ids, aktuell).stream().limit(25).toList();
     }
 
     private static Optional<Long> parseId(String roh) {

@@ -15,9 +15,20 @@ public record ReportRecord(
         ReportStatus status,
         String bearbeiter,
         long bearbeitetAm,
-        String closeGrund
+        String closeGrund,
+        long revision
 ) {
+    public ReportRecord(long id, UUID zielUuid, String zielName, UUID reporterUuid, String reporterName,
+                        String grund, String server, long erstelltAm, ReportStatus status,
+                        String bearbeiter, long bearbeitetAm, String closeGrund) {
+        this(id, zielUuid, zielName, reporterUuid, reporterName, grund, server, erstelltAm, status,
+                bearbeiter, bearbeitetAm, closeGrund, 0);
+    }
+
     public ReportRecord {
+        if (revision < 0) {
+            throw new IllegalArgumentException("Ungültige Reportrevision.");
+        }
         if (id < 1) {
             throw new IllegalArgumentException("Die Report-ID muss mindestens 1 sein.");
         }
@@ -62,6 +73,6 @@ public record ReportRecord(
                 neuerStatus == null ? ReportStatus.OFFEN : neuerStatus,
                 bearbeiterName == null ? "" : bearbeiterName,
                 System.currentTimeMillis(),
-                grund == null ? "" : grund);
+                grund == null ? "" : grund, Math.incrementExact(Math.max(1L, revision)));
     }
 }

@@ -57,6 +57,15 @@ public final class DirektClient implements AutoCloseable {
 
     public boolean istVerbunden() { var kanal = verbindung; return kanal != null && kanal.bereit(); }
     public boolean senden(byte[] paket) { var kanal = verbindung; return kanal != null && kanal.senden(paket); }
+    public Object bindung() {
+        var kanal = verbindung;
+        return kanal != null && kanal.bereit() ? kanal : null;
+    }
+
+    public boolean sendeGebunden(Object bindung, byte[] paket) {
+        var kanal = verbindung;
+        return kanal != null && kanal == bindung && kanal.senden(paket);
+    }
 
     @Override public void close() {
         if (!geschlossen.compareAndSet(false, true)) { return; }

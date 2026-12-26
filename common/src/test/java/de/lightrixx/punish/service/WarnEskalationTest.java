@@ -65,6 +65,9 @@ class WarnEskalationTest {
     void dreiWarnsLoesenLeichtenVerstossAus(@TempDir File datenOrdner) {
         WarnService service = new WarnService(repository(datenOrdner));
         VerstossService verstoesse = mock(VerstossService.class);
+        when(verstoesse.ausWarn(any(), any(), any(), any(), any(), anyBoolean()))
+                .thenReturn(new VerstossService.Ergebnis(new VerstossRecord(1, "Steve", "Auto", "Admin",
+                        1L, VerstossStufe.LOW), 1, 6));
         service.mitEskalation(
                 eskalationsConfig(Map.of(3, VerstossStufe.LOW, 5, VerstossStufe.MEDIUM)),
                 verstoesse);
@@ -72,17 +75,17 @@ class WarnEskalationTest {
         UUID uuid = UUID.randomUUID();
         service.hinzufuegen(uuid, "Steve", "Spam 1", "Admin");
         service.hinzufuegen(uuid, "Steve", "Spam 2", "Admin");
-        verify(verstoesse, never()).hinzufuegen(
-                any(), any(), any(), any(), any(VerstossStufe.class), eq(true));
+        verify(verstoesse, never()).ausWarn(
+                any(), any(), any(), any(), any(VerstossStufe.class), eq(false));
 
         service.hinzufuegen(uuid, "Steve", "Spam 3", "Admin");
         assertEquals(3, service.anzahl(uuid));
-        verify(verstoesse, times(1)).hinzufuegen(
-                eq(uuid), eq("Steve"), anyString(), eq("Admin"), eq(VerstossStufe.LOW), eq(true));
+        verify(verstoesse, times(1)).ausWarn(
+                eq(uuid), eq("Steve"), anyString(), eq("Admin"), eq(VerstossStufe.LOW), eq(false));
 
         service.hinzufuegen(uuid, "Steve", "Spam 4", "Admin");
-        verify(verstoesse, times(1)).hinzufuegen(
-                any(), any(), any(), any(), any(VerstossStufe.class), eq(true));
+        verify(verstoesse, times(1)).ausWarn(
+                any(), any(), any(), any(), any(VerstossStufe.class), eq(false));
     }
 
     @Test
@@ -90,10 +93,10 @@ class WarnEskalationTest {
         BroadcastService broadcast = mock(BroadcastService.class);
         WarnService service = new WarnService(repository(datenOrdner), broadcast);
         VerstossService verstoesse = mock(VerstossService.class);
-        when(verstoesse.hinzufuegen(
-                any(), any(), any(), any(), any(VerstossStufe.class), eq(true)))
-                .thenReturn(new VerstossRecord(7, "Steve", "Auto", "Admin",
-                        System.currentTimeMillis(), VerstossStufe.LOW));
+        when(verstoesse.ausWarn(
+                any(), any(), any(), any(), any(VerstossStufe.class), eq(false)))
+                .thenReturn(new VerstossService.Ergebnis(new VerstossRecord(7, "Steve", "Auto", "Admin",
+                        System.currentTimeMillis(), VerstossStufe.LOW), 1, 6));
         service.mitEskalation(
                 eskalationsConfig(Map.of(3, VerstossStufe.LOW)),
                 verstoesse);
@@ -103,8 +106,8 @@ class WarnEskalationTest {
         service.hinzufuegen(uuid, "Steve", "Spam 2", "Admin");
         service.hinzufuegen(uuid, "Steve", "Spam 3", "Admin");
 
-        verify(verstoesse, times(1)).hinzufuegen(
-                eq(uuid), eq("Steve"), anyString(), eq("Admin"), eq(VerstossStufe.LOW), eq(true));
+        verify(verstoesse, times(1)).ausWarn(
+                eq(uuid), eq("Steve"), anyString(), eq("Admin"), eq(VerstossStufe.LOW), eq(false));
         verify(broadcast, times(1)).senden(
                 eq(de.lightrixx.punish.core.MessageKeys.BROADCAST_WARN_ESKALATION),
                 org.mockito.ArgumentMatchers.argThat((Map<String, String> platzhalter) ->
@@ -123,6 +126,9 @@ class WarnEskalationTest {
         BroadcastService broadcast = mock(BroadcastService.class);
         WarnService service = new WarnService(repository(datenOrdner), broadcast);
         VerstossService verstoesse = mock(VerstossService.class);
+        when(verstoesse.ausWarn(any(), any(), any(), any(), any(), anyBoolean()))
+                .thenReturn(new VerstossService.Ergebnis(new VerstossRecord(1, "Steve", "Auto", "Admin",
+                        1L, VerstossStufe.LOW), 1, 6));
         Konfiguration config = eskalationsConfig(Map.of(1, VerstossStufe.LOW));
         when(config.broadcastAktiv(de.lightrixx.punish.core.MessageKeys.BROADCAST_WARN_ESKALATION))
                 .thenReturn(false);
@@ -131,8 +137,8 @@ class WarnEskalationTest {
         UUID uuid = UUID.randomUUID();
         service.hinzufuegen(uuid, "Steve", "Spam", "Admin");
 
-        verify(verstoesse, times(1)).hinzufuegen(
-                eq(uuid), eq("Steve"), anyString(), eq("Admin"), eq(VerstossStufe.LOW), eq(true));
+        verify(verstoesse, times(1)).ausWarn(
+                eq(uuid), eq("Steve"), anyString(), eq("Admin"), eq(VerstossStufe.LOW), eq(false));
         verify(broadcast, never()).senden(
                 eq(de.lightrixx.punish.core.MessageKeys.BROADCAST_WARN_ESKALATION),
                 any(), eq(false));
@@ -143,10 +149,10 @@ class WarnEskalationTest {
         BroadcastService broadcast = mock(BroadcastService.class);
         WarnService service = new WarnService(repository(datenOrdner), broadcast);
         VerstossService verstoesse = mock(VerstossService.class);
-        when(verstoesse.hinzufuegen(
+        when(verstoesse.ausWarn(
                 any(), any(), any(), any(), any(VerstossStufe.class), eq(true)))
-                .thenReturn(new VerstossRecord(1, "Steve", "Auto", "Admin",
-                        System.currentTimeMillis(), VerstossStufe.LOW));
+                .thenReturn(new VerstossService.Ergebnis(new VerstossRecord(1, "Steve", "Auto", "Admin",
+                        System.currentTimeMillis(), VerstossStufe.LOW), 1, 6));
         service.mitEskalation(
                 eskalationsConfig(Map.of(1, VerstossStufe.LOW)),
                 verstoesse);
@@ -154,7 +160,7 @@ class WarnEskalationTest {
         UUID uuid = UUID.randomUUID();
         service.hinzufuegen(uuid, "Steve", "Spam", "Admin", true);
 
-        verify(verstoesse, times(1)).hinzufuegen(
+        verify(verstoesse, times(1)).ausWarn(
                 any(), any(), any(), any(), any(VerstossStufe.class), eq(true));
         verify(broadcast, times(1)).senden(
                 eq(de.lightrixx.punish.core.MessageKeys.BROADCAST_WARN_ESKALATION),
@@ -166,10 +172,10 @@ class WarnEskalationTest {
         BroadcastService broadcast = mock(BroadcastService.class);
         WarnService service = new WarnService(repository(datenOrdner), broadcast);
         VerstossService verstoesse = mock(VerstossService.class);
-        when(verstoesse.hinzufuegen(
+        when(verstoesse.ausWarn(
                 any(), any(), any(), any(), any(VerstossStufe.class), anyBoolean()))
-                .thenReturn(new VerstossRecord(9, "Steve", "Auto", "Admin",
-                        System.currentTimeMillis(), VerstossStufe.LOW));
+                .thenReturn(new VerstossService.Ergebnis(new VerstossRecord(9, "Steve", "Auto", "Admin",
+                        System.currentTimeMillis(), VerstossStufe.LOW), 1, 6));
         Konfiguration config = eskalationsConfig(Map.of(1, VerstossStufe.LOW));
         when(config.broadcastAktiv(de.lightrixx.punish.core.MessageKeys.BROADCAST_WARN_ESKALATION))
                 .thenReturn(false);
@@ -178,8 +184,8 @@ class WarnEskalationTest {
         UUID uuid = UUID.randomUUID();
         service.hinzufuegen(uuid, "Steve", "Spam", "Admin");
 
-        verify(verstoesse, times(1)).hinzufuegen(
-                eq(uuid), eq("Steve"), anyString(), eq("Admin"), eq(VerstossStufe.LOW), eq(true));
+        verify(verstoesse, times(1)).ausWarn(
+                eq(uuid), eq("Steve"), anyString(), eq("Admin"), eq(VerstossStufe.LOW), eq(false));
         verify(broadcast, times(1)).senden(
                 eq(de.lightrixx.punish.core.MessageKeys.BROADCAST_VERSTOSS_ADD),
                 org.mockito.ArgumentMatchers.argThat((Map<String, String> platzhalter) ->
@@ -198,17 +204,17 @@ class WarnEskalationTest {
         BroadcastService broadcast = mock(BroadcastService.class);
         WarnService service = new WarnService(repository(datenOrdner), broadcast);
         VerstossService verstoesse = mock(VerstossService.class);
-        when(verstoesse.hinzufuegen(
+        when(verstoesse.ausWarn(
                 any(), any(), any(), any(), any(VerstossStufe.class), anyBoolean()))
-                .thenReturn(new VerstossRecord(2, "Steve", "Auto", "Admin",
-                        System.currentTimeMillis(), VerstossStufe.LOW));
+                .thenReturn(new VerstossService.Ergebnis(new VerstossRecord(2, "Steve", "Auto", "Admin",
+                        System.currentTimeMillis(), VerstossStufe.LOW), 1, 6));
         service.mitEskalation(eskalationsConfig(Map.of(1, VerstossStufe.LOW)), verstoesse);
 
         UUID uuid = UUID.randomUUID();
         service.hinzufuegen(uuid, "Steve", "Spam", "Admin");
 
-        verify(verstoesse, times(1)).hinzufuegen(
-                eq(uuid), eq("Steve"), anyString(), eq("Admin"), eq(VerstossStufe.LOW), eq(true));
+        verify(verstoesse, times(1)).ausWarn(
+                eq(uuid), eq("Steve"), anyString(), eq("Admin"), eq(VerstossStufe.LOW), eq(false));
     }
 
     @Test
@@ -222,7 +228,7 @@ class WarnEskalationTest {
         UUID uuid = UUID.randomUUID();
         service.hinzufuegen(uuid, "Steve", "Spam", "Admin");
         assertEquals(1, service.anzahl(uuid));
-        verify(verstoesse, never()).hinzufuegen(
+        verify(verstoesse, never()).ausWarn(
                 any(), any(), any(), any(), any(VerstossStufe.class), eq(false));
     }
 
@@ -230,9 +236,9 @@ class WarnEskalationTest {
     void warnBleibtBestehenWennEskalationFehlschlaegt(@TempDir File datenOrdner) {
         WarnService service = new WarnService(repository(datenOrdner));
         VerstossService verstoesse = mock(VerstossService.class);
-        when(verstoesse.hinzufuegen(
-                any(), any(), any(), any(), any(VerstossStufe.class), eq(true)))
-                .thenThrow(new IllegalStateException("geschützt"));
+        when(verstoesse.ausWarn(
+                any(), any(), any(), any(), any(VerstossStufe.class), eq(false)))
+                .thenThrow(new VerstossService.ZielGeschuetztException("geschützt"));
         service.mitEskalation(eskalationsConfig(Map.of(1, VerstossStufe.LOW)), verstoesse);
 
         UUID uuid = UUID.randomUUID();
@@ -244,11 +250,11 @@ class WarnEskalationTest {
     void blockierteEskalationWirdBeimNaechstenWarnNachgeholt(@TempDir File datenOrdner) {
         WarnService service = new WarnService(repository(datenOrdner));
         VerstossService verstoesse = mock(VerstossService.class);
-        when(verstoesse.hinzufuegen(
-                any(), any(), any(), any(), any(VerstossStufe.class), eq(true)))
-                .thenThrow(new IllegalStateException("Auto-Bann aktiv"))
-                .thenReturn(new VerstossRecord(1, "Steve", "Auto", "Admin",
-                        System.currentTimeMillis(), VerstossStufe.LOW));
+        when(verstoesse.ausWarn(
+                any(), any(), any(), any(), any(VerstossStufe.class), eq(false)))
+                .thenThrow(new VerstossService.AutoBannAktivException())
+                .thenReturn(new VerstossService.Ergebnis(new VerstossRecord(1, "Steve", "Auto", "Admin",
+                        System.currentTimeMillis(), VerstossStufe.LOW), 1, 6));
         service.mitEskalation(
                 eskalationsConfig(Map.of(3, VerstossStufe.LOW)),
                 verstoesse);
@@ -260,8 +266,8 @@ class WarnEskalationTest {
         assertEquals(3, service.anzahl(uuid));
 
         service.hinzufuegen(uuid, "Steve", "Spam 4", "Admin");
-        verify(verstoesse, times(2)).hinzufuegen(
-                eq(uuid), eq("Steve"), anyString(), eq("Admin"), eq(VerstossStufe.LOW), eq(true));
+        verify(verstoesse, times(2)).ausWarn(
+                eq(uuid), eq("Steve"), anyString(), eq("Admin"), eq(VerstossStufe.LOW), eq(false));
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -269,8 +275,8 @@ class WarnEskalationTest {
     void veralteteVormerkungWirdNichtNachgeholt(String aenderung, @TempDir File datenOrdner) {
         var service = new WarnService(repository(datenOrdner));
         var verstoesse = mock(VerstossService.class);
-        when(verstoesse.hinzufuegen(any(), any(), any(), any(), any(VerstossStufe.class), eq(true)))
-                .thenThrow(new IllegalStateException("Auto-Bann aktiv"));
+        when(verstoesse.ausWarn(any(), any(), any(), any(), any(VerstossStufe.class), eq(false)))
+                .thenThrow(new VerstossService.AutoBannAktivException());
         var config = eskalationsConfig(Map.of(3, VerstossStufe.LOW));
         service.mitEskalation(config, verstoesse);
         var uuid = UUID.randomUUID();
@@ -287,7 +293,7 @@ class WarnEskalationTest {
             default -> throw new AssertionError(aenderung);
         }
         service.hinzufuegen(uuid, "Steve", "Spam 4", "Admin");
-        verify(verstoesse, times(1)).hinzufuegen(any(), any(), any(), any(), any(VerstossStufe.class), eq(true));
+        verify(verstoesse, times(1)).ausWarn(any(), any(), any(), any(), any(VerstossStufe.class), eq(false));
     }
 
     @Test
@@ -297,16 +303,16 @@ class WarnEskalationTest {
         var versuche = new java.util.concurrent.atomic.AtomicInteger();
         var gestartet = new java.util.concurrent.CountDownLatch(1);
         var freigabe = new java.util.concurrent.CountDownLatch(1);
-        when(verstoesse.hinzufuegen(any(), any(), any(), any(), any(VerstossStufe.class), eq(true)))
+        when(verstoesse.ausWarn(any(), any(), any(), any(), any(VerstossStufe.class), eq(false)))
                 .thenAnswer(inv -> {
                     if (versuche.incrementAndGet() == 1) {
-                        throw new IllegalStateException("Auto-Bann aktiv");
+                        throw new VerstossService.AutoBannAktivException();
                     }
                     gestartet.countDown();
                     if (!freigabe.await(5, java.util.concurrent.TimeUnit.SECONDS)) {
                         throw new AssertionError("Nachholen wurde nicht freigegeben");
                     }
-                    return new VerstossRecord(1, "Steve", "Auto", "Admin", 1L, VerstossStufe.LOW);
+                    return new VerstossService.Ergebnis(new VerstossRecord(1, "Steve", "Auto", "Admin", 1L, VerstossStufe.LOW), 1, 6);
                 });
         service.mitEskalation(eskalationsConfig(Map.of(3, VerstossStufe.LOW)), verstoesse);
         var uuid = UUID.randomUUID();
@@ -362,8 +368,8 @@ class WarnEskalationTest {
     void paralleleWarnsUeberspringenKeineEskalationsschwelle(@TempDir File ordner) throws Exception {
         var service = new WarnService(repository(ordner));
         var verstoesse = mock(VerstossService.class);
-        when(verstoesse.hinzufuegen(any(), any(), any(), any(), any(VerstossStufe.class), eq(true)))
-                .thenReturn(new VerstossRecord(1, "Steve", "Auto", "Mod", 1L, VerstossStufe.LOW));
+        when(verstoesse.ausWarn(any(), any(), any(), any(), any(VerstossStufe.class), eq(false)))
+                .thenReturn(new VerstossService.Ergebnis(new VerstossRecord(1, "Steve", "Auto", "Mod", 1L, VerstossStufe.LOW), 1, 6));
         service.mitEskalation(eskalationsConfig(Map.of(
                 3, VerstossStufe.LOW, 5, VerstossStufe.MEDIUM, 10, VerstossStufe.HIGH)), verstoesse);
         var start = new java.util.concurrent.CountDownLatch(1);
@@ -388,7 +394,7 @@ class WarnEskalationTest {
         }
         assertEquals(10, service.anzahl(uuid));
         for (var stufe : List.of(VerstossStufe.LOW, VerstossStufe.MEDIUM, VerstossStufe.HIGH)) {
-            verify(verstoesse).hinzufuegen(eq(uuid), eq("Steve"), anyString(), eq("Mod"), eq(stufe), eq(true));
+            verify(verstoesse).ausWarn(eq(uuid), eq("Steve"), anyString(), eq("Mod"), eq(stufe), eq(false));
         }
     }
 }

@@ -277,10 +277,9 @@ public final class PunishNoteCommand extends PunishCommand {
         List<String> vorschlaege = notizen.stream()
                 .filter(Objects::nonNull)
                 .sorted(java.util.Comparator.comparingInt(NoteRecord::nummer).reversed())
-                .limit(25)
                 .map(notiz -> notiz.nummer() + " " + mini.escapeTags(vorschau(notiz)))
                 .toList();
-        return filtere(vorschlaege, aktuell);
+        return filtere(vorschlaege, aktuell).stream().limit(25).toList();
     }
 
     private Optional<Integer> parseNummer(String roh) {

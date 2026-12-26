@@ -8,7 +8,6 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -22,7 +21,7 @@ public final class IpMuteCache {
             new java.util.concurrent.atomic.AtomicBoolean(false);
     private final java.util.concurrent.atomic.AtomicLong syncGeneration =
             new java.util.concurrent.atomic.AtomicLong(0L);
-    private final ConcurrentHashMap<String, ConcurrentHashMap<String, Protokoll.IpMuteEintrag>> staged =
+    private ConcurrentHashMap<String, ConcurrentHashMap<String, Protokoll.IpMuteEintrag>> staged =
             new ConcurrentHashMap<>();
 
     /**
@@ -54,14 +53,9 @@ public final class IpMuteCache {
         if (generation <= 0 || !syncGeneration.compareAndSet(generation, 0L)) {
             return;
         }
-        ConcurrentHashMap<String, ConcurrentHashMap<String, Protokoll.IpMuteEintrag>> neu = new ConcurrentHashMap<>();
-        for (Map.Entry<String, ConcurrentHashMap<String, Protokoll.IpMuteEintrag>> eintrag : staged.entrySet()) {
-            neu.put(eintrag.getKey(), new ConcurrentHashMap<>(eintrag.getValue()));
-        }
-        mutes = neu;
-        staged.clear();
+        mutes = staged;
+        staged = new ConcurrentHashMap<>();
         jeSynchronisiert.set(true);
-        LOG.debug("IP-Mute-Cache ersetzt ({} Einträge).", anzahl(mutes));
     }
 
     public void ersetzeAlle(Collection<Protokoll.IpMuteEintrag> eintraege) {

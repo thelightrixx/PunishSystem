@@ -22,6 +22,7 @@ class PlatzhalterCacheSchutzTest {
     private KanalClient kanal;
     private PlatzhalterCache cache;
     private Protokoll.PlatzhalterAntwort antwort;
+    private long zeit;
     private final List<Runnable> aufgaben = new ArrayList<>();
 
     @BeforeEach
@@ -39,8 +40,9 @@ class PlatzhalterCacheSchutzTest {
         when(kanal.naechsteGuiId()).thenReturn(1L);
         antwort = mock(Protokoll.PlatzhalterAntwort.class);
         when(antwort.erfolg()).thenReturn(true);
+        when(antwort.requestId()).thenReturn(1L);
         when(kanal.fragePlatzhalterAn(any(), anyLong())).thenReturn(antwort);
-        cache = new PlatzhalterCache(plugin, kanal);
+        cache = new PlatzhalterCache(plugin, kanal, () -> zeit);
     }
 
     private static Player spieler(String name) {
@@ -93,5 +95,49 @@ class PlatzhalterCacheSchutzTest {
 
         assertNull(cache.aktuelle(spieler, "Ziel"));
         assertEquals(2, aufgaben.size());
+    }
+
+    @Test
+    void ausfallKennzeichnetDenAltwertUndBegrenztSeineLebensdauer() {
+        var team = spieler("Team");
+        assertEquals("unavailable", cache.stand(team, "Ziel").aktualitaet());
+        aufgaben.getFirst().run();
+        zeit = 29_999L;
+        assertEquals("fresh", cache.stand(team, "Ziel").aktualitaet());
+        assertEquals(1, aufgaben.size());
+        when(kanal.fragePlatzhalterAn(any(), anyLong())).thenReturn(null);
+        zeit++;
+        assertEquals("stale", cache.stand(team, "Ziel").aktualitaet());
+        aufgaben.get(1).run();
+        zeit += 4_999L;
+        assertSame(antwort, cache.aktuelle(team, "Ziel"));
+        assertEquals(2, aufgaben.size());
+        zeit = 119_999L;
+        assertEquals(zeit, cache.stand(team, "Ziel").alterMillis());
+        aufgaben.get(2).run();
+        zeit++;
+        assertNull(cache.aktuelle(team, "Ziel"));
+        assertEquals("unavailable", cache.stand(team, "Ziel").aktualitaet());
+        assertEquals(-1L, cache.stand(team, "Ziel").alterMillis());
+    }
+
+    @Test
+    void falscheAnfrageUndWiderspruechlicherAblaufWerdenVerworfen() {
+        var team = spieler("Team");
+        assertNull(cache.aktuelle(team, "Ziel"));
+        when(antwort.requestId()).thenReturn(2L);
+        aufgaben.getFirst().run();
+        assertNull(cache.aktuelle(team, "Ziel"));
+        zeit = 5_000L;
+        when(antwort.requestId()).thenReturn(1L);
+        when(antwort.banned()).thenReturn(true);
+        assertNull(cache.aktuelle(team, "Ziel"));
+        aufgaben.get(1).run();
+        assertNull(cache.aktuelle(team, "Ziel"));
+        zeit += 5_000L;
+        when(antwort.banAblauf()).thenReturn(Long.MAX_VALUE);
+        assertNull(cache.aktuelle(team, "Ziel"));
+        aufgaben.get(2).run();
+        assertSame(antwort, cache.aktuelle(team, "Ziel"));
     }
 }

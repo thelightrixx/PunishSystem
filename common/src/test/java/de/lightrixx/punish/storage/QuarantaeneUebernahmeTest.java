@@ -226,6 +226,8 @@ class QuarantaeneUebernahmeTest {
         assertNotNull(gespeichert);
         List<String> gruende = new ArrayList<>();
         sammleListe(gespeichert.get("ip-mutes"), gruende);
+        assertEquals(List.of("Neu", "Spam"), gruende.stream().sorted().toList());
+        sammleListe(gespeichert.get("quarantaene"), gruende);
         assertTrue(gruende.contains("Neu"));
         assertTrue(gruende.contains("Alt"), "Der überschriebene IP-Mute-Eintrag darf nicht verloren gehen.");
     }

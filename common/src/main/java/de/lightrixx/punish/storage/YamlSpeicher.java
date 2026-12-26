@@ -35,5 +35,10 @@ public interface YamlSpeicher {
         return new LadeStatus(laden(datei), vorhanden, false);
     }
 
+    /** Die Migration darf beschädigte Quelldateien weder ersetzen noch bereinigen. */
+    default LadeStatus ladenOhneWiederherstellung(File datei) {
+        return status(this, datei);
+    }
+
     void speichern(Map<String, Object> daten, File datei);
 }

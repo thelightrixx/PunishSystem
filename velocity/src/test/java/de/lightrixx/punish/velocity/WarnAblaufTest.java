@@ -89,7 +89,8 @@ class WarnAblaufTest {
                     2L, ziel, typ, "Steve", "", 1, ""));
             org.junit.jupiter.api.Assertions.assertTrue(antwort.erfolg());
             org.junit.jupiter.api.Assertions.assertTrue(antwort.eintraege().stream()
-                    .anyMatch(z -> "pardon Steve --survival".equals(z.aktion())));
+                    .anyMatch(z -> z.typ().equals("BAN") && z.titel().contains("[survival]")
+                            && z.aktion().isEmpty()), "Alte Bridge sieht den Scope ohne ungebundene Aktion");
             if (typ.equals(de.lightrixx.punish.net.Protokoll.GUI_STATUS)) {
                 assertEquals(1, antwort.eintraege().stream().filter(z -> z.typ().equals("WARN")).count());
             }

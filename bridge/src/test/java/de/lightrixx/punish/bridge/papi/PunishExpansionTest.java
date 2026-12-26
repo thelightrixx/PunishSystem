@@ -25,7 +25,7 @@ class PunishExpansionTest {
                                                 OfflinePlayer betrachter) {
         Plugin plugin = mock(Plugin.class);
         PlatzhalterCache cache = mock(PlatzhalterCache.class);
-        when(cache.aktuelle(null, "Steve")).thenReturn(antwort);
+        when(cache.stand(null, "Steve")).thenReturn(new PlatzhalterCache.Stand(antwort, antwort == null ? -1L : 0L));
         when(betrachter.getName()).thenReturn("Steve");
         return new PunishExpansion(plugin, cache);
     }
@@ -80,19 +80,14 @@ class PunishExpansionTest {
     }
 
     @Test
-    void unbekannteAntwortErgibtStandards() {
+    void fehlendeDatenErgebenLeereWerteMitAusgewiesenemStatus() {
         OfflinePlayer betrachter = mock(OfflinePlayer.class);
         PunishExpansion expansion = expansionMit(null, betrachter);
-
-        assertEquals("false", expansion.onRequest(betrachter, "is_punished"));
-        assertEquals("0", expansion.onRequest(betrachter, "active_count"));
-        assertEquals("clean", expansion.onRequest(betrachter, "status"));
-        assertEquals("-", expansion.onRequest(betrachter, "mute_reason"));
-        assertEquals("-", expansion.onRequest(betrachter, "mute_since"));
-        assertEquals("-1", expansion.onRequest(betrachter, "mute_rest_seconds"));
-        assertEquals("false", expansion.onRequest(betrachter, "ban_permanent"));
-        assertEquals("0", expansion.onRequest(betrachter, "notes"));
-        assertEquals("-", expansion.onRequest(betrachter, "warns_last_reason"));
+        for (String schluessel : java.util.List.of("is_punished", "active_count", "status", "mute_reason",
+                "mute_since", "mute_rest_seconds", "ban_permanent", "notes", "warns_last_reason", "data_age_seconds")) {
+            assertEquals("", expansion.onRequest(betrachter, schluessel), schluessel);
+        }
+        assertEquals("unavailable", expansion.onRequest(betrachter, "data_status"));
     }
 
     @Test
@@ -118,39 +113,16 @@ class PunishExpansionTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void alteWerteBleibenWaehrendRefreshBeiAllenAbfragenVerfuegbar() throws Exception {
-        var plugin = mock(Plugin.class);
-        var server = mock(org.bukkit.Server.class);
-        var scheduler = mock(org.bukkit.scheduler.BukkitScheduler.class);
-        when(plugin.getServer()).thenReturn(server);
-        when(server.getScheduler()).thenReturn(scheduler);
-        var aufgaben = new java.util.ArrayList<Runnable>();
-        when(scheduler.runTaskAsynchronously(org.mockito.ArgumentMatchers.eq(plugin),
-                org.mockito.ArgumentMatchers.any(Runnable.class))).thenAnswer(inv -> {
-            aufgaben.add(inv.getArgument(1));
-            return mock(org.bukkit.scheduler.BukkitTask.class);
-        });
-        var kanal = mock(de.lightrixx.punish.bridge.KanalClient.class);
-        when(kanal.naechsteGuiId()).thenReturn(7L);
+    void alteWerteBleibenWaehrendRefreshBeiAllenAbfragenVerfuegbar() {
+        var betrachter = mock(OfflinePlayer.class);
+        when(betrachter.getName()).thenReturn("Steve");
+        var cache = mock(PlatzhalterCache.class);
         var antwort = antwortMitDetails();
-        when(kanal.fragePlatzhalterAn(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong()))
-                .thenReturn(antwort);
-        var cache = new PlatzhalterCache(plugin, kanal);
-        var spieler = mock(org.bukkit.entity.Player.class);
-        when(spieler.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
-        when(spieler.getName()).thenReturn("Team");
-        cache.aktuelle(spieler, "Steve");
-        aufgaben.getFirst().run();
-        var feld = PlatzhalterCache.class.getDeclaredField("cache");
-        feld.setAccessible(true);
-        var eintraege = (java.util.Map<Object, Object>) feld.get(cache);
-        var schluessel = eintraege.keySet().iterator().next();
-        var konstruktor = eintraege.get(schluessel).getClass().getDeclaredConstructors()[0];
-        konstruktor.setAccessible(true);
-        eintraege.put(schluessel, konstruktor.newInstance(antwort, System.currentTimeMillis() - 31_000L));
-        assertEquals(antwort, cache.aktuelle(spieler, "Steve"));
-        assertEquals(antwort, cache.aktuelle(spieler, "Steve"));
-        assertEquals(2, aufgaben.size());
+        when(cache.stand(null, "Steve")).thenReturn(new PlatzhalterCache.Stand(antwort, 31_000L));
+        var expansion = new PunishExpansion(mock(Plugin.class), cache);
+
+        assertEquals("stale", expansion.onRequest(betrachter, "data_status"));
+        assertEquals("31", expansion.onRequest(betrachter, "data_age_seconds"));
+        assertEquals("true", expansion.onRequest(betrachter, "ban_permanent"));
     }
 }

@@ -673,7 +673,7 @@ details>div{padding:14px 18px 2px}
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
   </button>
   <button class="brand" id="brand" aria-label="Zur Startseite des Handbuchs"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="var(--accent)"/><g fill="white" transform="translate(16 12) rotate(45)"><rect x="-7" y="-4.75" width="2.5" height="9.5" rx="1"/><rect x="4.5" y="-4.75" width="2.5" height="9.5" rx="1"/><path d="M-3.5-3.5h7v7h-2L2 12a2 2 0 0 1-4 0l.5-8.5h-2Z"/></g></svg>PunishSystem <small>Handbuch</small></button>
-  <span class="ver">v4.6.4</span>
+  <span class="ver">v4.7.0</span>
   <div class="grow"></div>
   <button class="search-btn" id="searchBtn" aria-label="Handbuch durchsuchen">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -707,7 +707,7 @@ details>div{padding:14px 18px 2px}
     <figcaption>Beispiel für einen Mute mit --survival. Mit --global gilt er auf beiden Servern.</figcaption>
   </figure>
 </div>
-<p class="doc-meta">Handbuchstand · <time datetime="2026-12-19">19.12.2026</time> · <a href="#/changelog/v4-6-4">v4.6.4</a> · Velocity und Paper/Purpur</p>
+<p class="doc-meta">Handbuchstand · <time datetime="2026-12-26">26.12.2026</time> · <a href="#/changelog/v4-7-0">v4.7.0</a> · Velocity und Paper/Purpur</p>
 <h2 data-anchor="was-moechtest-du-tun">Im Team</h2>
 <div class="cards">
   <a class="card" href="#/reports"><b>Meldung bearbeiten</b><span>Lies den Report und ändere den Bearbeitungsstand.</span></a>
@@ -820,11 +820,11 @@ details>div{padding:14px 18px 2px}
 
   <h2 data-anchor="so-funktioniert-sie">Aktionen, Gründe und Grenzen</h2>
   <ul>
-    <li>Das Menü führt durch Spieler, Aktion, Grund, Dauer und Scope. Die Aktionen stehen fest; freie Eingaben betreffen nur Grund und Dauer. Den fertigen Befehl sendet die Bridge an den Proxy.</li>
+    <li>Das Menü führt durch Spieler, Aktion, Grund, Dauer und Scope. Spielernamen, Gründe und Dauern kannst du auch im Chat eingeben. Die Bridge sendet die ausgewählte Aktion zur Prüfung an den Proxy. Bei einer verspäteten oder fehlenden Antwort prüfst du den aktuellen Fall, bevor du die Aktion wiederholst.</li>
     <li>Status, History und Reports lädt die Bridge über den Proxy. Grund- und Dauerlisten erscheinen zuerst aus der lokalen Bridge-Konfiguration und werden nach der Proxy-Antwort ersetzt.</li>
     <li>Zu einem Grund zeigt das Menü die empfohlene Dauer aus den <code>vorlagen</code> als „Empf. Dauer“.</li>
     <li>Mit <code>punish.allow-silent-syntax</code> erscheint der Schalter für stille Strafen.</li>
-    <li>Eigene Gründe und Dauern lassen sich im Chat eingeben. Die Bridge kürzt sie auf 120 beziehungsweise 32 Zeichen; <code>abbrechen</code> beendet die Eingabe, die nach 60 Sekunden verfällt.</li>
+    <li>Für einen Grund sind bis zu 120 Zeichen erlaubt, für die Dauer bis zu 32. Bei ungültiger Eingabe öffnet sich die Auswahl erneut. Mit <code>abbrechen</code> oder <code>cancel</code> verlässt du den Dialog. Nach 60 Sekunden läuft er ab.</li>
     <li>Massenbefehle (<code>*-all</code>) bietet das Menü nicht an.</li>
   </ul>
 
@@ -1021,6 +1021,7 @@ details>div{padding:14px 18px 2px}
   <h2 data-anchor="schutz-bei-ip-strafen">Geteilte IPs und eigene Adressen</h2>
   <ul>
     <li>Standardmäßig verlangt das System ab 2 Online-Spielern mit derselben IP eine Bestätigung; ab 4 warnt es zusätzlich.</li>
+    <li>Rufe den Befehl zuerst ohne <code>confirm</code> auf. Bestätige die angezeigte Aktion innerhalb von 60 Sekunden mit demselben Konto und denselben Argumenten. Ändert sich die betroffene Gruppe oder Adresse, brauchst du eine neue Vorschau.</li>
     <li>Standardmäßig verweigert es ab 11 Online-Spielern mit derselben IP die IP-Strafe. Die Schwellen stehen unter <code>limits.ip-geteilt-*</code>.</li>
     <li>Die eigene IP, Loopback- und Sonderadressen (<code>127.0.0.1</code>, <code>0.0.0.0</code>, Link-Local, CIDR-Bereiche) lassen sich nicht bannen. Adressen aus privaten Netzen wie <code>192.168.1.10</code> sind erlaubt; im Log erscheint eine Warnung.</li>
   </ul>
@@ -1172,7 +1173,7 @@ details>div{padding:14px 18px 2px}
   </article>
   <h2 data-anchor="faelle-anlegen-und-verknuepfen">Anlegen, verknüpfen, schließen</h2>
   <p>Beispiel: <code>/punish-fall create Notch Spamming im Lobbychat</code>. Die zurückgegebene Nummer anschließend für Notizen und Beweislinks verwenden. Verknüpfen braucht <code>punish.fall.bearbeiten</code> und je nach Ziel <code>punish.reports</code> oder <code>punish.history</code>. Zielspieler und referenzierte Daten müssen zusammenpassen. Eine Verknüpfung führt keine Strafe aus.</p>
-  <p>Fallnotizen gehören zum jeweiligen Fall; die allgemeinen Spielernotizen bleiben separat. Reports und History-Einträge werden mit ihrer ID und einer lesbaren Momentaufnahme verknüpft. Ist ein Report mit einem Fall verknüpft, erscheint jede Statusänderung dort als Eintrag. Notizen und Beweise nimmt ein geschlossener Fall erst nach <code>reopen</code> an; Systemeinträge zum Reportstatus können ihn auch geschlossen ergänzen.</p>
+  <p>Fallnotizen gehören zum jeweiligen Fall; die allgemeinen Spielernotizen bleiben separat. Reports und History-Einträge werden mit ihrer ID und einer lesbaren Momentaufnahme verknüpft. Bei verknüpften Reports schreibt das System den Status in die Fallakte. Scheitert das Speichern, holt es den aktuellen Stand nach. Ändert sich der Status während des Ausfalls mehrmals, können Zwischenschritte in der Akte fehlen. Notizen und Beweise nimmt ein geschlossener Fall erst nach <code>reopen</code> an; Systemeinträge zum Reportstatus können ihn auch geschlossen ergänzen.</p>
   <p>Beweislinks werden als HTTPS-Adressen ohne eingebettete Zugangsdaten gespeichert. PunishSystem lädt diese Links nicht herunter. Bei einer Chatfilter-Aktion legt das Plugin einen Fall „Chatfilter-Aktion“ an. Er verweist auf die Treffer-ID und die ausgelöste History; der Chattext bleibt im befristeten Prüfverlauf.</p>
   <h2 data-anchor="speicher-und-grenzen">Speicher und Grenzen</h2>
   <p>Fälle werden im gewählten Speicher-Backend abgelegt: bei YAML unter <code>data/faelle.yml</code>, bei MySQL in <code>punish_moderation</code>. Es gibt höchstens 20.000 Fälle und 500 Einträge pro Fall. Falltitel fassen 256 Zeichen, Einträge 2000 Zeichen und Beweislinks 1500 Zeichen. Für eine Katalog-Strafe muss der Fall offen sein, darf noch keine Katalog-Strafe enthalten und höchstens 490 Einträge haben. Fälle werden nicht automatisch gelöscht. Diese Daten in Sicherungen aufnehmen; der JSON-Export ist weiterhin kein Vollbackup.</p>
@@ -1356,7 +1357,7 @@ details>div{padding:14px 18px 2px}
       <tr><td><code>/pscheck</code>, <code>/alts</code>, <code>/chatfilter</code>, <code>/chatfilter-pruefung</code></td><td>keine</td></tr>
     </tbody>
   </table></div>
-  <p>Mit <code>befehle.ueberschreiben: true</code> (Standard) ergänzt der Proxy diese Fremd-Aliase: <code>/eban</code>, <code>/tempban</code>, <code>/etempban</code>, <code>/banip</code>, <code>/ebanip</code>, <code>/tempbanip</code>, <code>/etempbanip</code>, <code>/unbanip</code>, <code>/eunbanip</code>, <code>/pardon-ip</code>, <code>/emute</code>, <code>/ekick</code>, <code>/kickall</code>, <code>/ekickall</code> und <code>/eunban</code>. Mit <code>false</code> entfallen diese zusätzlichen Aliase. <code>/unban</code> bleibt als Alias für <code>/pardon</code> erhalten. Zusätzlich antwortet jeder Proxy-Befehl auf <code>punish:&lt;Name&gt;</code>, etwa <code>/punish:ban</code> oder <code>/punish:ps</code>. Die Bridge bringt ihre Aliase aus der <code>plugin.yml</code> mit und kennt die <code>punish:</code>-Form nicht.</p>
+  <p>Mit <code>befehle.ueberschreiben: true</code> (Standard) ergänzt der Proxy diese Fremd-Aliase: <code>/eban</code>, <code>/tempban</code>, <code>/etempban</code>, <code>/banip</code>, <code>/ebanip</code>, <code>/tempbanip</code>, <code>/etempbanip</code>, <code>/unbanip</code>, <code>/eunbanip</code>, <code>/pardon-ip</code>, <code>/emute</code>, <code>/ekick</code>, <code>/kickall</code>, <code>/ekickall</code> und <code>/eunban</code>. Mit <code>false</code> entfallen diese zusätzlichen Aliase. <code>/unban</code> bleibt als Alias für <code>/pardon</code> erhalten. Zusätzlich antwortet jeder Proxy-Befehl auf <code>punish:&lt;Name&gt;</code>, etwa <code>/punish:ban</code> oder <code>/punish:ps</code>. Auf Paper meldet die Bridge weitergeleitete Befehle und deren Aliase aus der <code>plugin.yml</code> auch mit <code>punish:</code> bei Brigadier an. Für die lokalen Menüs <code>/punish-gui</code> und <code>/punish-dossier</code> verwendest du den Namen ohne diesen Zusatz.</p>
 </section>
 
 <section class="page" data-id="befehle-sperren" data-group="Nachschlagen" data-title="Strafen verhängen">
@@ -1575,16 +1576,18 @@ details>div{padding:14px 18px 2px}
   <ol>
     <li>Gib den Befehl ohne <code>confirm</code> ein, zum Beispiel <code>/kick-all</code>.</li>
     <li>Das System zeigt denselben Befehl mit <code>confirm</code>. Du kannst ihn anklicken oder kopieren.</li>
-    <li>Erst der Aufruf mit <code>confirm</code> führt die Aktion aus.</li>
+    <li>Bestätige die Vorschau einmalig innerhalb von 60 Sekunden mit demselben Konto. Haben sich Ziele, Strafdaten bei einer Aufhebung, Grund, Geltungsbereich oder stille Ausführung geändert, fordere eine neue Vorschau an.</li>
   </ol>
-  <p>Standardmäßig ist <code>confirm</code> bei allen Massenbefehlen Pflicht: Bei <code>/ban-all</code>, <code>/mute-all</code> und <code>/timeout-all</code> steht es nach der Dauer, bei <code>/kick-all</code>, <code>/pardon-all</code>, <code>/unmute-all</code> und <code>/untimeout-all</code> an erster Stelle. Im Abschnitt <code>bestaetigungen</code> der <a href="#/config-general">general.yml</a> lässt sich die Pflicht je Befehl abschalten.</p>
+  <p>Auch Skripte müssen zuerst die Vorschau abrufen. Prüfe den Umfang und sende anschließend den vorgeschlagenen Befehl. Ein direktes <code>confirm</code> ohne gültige Vorschau hat bei aktiver Bestätigung keine Wirkung.</p>
+  <p>Standardmäßig ist <code>confirm</code> bei allen Massenbefehlen Pflicht. Bei <code>/ban-all</code>, <code>/mute-all</code> und <code>/timeout-all</code> steht es nach der Dauer, bei <code>/kick-all</code>, <code>/pardon-all</code>, <code>/unmute-all</code> und <code>/untimeout-all</code> an erster Stelle. Im Abschnitt <code>bestaetigungen</code> der <a href="#/config-general">general.yml</a> lässt sich die Pflicht je Befehl abschalten.</p>
   <p>Beim Verhängen wählen die Massenbefehle alle Online-Spieler im Netzwerk aus; der Scope bestimmt nur, wo die neue Strafe gilt. Ausführender, geschützte und ranghöhere Spieler werden übersprungen. <code>/ban-all</code>, <code>/mute-all</code> und <code>/timeout-all</code> verarbeiten höchstens 5000 Kandidaten pro Aufruf.</p>
-  <p>Ohne Scope-Flag gilt der Standard-Scope: der aktuelle Server des Ausführenden, in der Konsole <code>--global</code>. <code>/kick-all</code> kennt keinen Scope.</p>
+  <p>Bei einer neuen Strafe gilt ohne Flag der Standard-Scope. Beim Aufheben ohne Flag werden Einträge <strong>aller Geltungsbereiche</strong> erfasst. Mit <code>--global</code> hebst du nur globale Einträge auf. <code>/kick-all</code> kennt keinen Scope.</p>
 
   <article data-anchor="ban-all" class="cmd-card" data-cmd="/ban-all" data-perm="punish.banall" data-scope="ja">
     <p class="desc">Bannt alle Online-Spieler. <code>perm</code> braucht zusätzlich <code>punish.permabann</code>.</p>
     <pre data-lang="cmd">/ban-all &lt;Dauer|perm&gt; confirm [Grund] [--Scope] [-s]</pre>
-    <pre data-lang="cmd">/ban-all 7d confirm Raid</pre>
+    <pre data-lang="cmd">/ban-all 7d Raid
+/ban-all 7d confirm Raid</pre>
   </article>
 
   <article data-anchor="mute-all" class="cmd-card" data-cmd="/mute-all" data-perm="punish.muteall" data-scope="ja">
@@ -1600,7 +1603,8 @@ details>div{padding:14px 18px 2px}
   <article data-anchor="kick-all" class="cmd-card" data-cmd="/kick-all" data-perm="punish.kickall" data-scope="nein">
     <p class="desc">Kickt alle Online-Spieler, zum Beispiel vor Wartungsarbeiten.</p>
     <pre data-lang="cmd">/kick-all confirm [Grund] [-s]</pre>
-    <pre data-lang="cmd">/kick-all confirm Wartungsarbeiten</pre>
+    <pre data-lang="cmd">/kick-all Wartungsarbeiten
+/kick-all confirm Wartungsarbeiten</pre>
   </article>
 
   <article data-anchor="pardon-all" class="cmd-card" data-cmd="/pardon-all" data-alias="/unban-all" data-perm="punish.pardonall" data-scope="ja">
@@ -1761,7 +1765,7 @@ details>div{padding:14px 18px 2px}
     <pre data-lang="cmd">/punish-stats
 /punish-stats 30d
 /punish-stats all Notch</pre>
-    <p>Ohne Zeitraum gilt <code>7d</code>; <code>all</code> wertet den gesamten Verlauf aus. Die Ausgabe ist nach der Gesamtzahl sortiert. Das Recht ist in den Bündeln <code>manager</code>, <code>richter</code>, <code>admin</code> und <code>p-admin</code> enthalten.</p>
+    <p>Ohne Zeitraum gilt <code>7d</code>. Mit <code>all</code> entfällt die Zeitgrenze. Bereits archivierte oder gelöschte Verlaufseinträge zählen nicht mit. Die Ausgabe ist nach der Gesamtzahl sortiert. Das Recht ist in den Bündeln <code>manager</code>, <code>richter</code>, <code>admin</code> und <code>p-admin</code> enthalten.</p>
   </article>
 
   <article data-anchor="punish-export" class="cmd-card" data-cmd="/punish-export" data-alias="/psexport" data-perm="punish.export" data-scope="nein">
@@ -1788,10 +1792,13 @@ details>div{padding:14px 18px 2px}
 
   <article data-anchor="punish-update" class="cmd-card" data-cmd="/punish-update" data-alias="/psupdate" data-perm="punish.update" data-scope="nein">
     <p class="desc">Prüft GitHub Releases. <code>apply</code> lädt die passenden JARs mit SHA-256-Prüfung und legt sie für den nächsten Start bereit. Der Befehl läuft auf dem Proxy.</p>
-    <pre data-lang="cmd">/punish-update [check|status|apply [confirm]]</pre>
+    <pre data-lang="cmd">/punish-update [check|status|apply [confirm]|confirm]</pre>
     <ul>
-      <li>Ohne Unterbefehl prüft der Befehl wie <code>check</code>; ein einzelnes <code>confirm</code> entspricht <code>apply confirm</code>. <code>check</code> fragt <code>update.github-repository</code> ab und vergleicht Proxy- sowie gemeldete Bridge-Versionen. <code>status</code> zeigt Proxy- und Bridge-Versionen, Varianten, Transferquittungen und ob der Proxy-Start-Hook aktiv ist.</li>
-      <li><code>apply confirm</code> lädt alle drei JARs und stößt die Bridge-Verteilung an. Entspricht die Proxy-Version der Release-Version, verteilt der Befehl die Bridges trotzdem erneut. Eine neuere laufende Bridge wird nicht zurückgestuft. Nur bei einer neueren Proxy-Version wird auch dessen JAR vorgemerkt. Standardmäßig verlangt nur <code>apply</code> eine Bestätigung; <code>update.bestaetigung-fuer-apply</code> steuert diese Pflicht.</li>
+      <li><code>check</code> fragt GitHub ab und vergleicht den Proxy mit allen registrierten Backends. Ohne Unterbefehl erhältst du dieselbe Prüfung. Bei fehlender Verbindung oder einer mehr als fünf Minuten alten Meldung bleibt der Stand des betroffenen Servers unbekannt.</li>
+      <li><code>apply</code> zeigt bei aktivierter Bestätigung eine persönliche Vorschau. Klicke auf die angezeigte Version oder bestätige deine letzte Vorschau innerhalb von zehn Minuten mit <code>/punish-update confirm</code>. Ändert sich das Angebot, prüfe die neue Vorschau.</li>
+      <li><code>apply confirm</code> wählt bei Ausführung direkt das neueste zulässige Release. Nutze diesen Weg nur, wenn du diese Auswahl beabsichtigst. Auch bei gleicher Proxy-Version kann die Verteilung an ältere Bridges erneut starten.</li>
+      <li><code>status</code> zeigt die letzte Abfrage, den Proxy-Auftrag, den Start-Hook und die Meldungen der Backends. Vergleiche je Server die geladene Version, die Variante und die Vormerkung. Eine Quittung bestätigt die Ablage. Die Aktivierung lässt sich erst nach dem Neustart prüfen.</li>
+      <li>Bei fehlender Antwort oder einem Versandfehler versucht der Proxy die Zustellung bis zu dreimal je Sitzung. Bleibt die Verbindung bestehen und kommt nach dem dritten Versuch wieder ein Spieler auf den Server, prüfe <code>status</code> und fordere die Verteilung bei Bedarf erneut an. Bei einer ausdrücklichen Ablehnung zuerst den Update-Ordner und das Bridge-Log prüfen. Eine neue Verbindung löst einen erneuten Abgleich aus.</li>
       <li>Die Backends übernehmen ihre JARs beim nächsten Start aus ihrem Update-Ordner. Auf dem Linux-Proxy übernimmt ein einmalig eingerichteter Start-Hook den Austausch vor Java, auch unter Pelican/Docker. Erst die erfolgreiche Verteilung prüfen, dann neu starten. Einrichtung und Zielordner stehen unter <a href="#/betrieb/updates-einspielen">Updates einspielen</a>.</li>
     </ul>
   </article>
@@ -1838,7 +1845,7 @@ details>div{padding:14px 18px 2px}
   <article data-anchor="punish-delete-ip" class="cmd-card" data-cmd="/punish-delete-ip" data-alias="/psdelete-ip, /psdeleteip" data-perm="punish.deleteip" data-scope="nein">
     <p class="desc">Hebt alle IP-Strafen einer Adresse auf und entfernt die zugehörigen Cache- und History-Daten. Archive, Backups, Exporte und Logs bleiben erhalten.</p>
     <pre data-lang="cmd">/punish-delete-ip &lt;Spieler|IP&gt; [confirm]</pre>
-    <p>Ohne <code>confirm</code> zeigt der Befehl nur den Löschbefehl mit Bestätigung an. Erst <code>/punish-delete-ip &lt;Spieler|IP&gt; confirm</code> entfernt die Daten.</p>
+    <p>Rufe den Befehl zuerst ohne <code>confirm</code> auf. Bestätige die Vorschau einmalig innerhalb von 60 Sekunden mit <code>/punish-delete-ip &lt;Spieler|IP&gt; confirm</code>. Ändern sich die betroffenen Daten, beginne mit einer neuen Vorschau.</p>
     <p>Gespeicherte IP-Banns, IP-Mutes und IP-Timeouts aller Scopes werden entfernt, die gespeicherte IP wird auf „unbekannt“ gesetzt und die IP-Historie im Spieler-Cache sowie die IP-bezogenen History-Einträge (z.&nbsp;B. <code>BAN_IP</code>, <code>IP_MUTE</code>, <code>IP_TIMEOUT</code>) werden gelöscht. Der spielerbezogene Verlauf bleibt bestehen. Das System nennt danach Banns, Mutes, Timeouts und Cache-Einträge. Mehr unter <a href="#/datenschutz">Datenschutz</a>.</p>
   </article>
 </section>
@@ -2051,29 +2058,29 @@ details>div{padding:14px 18px 2px}
   <p>Die Backends müssen bereits in der <code>velocity.toml</code> des Proxys registriert sein. Notiere dir ihre Namen: Jeder Name identifiziert später das passende Backend und sein Secret. Ein Backend ist ein Minecraft-Server hinter Velocity, etwa <code>lobby</code> oder <code>survival</code>.</p>
 
   <h2 data-anchor="schritt-1-jars-einspielen">Schritt 1: JARs einspielen</h2>
-  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.4">Release v4.6.4</a> herunter. Es enthält die drei JARs und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden JARs jeweils in deren <code>plugins/</code>-Ordner:</p>
+  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.0">Release v4.7.0</a> herunter. Es enthält die drei JARs und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden JARs jeweils in deren <code>plugins/</code>-Ordner:</p>
   <div class="tbl"><table>
     <thead><tr><th scope="col">JAR</th><th scope="col">Ziel</th><th scope="col">Server</th></tr></thead>
     <tbody>
-      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.4/PunishSystem-v4.6.4-velocity.jar"><code>PunishSystem-v4.6.4-velocity.jar</code></a></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
-      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.4/PunishSystem-v4.6.4-bridge.jar"><code>PunishSystem-v4.6.4-bridge.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
-      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.4/PunishSystem-v4.6.4-bridge-1.21.jar"><code>PunishSystem-v4.6.4-bridge-1.21.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
+      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.7.0/PunishSystem-v4.7.0-velocity.jar"><code>PunishSystem-v4.7.0-velocity.jar</code></a></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
+      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.7.0/PunishSystem-v4.7.0-bridge.jar"><code>PunishSystem-v4.7.0-bridge.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
+      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.7.0/PunishSystem-v4.7.0-bridge-1.21.jar"><code>PunishSystem-v4.7.0-bridge-1.21.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
     </tbody>
   </table></div>
   <p>Installiere auf jedem Backend <strong>genau eine</strong> der beiden Bridge-Varianten. Alle verwendeten JARs müssen aus demselben Release stammen.</p>
 
 
   <h2 data-anchor="download-pruefen">Downloads mit SHA-256 prüfen</h2>
-<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.6.4/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
-<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.6.4-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
+<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.7.0/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
+<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.7.0-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
 <h3 data-anchor="windows-powershell">Windows PowerShell</h3>
-<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.6.4-velocity.jar
+<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.7.0-velocity.jar
 Get-Content -LiteralPath .\SHA256SUMS.txt</pre>
 <h3 data-anchor="linux">Linux</h3>
-<pre data-lang="shell">sha256sum PunishSystem-v4.6.4-velocity.jar
+<pre data-lang="shell">sha256sum PunishSystem-v4.7.0-velocity.jar
 cat SHA256SUMS.txt</pre>
 <h3 data-anchor="macos">macOS</h3>
-<pre data-lang="shell">shasum -a 256 PunishSystem-v4.6.4-velocity.jar
+<pre data-lang="shell">shasum -a 256 PunishSystem-v4.7.0-velocity.jar
 cat SHA256SUMS.txt</pre>
 <p>Installiere die Datei erst, wenn ihr Hash genau übereinstimmt. Prüfsummen erkennen abweichende Dateien; die Liste muss aus derselben vertrauenswürdigen Release-Quelle stammen.</p>
 <h2 data-anchor="schritt-2-einmal-starten-und-konfiguration-anlegen">Schritt 2: Erster Start</h2>
@@ -2106,7 +2113,7 @@ cat SHA256SUMS.txt</pre>
   <ul>
     <li>Für eine entfernte Datenbank <code>use-ssl: true</code> setzen. MySQL muss TLS anbieten; die Verbindung wird verschlüsselt, die Serveridentität dabei aber nicht geprüft. <code>use-ssl: false</code> ist für eine lokale Datenbank vorgesehen.</li>
     <li><code>pool-max</code> ist die Größe des Verbindungs-Pools. Der Standardwert 10 reicht für übliche Netzwerke.</li>
-    <li><code>migration-beim-start: true</code> übernimmt vorhandene YAML-Daten in eine leere Datenbank. Eine unterbrochene Migration wird beim nächsten Start fortgesetzt und auf Vollständigkeit geprüft.</li>
+    <li><code>migration-beim-start: true</code> übernimmt YAML-Daten in eine leere Datenbank. Nach einem Abbruch muss der bisherige Teilbestand noch zu den Quellen passen. Hinweise zum <a href="#/speicher">sicheren Wiederanlauf</a> beachten.</li>
   </ul>
   <h3 data-anchor="variante-b-yaml">Variante B: YAML</h3>
   <p>Ohne MySQL ändere nur <code>typ</code> im vorhandenen <code>speicher</code>-Abschnitt. Die übrigen Einstellungen können stehen bleiben:</p>
@@ -2257,7 +2264,7 @@ punish-version</pre>
       <tr><td>Servername oder Tunnel-Secret einer Bridge</td><td>Die betroffene Bridge neu starten. Den passenden Eintrag auf dem Proxy aktualisieren und dort <code>/punish-reload</code> ausführen.</td></tr>
       <tr><td>Nur <code>netzwerk.bridge-secrets</code> auf dem Proxy</td><td><code>/punish-reload</code> auf dem Proxy; die Bridge muss dasselbe gültige Secret bereits verwenden.</td></tr>
       <tr><td>Lokale Chatfilter-Einstellungen der Bridge</td><td>Bridge-Neustart oder ein vom Proxy ausgelöster Reload. <code>laufzeit-filter</code> und <code>laufzeit-ki</code> bleiben als gespeicherte Übersteuerungen erhalten.</td></tr>
-      <tr><td>Modell oder Vokabular des Chatfilters</td><td>Nach manuellem Austausch den Proxy neu starten, dann bei Bedarf <code>/chatfilter sync</code>. Die vollständige Anleitung steht unter <a href="#/chatfilter/einrichten">Chatfilter einrichten</a>.</td></tr>
+      <tr><td>Modell oder Vokabular des Chatfilters</td><td>Beide Dateien zusammen austauschen und <code>/chatfilter sync</code> aufrufen. Die vollständige Anleitung steht unter <a href="#/chatfilter/einrichten">Chatfilter einrichten</a>.</td></tr>
     </tbody>
   </table></div>
   <div class="callout"><div><span class="ttl">Daten statt Einstellungen</span><p>Strafen und History liegen bei YAML-Speicherung im Unterordner <code>data/</code> des Proxy-Datenordners. Das Protokoll <code>punish_log.txt</code> rotiert bei 10 MiB; PunishSystem behält fünf zusätzliche Dateien (<code>punish_log.1.txt</code> bis <code>punish_log.5.txt</code>).</p></div></div>
@@ -2349,8 +2356,8 @@ punish-version</pre>
       <tr><td><code>reports.uebernahme-timeout-minuten</code></td><td><code>0</code></td><td>0 bis 10080 Minuten. 0 deaktiviert die automatische Freigabe übernommener Reports.</td></tr>
       <tr><td><code>reports.max-offen-pro-reporter</code></td><td><code>3</code></td><td>1 bis 50; andere Werte werden auf die nächste Grenze gesetzt.</td></tr>
       <tr><td><code>reports.duplikat-sperre-minuten</code></td><td><code>10</code></td><td>0 bis 1440 Minuten. 0 deaktiviert das Zeitfenster für denselben Reporter und dasselbe Ziel.</td></tr>
-      <tr><td><code>speicher.mysql.port</code></td><td><code>3306</code></td><td>1 bis 65535; ungültige Werte werden zu 3306.</td></tr>
-      <tr><td><code>speicher.mysql.pool-max</code></td><td><code>10</code></td><td>1 bis 20 Verbindungen; ungültige Werte werden zu 10.</td></tr>
+      <tr><td><code>speicher.mysql.port</code></td><td><code>3306</code></td><td>1 bis 65535. Andere 32-Bit-Ganzzahlen führen zum Standardport.</td></tr>
+      <tr><td><code>speicher.mysql.pool-max</code></td><td><code>10</code></td><td>1 bis 20 Verbindungen. Andere 32-Bit-Ganzzahlen führen zum Standardwert. Zahlen außerhalb des vorzeichenbehafteten 32-Bit-Bereichs verhindern das Laden beider Einstellungen.</td></tr>
       <tr><td><code>datenschutz.ip-aufbewahrung-tage</code></td><td><code>90</code></td><td>1 bis 3650 Tage; andere Werte werden zu 90. Das ist keine Löschfrist für Spielerakten.</td></tr>
       <tr><td><code>update.intervall-minuten</code></td><td><code>60</code></td><td>0 bis 10080 Minuten; auf diesen Bereich begrenzt. 0 schaltet die periodische Prüfung aus.</td></tr>
       <tr><td><code>vpn-schutz.intervall-minuten</code></td><td><code>360</code></td><td>5 bis 10080 Minuten. Nach einem Downloadfehler wird nach fünf Minuten erneut versucht.</td></tr>
@@ -2504,7 +2511,7 @@ offline-resolution:
   untimeout-all: true
 history:
   eintraege-pro-seite: 10</pre>
-      <p>Mit <code>true</code> verlangt der jeweilige Massenbefehl ein <code>confirm</code>; ungültige Werte gelten als <code>true</code>. <code>eintraege-pro-seite</code> legt fest, wie viele Zeilen eine History-Seite zeigt.</p>
+      <p>Mit <code>true</code> braucht der jeweilige Massenbefehl eine <a href="#/befehle-massen/so-funktioniert-die-bestaetigung">persönliche Vorschau und Bestätigung</a>. Ungültige Werte gelten als <code>true</code>. <code>eintraege-pro-seite</code> legt fest, wie viele Zeilen eine History-Seite zeigt.</p>
     </div>
   </details>
 
@@ -2663,7 +2670,7 @@ history:
   intervall-minuten: 60
   bestaetigung-fuer-apply: true</pre>
       <p><code>github-repository</code> ist das öffentliche Repository im Format <code>Besitzer/Repository</code>. <code>channel</code> wählt <code>Release</code> (nur stabile Versionen), <code>Beta</code> oder <code>Snapshot</code> (auch Vorabversionen). Die früheren Schlüssel <code>hangar-author</code> und <code>hangar-slug</code> werden nicht mehr ausgewertet. Ein veröffentlichter Release enthält alle drei JARs und <code>SHA256SUMS.txt</code>.</p>
-      <p><code>auto-check-beim-start</code> und <code>intervall-minuten</code> steuern nur Hinweise im Proxy-Log, keinen Download; <code>0</code> schaltet den periodischen Check ab. <code>bestaetigung-fuer-apply: true</code> verlangt <code>apply confirm</code>. Nach dem Download übernimmt ein Backend die verteilte Bridge beim nächsten Start aus seinem Update-Ordner. Auf einem Linux-Proxy ersetzt der eingerichtete Start-Hook die vorgemerkte Proxy-JAR vor dem Java-Start. Ohne Hook oder erfolgreiche Verteilung bleibt der manuelle Austausch bei gestopptem Server.</p>
+      <p><code>auto-check-beim-start</code> und <code>intervall-minuten</code> steuern nur Hinweise im Proxy-Log, keinen Download; <code>0</code> schaltet den periodischen Check ab. <code>bestaetigung-fuer-apply: true</code> aktiviert die persönliche Vorschau für <code>apply</code>. Nach dem Download übernimmt ein Backend die verteilte Bridge beim nächsten Start aus seinem Update-Ordner. Auf einem Linux-Proxy ersetzt der eingerichtete Start-Hook die vorgemerkte Proxy-JAR vor dem Java-Start. Ohne Hook oder erfolgreiche Verteilung bleibt der manuelle Austausch bei gestopptem Server.</p>
       <p>Zustände und alle Schlüssel stehen unter <a href="#/config-updates">Update-Konfiguration</a>; der Ablauf unter <a href="#/betrieb/updates-einspielen">Updates einspielen</a>.</p>
     </div>
   </details>
@@ -3004,7 +3011,8 @@ limits:
   ban-max-minuten: 525600          # Max. 1 Jahr Bann
   # Geteilte IPs (Proxy/NAT/CGNAT): Ab wie vielen betroffenen Online-Spielern
   # warnt (Chat-Hinweis), blockt (Abbruch) bzw. eine Bestätigung verlangt wird.
-  # Bestätigung: /ban-ip &lt;IP&gt; confirm [Dauer] [Grund] (gilt für alle IP-Befehle).
+  # Rufe den Befehl zuerst ohne confirm auf. Bestätige die unveränderte Vorschau
+  # mit demselben Konto innerhalb von 60 Sekunden, etwa /ban-ip &lt;IP&gt; confirm 7d Grund.
   # bestaetigung-ab &lt;= 0 schaltet die Bestätigungspflicht aus.
   ip-geteilt-warn-ab: 4
   ip-geteilt-block-ab: 11
@@ -3014,7 +3022,9 @@ limits:
 # Bei Massen-Befehlen (z. B. /ban-all oder /kick-all) wird nach einer
 # Bestätigung gefragt, um versehentliche Aktionen zu vermeiden.
 bestaetigungen:
-  # Wenn true: System fragt nach Bestätigung (/ban-all confirm Grund)
+  # Bei true zuerst die Vorschau aufrufen, etwa /ban-all 7d Raid.
+  # Mit demselben Konto innerhalb von 60 Sekunden einmal bestätigen.
+  # Beispiel /ban-all 7d confirm Raid. Bei geänderten Zielen neu beginnen.
   pardon-all: true
   kick-all: true
   ban-all: true
@@ -3144,7 +3154,8 @@ alt-wache:
 # Beispiel: "https://example.org/vpn-hilfe". Leer oder ungültig blendet sie aus.
 # Cache: &lt;Proxy-Datenordner&gt;/vpn-blocklisten/ (letzter gültiger Stand je URL).
 # Ohne gültige Listen bleiben Logins erlaubt. Downloadfehler behalten den Cache;
-# Wiederholung nach spätestens 5 Minuten, regulär alle 360 Minuten (6 Stunden).
+# Nach einem Fehler wird die Quelle fünf Minuten nach Ende des Durchlaufs wieder fällig.
+# Die Wartung prüft die Fälligkeit einmal pro Minute. Reguläres Intervall sind 360 Minuten (6 Stunden).
 # intervall-minuten: 5-10080. Änderungen mit /punish-reload übernehmen.
 # quellen: max. 32 direkte HTTPS-URLs von raw.githubusercontent.com und die
 # feste Netify-Beispielliste für Hide.me. Die neun mitgelieferten CSV-URLs
@@ -3216,7 +3227,10 @@ bann-unban-antrag:
 # channel: Release (nur stabile Releases), Beta oder Snapshot (auch Vorabversionen).
 # auto-check-beim-start: meldet beim Start im Log, falls ein Update verfügbar ist.
 # intervall-minuten: steuert den periodischen Hinweis-Check im Proxy (kein Auto-Download).
-# bestaetigung-fuer-apply: true = /punish-update apply verlangt ... apply confirm.
+# Der regelmäßige Hinweis läuft auch bei ausgeschaltetem Startcheck. 0 deaktiviert ihn.
+# Bei bestaetigung-fuer-apply: true zeigt /punish-update apply die persönliche Vorschau.
+# /punish-update confirm bestätigt sie für zehn Minuten. /punish-update apply confirm
+# wählt direkt das bei der Ausführung neueste zulässige Release.
 # Nach apply: Verteilung mit /punish-update status prüfen, dann Backends + Proxy neustarten.
 #   Backends: Der Server übernimmt die JAR automatisch aus seinem konfigurierten Update-Ordner.
 #   Proxy unter Linux/Pelican: Einmalig vor den bisherigen Java-Startbefehl setzen:
@@ -3538,7 +3552,8 @@ netzwerk:
 # regulären Serverstart. Der Server wird nicht automatisch neu gestartet.
 # Bei der ersten Umstellung diese Version einmalig manuell auf jeder Bridge installieren.
 # false: keine eigenen Downloads; die Verteilung durch den Proxy bleibt verfügbar.
-# intervall-minuten: 0 prüft nur einmal beim Start, sonst 1 bis 10080 Minuten.
+# Bei 0 erfolgt eine Prüfung beim Start und nach einer Änderung der Update-Einstellungen.
+# Für regelmäßige Prüfungen 1 bis 10080 Minuten wählen. Ein Reload übernimmt Änderungen.
 # Dieser Abschnitt wird beim Proxy-Text-Sync nicht überschrieben.
 backend-update:
   auto-download: true
@@ -3650,7 +3665,7 @@ rang-gewicht:
   <p>War ein Teammitglied offline, als Straf-Meldungen ankamen, holt es sie beim nächsten Join nach: mit Kopfzeile (Anzahl seit der Abwesenheit) und <code>[Verpasst]</code>-Markierung pro Meldung. Das gilt nur für Spieler mit <code>punish.message.all-punishes</code>. Einträge, die älter als 90 Tage sind, entfernt der Proxy.</p>
   <pre data-lang="yaml">broadcasts:
   verpasst: { aktiv: true, kopf: "... %anzahl% ...", prefix: "[Verpasst] " }</pre>
-  <p>Mit <code>aktiv: false</code> bleibt die Nachsendung aus.</p>
+  <p>Mit <code>aktiv: false</code> bleibt die Nachsendung aus. Meldungen zu IP-Strafen und Chatfilter-Treffern werden nur live verteilt. Ein kurzer Verbindungsabbruch vor dem Versand verschiebt den Zustellstand nicht. Nach einem Prozessabbruch können bereits versandte Teile einer unvollständigen Zustellung erneut erscheinen.</p>
 
   <h2 data-anchor="vorlagen-pruefen">Texte ändern und prüfen</h2>
   <p>Die YAML-Beispiele auf dieser Seite sind Ausschnitte. Bearbeite den vorhandenen Schlüssel im vorhandenen Abschnitt und erhalte alle übrigen Nachrichten. Ein zweiter gleichnamiger Hauptabschnitt ist kein zusätzlicher Nachrichtensatz. Texte mit Sonderzeichen setzt du in Anführungszeichen; in einfachen YAML-Anführungszeichen wird ein enthaltenes einfaches Anführungszeichen verdoppelt.</p>
@@ -3719,8 +3734,8 @@ gui:
       <tr><td><code>github-repository</code></td><td><code>thelightrixx/PunishSystem</code></td><td>Öffentliches GitHub-Repository mit allen drei JARs und SHA256SUMS.txt je Release.</td></tr>
       <tr><td><code>channel</code></td><td><code>Release</code></td><td><code>Release</code> beschränkt die Prüfung auf stabile Veröffentlichungen. Jeder andere Wert bezieht auch Vorabversionen ein; eigene Kanalnamen filtert das Plugin nicht.</td></tr>
       <tr><td><code>auto-check-beim-start</code></td><td><code>true</code></td><td>Hinweisprüfung nach dem Start, kein automatischer Download oder Neustart.</td></tr>
-      <tr><td><code>intervall-minuten</code></td><td><code>60</code></td><td>0 bis 10080 Minuten. 0 deaktiviert die periodische Prüfung; Werte werden auf den Bereich begrenzt.</td></tr>
-      <tr><td><code>bestaetigung-fuer-apply</code></td><td><code>true</code></td><td>Verlangt die ausdrückliche Eingabe apply confirm zum Bereitstellen des Updates.</td></tr>
+      <tr><td><code>intervall-minuten</code></td><td><code>60</code></td><td>0 bis 10080 Minuten. Das Intervall läuft unabhängig von der Prüfung beim Start. Setze es auf 0, um regelmäßige Anfragen auszuschalten. Ein Reload übernimmt den neuen Wert.</td></tr>
+      <tr><td><code>bestaetigung-fuer-apply</code></td><td><code>true</code></td><td>Zeigt bei <code>apply</code> eine persönliche Vorschau. <code>confirm</code> bestätigt diese Auswahl. <code>apply confirm</code> beauftragt direkt die neueste zulässige Version.</td></tr>
     </tbody>
   </table></div>
   <h2 data-anchor="standard">Standardabschnitt</h2>
@@ -3732,18 +3747,18 @@ gui:
   bestaetigung-fuer-apply: true</pre>
   <h2 data-anchor="backend-download">Backend-Download ohne Spieler</h2>
   <p>Ab v4.5.3 prüft jede laufende Bridge beim Start und standardmäßig alle 60 Minuten stabile GitHub Releases. Sie lädt ausschließlich ihre eigene Variante (<code>bridge</code> oder <code>bridge-1.21</code>), prüft SHA-256 und legt die JAR im Update-Ordner des Servers ab (Standard <code>plugins/update/</code>). Die laufende JAR bleibt bis zum nächsten regulären Start erhalten. Ein bereits gültig vorgemerktes Update wird nicht erneut heruntergeladen.</p>
-  <p>Diese Einstellungen gehören auf jedes Backend in <code>plugins/PunishSystemBridge/config/general.yml</code>. Der Proxy-Text-Sync überschreibt sie nicht. Nach lokalen Änderungen das Backend regulär neu starten.</p>
+  <p>Ändere diese Werte auf jedem Backend in <code>plugins/PunishSystemBridge/config/general.yml</code>. Der Proxy-Textabgleich erhält sie. Eine verbundene Bridge übernimmt Änderungen beim Reload. Prüfe bei fehlender Verbindung nach einem regulären Neustart das Backend-Log.</p>
   <pre data-lang="yaml">backend-update:
   auto-download: true
   github-repository: "thelightrixx/PunishSystem"
   intervall-minuten: 60</pre>
-  <p><code>auto-download: false</code> schaltet eigene Downloads ab; der bestätigte Update-Push vom Proxy bleibt verfügbar. <code>intervall-minuten: 0</code> prüft nur einmal beim Start; sonst gilt 1 bis 10080 Minuten. Es werden ausschließlich stabile Releases übernommen. Das Backend braucht ausgehenden HTTPS-Zugriff auf GitHub und dessen Downloadserver. Es öffnet keinen zusätzlichen Port und startet sich nicht selbst neu.</p>
+  <p><code>auto-download: false</code> schaltet eigene Downloads ab; der bestätigte Update-Push vom Proxy bleibt verfügbar. Mit <code>intervall-minuten: 0</code> prüft die Bridge beim Start und nach einer Änderung der Update-Einstellungen. Für regelmäßige Prüfungen gelten 1 bis 10080 Minuten. Es werden ausschließlich stabile Releases übernommen. Das Backend braucht ausgehenden HTTPS-Zugriff auf GitHub und dessen Downloadserver. Es öffnet keinen zusätzlichen Port und startet sich nicht selbst neu.</p>
   <p>Backend-Downloads und die Freigabe am Proxy sind unabhängig. Den Proxy zeitnah auf denselben Stand bringen. Eine erfolgreiche Vormerkung steht im Backend-Log; wiederholte identische Abruffehler werden erst nach Erholung oder einer geänderten Fehlermeldung erneut protokolliert.</p>
   <h2 data-anchor="zustand">Gefunden, vorbereitet, aktiv: drei Zustände</h2>
   <div class="tbl"><table>
     <thead><tr><th scope="col">Zustand</th><th scope="col">Was ist belegt?</th><th scope="col">Nächster Schritt</th></tr></thead>
     <tbody>
-      <tr><td>Neuere Version gefunden</td><td>Die Versionsprüfung hat ein geeignetes Release ermittelt.</td><td>Zielversion lesen, Bestand sichern und apply confirm ausführen.</td></tr>
+    <tr><td>Neuere Version gefunden</td><td>Die Versionsprüfung hat ein geeignetes Release ermittelt.</td><td>Zielversion lesen, Bestand sichern und persönliche Vorschau bestätigen.</td></tr>
       <tr><td>Dateien vorbereitet</td><td>Die Downloads wurden geprüft und zur Übernahme abgelegt. Die laufende Version ist noch dieselbe.</td><td>Backend-Quittungen oder die HTTPS-Vormerkung im Backend-Log und den Proxy-Start-Hook prüfen.</td></tr>
       <tr><td>Server regulär neu gestartet</td><td>Der Update-Ordner beziehungsweise Proxy-Hook konnte die vorgemerkte JAR übernehmen.</td><td>Die tatsächlich laufenden Versionen auf Proxy und jedem Backend mit punish-diagnostics vergleichen.</td></tr>
     </tbody>
@@ -3799,6 +3814,7 @@ gui:
         <li><code>vocab.txt</code> lädt der Proxy bei Bedarf im Hintergrund von HuggingFace (nur bei aktivem Chatfilter, der Start wartet nicht). Weicht der SHA ab, steht ein Fehler im Log und die Datei wird verworfen; ein fehlendes Modell bleibt dann inaktiv.</li>
         <li>Das Modell lädt er nur automatisch, wenn <code>chatfilter.modell-url</code> in der Proxy-<code>general.yml</code> gesetzt ist. Die Datei muss zur vom Plugin erwarteten Prüfsumme passen; abweichende Dateien werden verworfen. Ohne Downloadadresse die passenden Modelldateien manuell im oben genannten Ordner ablegen.</li>
       </ul>
+      <p>Stoppe den Proxy, bevor du ein vorhandenes Modell austauschst. <code>scripts/chatfilter-modell-laden.ps1</code> prüft die Dateien vor dem Austausch und verwendet das Standardvokabular. Lege ein eigenes Modell mit seinem passenden Vokabular gemeinsam von Hand ab. Falls auch die Rückkehr zum vorherigen Stand scheitert, sichere den gemeldeten Zwischenordner und stelle beide Dateien gemeinsam wieder her. Starte den Proxy erst danach und prüfe den Abgleich auf den Bridges.</p>
       <p>Fehlt das Modell, läuft nur die Wortliste. Fehlt die Wortliste, läuft nur die KI.</p>
       <p>Die mitgelieferte ONNX-Laufzeit unterstützt Linux und Windows auf x64. Auf Linux ARM64 (AArch64) und macOS fehlt die native Bibliothek in beiden Bridge-JARs. Stelle die Filterkanäle dort auf die Wortliste um.</p>
       <p>Andere Plugins mit einer abweichenden ONNX-Runtime können das Laden des KI-Modells verhindern. Bei solchen Ladefehlern die betroffenen Plugins auf Kompatibilität prüfen.</p>
@@ -3810,7 +3826,7 @@ gui:
       <p>Im selben Abschnitt <code>chatfilter</code> der Proxy-<code>general.yml</code> werden <code>fenster-minuten</code> und <code>staffel</code> eingetragen.</p>
     </li>
     <li><strong>Neu laden</strong>
-      <p>Auf dem Proxy <code>/punish-reload</code> ausführen, damit Filterregeln und Wortliste neu verteilt werden. Der Modellbestand wird beim Proxy-Start geladen; nach dem manuellen Ersetzen von Modell oder Vokabular den Proxy neu starten und bei Bedarf <code>/chatfilter sync</code> ausführen. Im Log stehen <code>Modell-Sync bereit</code> oder <code>Modell-Sync inaktiv</code>. Auf der Bridge wird ein laufender Filter erst nach erfolgreichem Aufbau des Ersatzes getauscht.</p>
+      <p>Auf dem Proxy <code>/punish-reload</code> ausführen, damit Filterregeln und Wortliste neu verteilt werden. Ersetze Modell und Vokabular gemeinsam. Bei eingeschaltetem Modellabgleich liest der Proxy beide Dateien beim Reload und bei <code>/chatfilter sync</code> neu ein. Der Reload verteilt Änderungen, der manuelle Abgleich fordert den Versand auch für ein unverändertes Paar an. Im Log stehen <code>Modell-Sync bereit</code> oder <code>Modell-Sync inaktiv</code>. Prüfe die Rückmeldungen der einzelnen Bridges. Jede Bridge lädt das Paar zur Probe und wertet einen Testtext aus. Bei fehlender ONNX-Laufzeit oder fehlerhaftem Modell lehnt sie die Lieferung ab und behält ihre bisherigen Dateien. Ein laufender Filter bleibt auch bei einer unlesbaren Wortliste aktiv. Eine lesbare leere Wortliste entfernt dagegen alle Einträge.</p>
     </li>
   </ol>
 
@@ -4103,14 +4119,15 @@ chatfilter:
       <tr><td><code>%punish_verstoss_anzahl%</code></td><td>Anzahl der Verstöße</td></tr>
       <tr><td><code>%punish_verstoss_punkte%</code>, <code>%punish_verstoss_stufe%</code></td><td>Aktuelle Verstoß-Punkte und Stufe</td></tr>
       <tr><td><code>%punish_warns%</code>, <code>%punish_warns_last_reason%</code></td><td>Anzahl aktiver Verwarnungen, Grund der letzten</td></tr>
-      <tr><td><code>%punish_notes%</code>, <code>%punish_history_count%</code></td><td>Anzahl der Notizen, Einträge im Verlauf (höchstens 500)</td></tr>
+      <tr><td><code>%punish_notes%</code>, <code>%punish_history_count%</code></td><td>Anzahl der Notizen und der geladenen Verlaufseinträge ohne Archiv</td></tr>
+      <tr><td><code>%punish_data_status%</code>, <code>%punish_data_age_seconds%</code></td><td>Aktualität der Antwort und Alter in Sekunden. Bei fehlenden Daten bleibt das Alter leer.</td></tr>
       <tr><td><code>%punish_reports%</code></td><td>Offene Reports gegen den Spieler</td></tr>
       <tr><td><code>%punish_reports_offen%</code></td><td>Alle offenen Reports im Netzwerk</td></tr>
     </tbody>
   </table></div>
   <h2 data-anchor="aktualisierung-und-fremde-spieler">Wann Werte aktualisiert werden</h2>
-  <p>Gibt es nichts anzuzeigen, liefern die Restdauer-Platzhalter <code>-</code> (Sekunden <code>-1</code>), bei einer dauerhaften Strafe steht dort <code>Permanent</code> (in der Sekunden-Variante <code>permanent</code>). Zähler zeigen <code>0</code>, <code>%punish_status%</code> zeigt <code>clean</code>. Mit <code>:Name</code> lassen sich fremde Spieler abfragen, zum Beispiel <code>%punish_muted:Notch%</code>. Dafür ist <code>punish.status</code> nötig. Beim nächsten Abruf nach 30 Sekunden stößt die Bridge im Hintergrund eine Aktualisierung an. Bis zur Antwort bleiben die bisherigen Werte verfügbar; beim allerersten Aufruf stehen kurz die Fallback-Werte.</p>
-  <p>Zeitstrafen werden anhand ihres Ablaufzeitpunkts sofort als inaktiv angezeigt, auch wenn die nächste Proxy-Antwort noch aussteht. Manuelle Aufhebungen erscheinen mit der nächsten Aktualisierung.</p>
+  <p>Bei einer gültigen Antwort ohne aktive Strafen zeigt <code>%punish_status%</code> den Wert <code>clean</code>. Inaktive Restzeiten erscheinen als <code>-</code> oder <code>-1</code> Sekunden. Dauerhafte Strafen zeigen <code>Permanent</code> oder in der Sekundenvariante <code>permanent</code>. Für fremde Spieler hängst du <code>:Name</code> an, etwa <code>%punish_muted:Notch%</code>. Dazu brauchst du <code>punish.status</code>.</p>
+  <p>Der erste Abruf startet eine Abfrage. Bis eine gültige Antwort vorliegt, bleiben die Fachwerte leer und der Datenstatus lautet <code>unavailable</code>. Eine Antwort ist 30 Sekunden lang <code>fresh</code>. Danach löst ein Abruf eine Aktualisierung aus und der Altwert ist als <code>stale</code> gekennzeichnet. Bei ausbleibender Antwort verschwindet er nach 120 Sekunden, bei Ablehnung sofort. Zeitstrafen laufen auch währenddessen nach ihrer Frist ab.</p>
   <pre data-lang="text">Mute: %punish_mute_rest%
 Verstöße: %punish_verstoss_punkte%</pre>
 </section>
@@ -4152,17 +4169,19 @@ Verstöße: %punish_verstoss_punkte%</pre>
       <p>Die Bridges brauchen keine Zugangsdaten. Sie halten Strafen nur im RAM-Cache und erhalten sie per Sync vom Proxy. Einen <code>speicher</code>-Abschnitt in ihrer <code>general.yml</code> liest die Bridge nicht.</p>
     </li>
     <li><strong>Neu starten</strong>
-      <p>Starte den Proxy neu. Bei leerer Datenbank und <code>migration-beim-start: true</code> übernimmt PunishSystem Spieler- und IP-Strafen einschließlich Freezes, Warns, Verstößen, Notizen, Reports samt Zähler, History samt Archiv, Spieler-Cache und verpassten Broadcasts samt Cursor. Unterbrochene Migrationen setzen beim nächsten Start fort und prüfen den importierten Bestand. Die YAML-Dateien bleiben als alter Stand liegen; einen automatischen Rückweg zu YAML gibt es nicht.</p>
+      <p>Bei leerer Zieldatenbank und <code>migration-beim-start: true</code> übernimmt der Proxy Spieler- und IP-Strafen, Freezes, Warnungen, Verstöße, Notizen, Reports, Zähler, den Verlauf samt Archiv, den Spieler-Cache, verpasste Meldungen mit Zustellstand und Moderationsdaten. Der Import prüft Quellen und Zielbestand vor dem Abschluss. Die YAML-Dateien bleiben erhalten.</p>
+      <p>Bei einem Abbruch das Netzwerk für Spieler geschlossen halten. Prüfe die gemeldete Datei oder Tabelle und den Datenbankzugang. Bewahre die Quelle unverändert auf. Entferne keine Migrationsmarkierung und leere keine Tabellen. Verwende beim nächsten Start denselben zusammengehörigen Stand. Bei widersprüchlichen Daten zuerst eine vollständige Sicherung wiederherstellen.</p>
     </li>
   </ol>
   <div class="callout warn"><div><span class="ttl">Vorher den Proxy-Plugin-Ordner sichern</span><p>Vor der Umstellung <code>plugins/PunishSystemVelocity/</code> vollständig sichern. Im YAML-Betrieb gehören der Ordner <code>data/</code> und die Datei <code>player_cache.yml</code> im Plugin-Ordner zur Sicherung.</p></div></div>
   <div class="callout warn"><div><span class="ttl">TLS für entfernte Datenbanken</span><p><code>use-ssl: true</code> verlangt TLS. Bietet der MySQL-Server kein TLS an, scheitert die Verbindung. Die Verschlüsselung ist erzwungen, die Identität des Datenbankservers wird aber nicht geprüft. <code>use-ssl: false</code> verbindet unverschlüsselt und ist für lokale Datenbanken vorgesehen.</p></div></div>
 
   <h2 data-anchor="wenn-der-proxy-nicht-startet">Wenn der Proxy nicht startet</h2>
-  <p>Mit <code>typ: "mysql"</code> bricht die Plugin-Initialisierung ab, wenn die Datenbank nicht erreichbar ist, das Schema nicht angelegt werden kann oder die Migration scheitert. Velocity selbst läuft dabei weiter, ohne die Strafverwaltung dieses Plugins. Die Konsole nennt die genaue Ursache. <code>pool-max</code> begrenzt die Verbindungen (Standard 10; gültig sind 1 bis 20 – Werte außerhalb dieses Bereichs werden auf 10 zurückgesetzt).</p>
+  <p>Mit <code>typ: "mysql"</code> bricht die Plugin-Initialisierung ab, wenn die Datenbank nicht erreichbar ist, das Schema nicht angelegt werden kann oder die Migration scheitert. Velocity kann dabei ohne Strafverwaltung weiterlaufen. Sperre den Spielerzugang, bis die Diagnose den erwarteten Speicher bestätigt. Für <code>port</code> und <code>pool-max</code> verhindern Zahlen außerhalb von −2147483648 bis 2147483647 das Laden. Korrigiere solche Werte in <code>general.yml</code>.</p>
 
   <h2 data-anchor="beschaedigte-yaml-daten">Beschädigte YAML-Dateien</h2>
-  <p>Beim Laden prüft das Plugin die erwarteten Abschnittstypen. Ist ein Abschnitt falsch aufgebaut, bleibt der bisherige Stand aktiv und das Log nennt die Datei; der Bestand wird nicht als leer übernommen. Beschädigte Einträge bleiben in Quarantäne erhalten, das Log meldet sie. Sichere vor einer Reparatur den Plugin-Ordner.</p>
+  <p>Bei einer beschädigten Datei prüfst du zuerst das Log und sicherst den vollständigen Plugin-Ordner. Ein ungültiger Abschnitt, widersprüchliche Einträge für denselben Schlüssel oder eine nicht lesbare Quelle können den Start verhindern. Behandle einen ausgefallenen Speicher niemals als leeren Bestand. Bewahre auch die gemeldeten Quarantänedateien auf.</p>
+  <p>Beim Neustart kann der Proxy eine unterbrochene YAML-Aktion vor dem Laden zurücknehmen. Entferne dazu keine versteckten Ordner wie <code>.punish-aktion-offen</code>. Sichere auch <code>data/nummern/</code>. Dort bleiben die zuletzt vergebenen Nummern erhalten, selbst wenn eine Liste wieder leer ist.</p>
   <h2 data-anchor="was-bei-proxy-ausfall-gilt">Wenn der Proxy nicht erreichbar ist</h2>
   <p>Ohne Proxy-Kontakt gelten bereits synchronisierte Strafen bis zum Ablauf weiter. Ein Bridge-Neustart leert diesen Cache. Neue Strafen und Änderungen brauchen den Proxy. Vor dem ersten Sync gelten die Startregeln unter <a href="#/fehlerbehebung/die-bridge-kennt-den-proxy-noch-nicht">Fehlerbehebung</a>.</p>
 </section>
@@ -4179,7 +4198,7 @@ Verstöße: %punish_verstoss_punkte%</pre>
   </ul>
 
   <h2 data-anchor="start-hook-fuer-linux-und-pelican-einrichten">Start-Hook für Linux und Pelican einrichten</h2>
-  <p>Wenn du von einer Version vor <code>v4.2.0</code> kommst, aktualisiere alle drei Module einmalig manuell auf <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.4">v4.6.4</a> und starte neu. Der bisherige Updater kann den neuen Ablauf noch nicht ausführen. Beim Start erzeugt der Proxy <code>plugins/update-pending/apply-update.sh</code>.</p>
+  <p>Wenn du von einer Version vor <code>v4.2.0</code> kommst, aktualisiere alle drei Module einmalig manuell auf <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.0">v4.7.0</a> und starte neu. Der bisherige Updater kann den neuen Ablauf noch nicht ausführen. Beim Start erzeugt der Proxy <code>plugins/update-pending/apply-update.sh</code>.</p>
   <p>Der Hook aktualisiert das PunishSystem-Plugin auf dem Velocity-Proxy vor dem Java-Start. Die Velocity-Serversoftware selbst wird dadurch nicht aktualisiert. In einem Netzwerk wird der Hook nur beim Velocity-Proxy eingerichtet; die Backends übernehmen ihre Bridge-Updates über den konfigurierten Server-Update-Ordner.</p>
   <ol class="steps">
     <li><strong>Skript auf dem Proxy prüfen</strong>
@@ -4201,7 +4220,7 @@ Verstöße: %punish_verstoss_punkte%</pre>
   </ol>
   <p>Auf einem Linux-System ohne Pelican dieselbe Ergänzung vor den Java-Befehl im verwendeten Startskript oder Dienst setzen. Mit festen Werten lautet ein vollständiges Beispiel:</p>
   <pre data-lang="shell">sh plugins/update-pending/apply-update.sh java -Xms128M -Xmx1G -jar velocity.jar</pre>
-  <p>Die Beispiele setzen das Hauptverzeichnis des Velocity-Servers als Arbeitsverzeichnis voraus, in dem auch <code>plugins/</code> liegt. Der Hook benötigt <code>sh</code>, <code>sha256sum</code>, <code>cp</code>, <code>mv</code> und <code>rm</code> im Container. Er führt keine Downloads aus, prüft die vorgemerkte Plugin-JAR erneut, sichert die bisherige Plugin-JAR als <code>plugins/update-pending/previous.jar.bak</code> und ersetzt sie vor dem Java-Start. Diese Sicherung enthält nur die vorherige PunishSystem-Plugin-JAR.</p>
+  <p>Die Beispiele setzen das Hauptverzeichnis des Velocity-Servers als Arbeitsverzeichnis voraus, in dem auch <code>plugins/</code> liegt. Der Hook benötigt <code>sh</code>, <code>sha256sum</code>, <code>cp</code>, <code>mv</code> mit Option <code>-T</code>, <code>rm</code>, <code>mkdir</code>, <code>rmdir</code> und <code>dirname</code> im Container. Er führt keine Downloads aus, prüft die vorgemerkte Plugin-JAR erneut, sichert die bisherige Plugin-JAR als <code>plugins/update-pending/previous.jar.bak</code> und ersetzt sie vor dem Java-Start. Diese Sicherung enthält nur die vorherige PunishSystem-Plugin-JAR.</p>
   <ul>
     <li><strong>Skript kann nicht geöffnet werden:</strong> Bei <code>cannot open</code> oder <code>No such file</code> prüfen, ob <code>plugins/update-pending/apply-update.sh</code> im Dateimanager des Proxys vorhanden ist und das Arbeitsverzeichnis stimmt.</li>
     <li><strong>Update-Prüfung schlägt fehl:</strong> Bei einem Prüfsummen- oder Dateifehler startet Java nicht. Die genaue Ursache im Panel-Log prüfen und die vorgemerkte Datei korrigieren.</li>
@@ -4211,13 +4230,14 @@ Verstöße: %punish_verstoss_punkte%</pre>
 
   <h2 data-anchor="updates-einspielen">Updates einspielen</h2>
   <p><code>/punish-update check</code> prüft GitHub Releases aus <code>update.github-repository</code> (Standard <code>thelightrixx/PunishSystem</code>). Für stabile Updates <code>update.channel</code> in der <code>general.yml</code> des Proxys auf <code>Release</code> setzen und mit <code>/punish-reload</code> neu laden. <code>Beta</code> und <code>Snapshot</code> beziehen Vorabversionen ein, sofern die Quelle sie anbietet. Bei gleicher Version entscheidet die Buildnummer. Ein Release muss alle drei JARs und <code>SHA256SUMS.txt</code> enthalten.</p>
-  <p>Proxy und alle Bridges gemeinsam auf dieselbe neue Version aktualisieren und regulär neu starten. Protokoll v8 tauscht keine Aktionen mit älteren Versionen aus; den gemeinsamen Neustart deshalb planen. Laufende Backends ab v4.5.3 können die passende stabile Bridge-Version bereits ohne Spieler herunterladen. Im Backend-Log die Meldung <code>per HTTPS für den nächsten Neustart vorgemerkt</code> abwarten und das Backend anschließend regulär neu starten. Die lokalen Schalter stehen unter <a href="#/config-updates/backend-download">Backend-Download ohne Spieler</a>.</p>
+  <p>Plane ein gemeinsames Wartungsfenster für Proxy und Bridges. Der Kanal verwendet Protokoll v8. Ältere v8-Versionen kennen einige neue Meldungen und die Bestätigung von Menüaktionen noch nicht. Verwende die Menüs erst wieder, wenn beide Seiten aktualisiert sind. Backends ab v4.5.3 können bei aktivierter Automatik die passende stabile Bridge auch ohne Spieler laden. Prüfe die Meldung <code>per HTTPS für den nächsten Neustart vorgemerkt</code> im Backend-Log. Die lokalen Schalter stehen unter <a href="#/config-updates/backend-download">Backend-Download ohne Spieler</a>.</p>
   <ol class="steps">
     <li><strong>Update prüfen und bereitstellen</strong>
       <pre data-lang="cmd">/punish-update check
-/punish-update apply confirm
+/punish-update confirm
 /punish-update status</pre>
-      <p><code>apply confirm</code> lädt und prüft alle drei JARs und verteilt die passende Variante an erreichbare Bridges. Die Verteilung läuft asynchron. Prüfe vor dem Neustart für jedes Backend eine erfolgreiche Transferquittung und <code>Proxy-Start-Hook=aktiv</code>. Eine Quittung bestätigt die vorgemerkte Datei, noch nicht die laufende Version. Derselbe Befehl stößt die Backend-Verteilung erneut an, wenn der Proxy bereits aktuell ist. Ein leerer Server ab v4.5.3 lädt seine Bridge unabhängig davon direkt von GitHub; dort die Vormerkung im Backend-Log prüfen. Mit aktiviertem Direkttunnel ab v4.6.0 verteilt auch der Proxy ohne Spieler.</p>
+      <p>Bestätige die eigene Vorschau mit <code>confirm</code>. Hat sich das Angebot geändert, prüfe die neue Vorschau. Für Skripte wählt <code>apply confirm</code> die bei Ausführung neueste erlaubte Version. Das Plugin prüft alle drei JARs und verteilt die passende Variante asynchron. Ist der Proxy bereits aktuell, kannst du die Verteilung mit demselben Aufruf erneut anstoßen.</p>
+      <p>Kontrolliere die Vormerkung für jedes Backend. Bei <code>unbekannt</code> prüfst du die Verbindung und das Backend-Log. Ohne Direkttunnel braucht der Plugin-Kanal einen verbundenen Spieler. Der lokale HTTPS-Abruf läuft unabhängig davon. Auf dem Proxy zeigt <code>Proxy-Start-Hook=aktiv</code> an, dass der Hook die laufende Instanz gestartet hat. Für einen manuellen Austausch stoppe den Proxy und überprüfe die neue Datei vor dem Ersetzen.</p>
     </li>
     <li><strong>Bereitgestellte Dateien finden</strong>
       <div class="tbl"><table>
@@ -4227,7 +4247,9 @@ Verstöße: %punish_verstoss_punkte%</pre>
           <tr><td>Jede erreichte Bridge</td><td>Konfigurierter Server-Update-Ordner, standardmäßig <code>plugins/update/</code></td></tr>
         </tbody>
       </table></div>
-      <p>Die laufenden JARs bleiben bis zum Neustart unberührt. Backend- und Proxy-Datei behalten den Namen der installierten JAR; nach dem Start zeigt das Plugin die neue Version. So entsteht keine zweite Plugin-JAR neben der bisherigen.</p>
+      <p>Ein alter Dateiname kann nach der Übernahme erhalten bleiben. Vergleiche die Version im Startprotokoll und die Prüfsumme der installierten Datei. Im Plugin-Ordner darf es nur eine aktive JAR für die jeweilige Plattform geben.</p>
+      <p>Bei <code>Update-Ordner prüfen</code> kontrolliere die Einstellung <code>settings.update-folder</code> in <code>bukkit.yml</code>, die Schreibrechte und bereits vorhandene Dateien. Sichere mehrdeutige oder umbenannte Kandidaten vor einem erneuten Versuch separat. Eine neuere gültige Vormerkung hat Vorrang.</p>
+      <p>Ein offener Proxy-Auftrag gehört zur installierten Ausgangsdatei. Meldet der Hook einen Altauftrag, sichere <code>install.txt</code> und die dort angegebene Datei. Merke dasselbe Release erneut vor, sofern Ausgangsdatei und Angebot noch stimmen. Andernfalls verschiebe beide Dateien bei gestopptem Proxy aus dem Update-Ordner und prüfe den Stand neu. Nach einer erfolgreichen Übernahme liegt die vorherige Proxy-JAR als <code>previous.jar.bak</code> im Ordner. Sie allein reicht für eine Rückkehr nicht aus.</p>
     </li>
     <li><strong>Backends und Proxy neu starten</strong>
       <p>Nach vollständiger Verteilung die Backends und anschließend den Proxy über den eingerichteten Startbefehl neu starten. Der jeweilige Server übernimmt die Backend-JAR beim Start; der Proxy-Hook ersetzt die Proxy-JAR, bevor Java startet. Ein zusätzliches Kopieren ist für erfolgreich verteilte Updates nicht nötig. Der Befehl selbst stoppt oder startet keine Server.</p>
@@ -4248,12 +4270,19 @@ Verstöße: %punish_verstoss_punkte%</pre>
       <tr><td>YAML-Speicher</td><td>Der Ordner <code>data/</code> einschließlich History-Archiven und die Datei <code>player_cache.yml</code> im Proxy-Plugin-Ordner.</td></tr>
       <tr><td>MySQL-Speicher</td><td>Zusätzlich eine vollständige Datenbanksicherung. Eine Kopie des Plugin-Ordners enthält den aktuellen MySQL-Datenbestand nicht.</td></tr>
       <tr><td>Backends</td><td>Die passende Bridge-JAR und <code>plugins/PunishSystemBridge/</code>. Für die Wiederherstellung brauchst du außerdem lokale Servernamen, Secrets und Chatfilter-Ausnahmen.</td></tr>
+      <tr><td>Vormerkungen</td><td><code>plugins/update-pending/</code> am Proxy und der konfigurierte Update-Ordner jedes Backends. Halte die Dateinamen und Prüfsummen der installierten und der bereitgestellten JARs getrennt fest.</td></tr>
     </tbody>
   </table></div>
   <p>Bewahre Sicherungen geschützt auf: Konfigurationen enthalten Datenbankzugänge und Tunnel-Secrets. Automatische Dateisicherungen und alte YAML-Dateien nach einer Migration ersetzen keine vollständige Sicherung des aktuellen Bestands.</p>
 
   <h2 data-anchor="wiederherstellen-und-speicherwechsel">Wiederherstellen und Speicherwechsel</h2>
-  <p>Stelle bei gestoppten Servern einen zusammengehörigen Stand aus JARs, Konfiguration und Daten wieder her; bei MySQL gehört die Datenbank dazu. Starte danach und prüfe Versionen, Verbindung und aktive Strafen. Ein JAR-Downgrade allein macht eine Schema- oder Konfigurationsänderung nicht rückgängig.</p>
+  <ol>
+    <li>Stoppe alle Server und die automatischen Neustarts. Sichere den jetzigen Zustand getrennt vom Rückkehrstand, einschließlich <code>plugins/update-pending/</code> auf dem Proxy und des konfigurierten Update-Ordners jedes Backends.</li>
+    <li>Verschiebe den PunishSystem-Auftrag <code>install.txt</code> samt zugehöriger Kandidaten-JAR sowie vorgemerkte PunishSystem-Bridges aus den aktiven Update-Ordnern in eine geschützte Ablage. Lasse fremde Updates unangetastet. Prüfe auch umbenannte Dateien anhand ihrer Plugin-Metadaten. Eine verwaiste <code>install.lock</code> erst nach Prüfung aller laufenden Update-Prozesse auflösen.</li>
+    <li>Spiele den zusammengehörigen Stand der Plugin-JARs, Konfigurationen, Daten und bei MySQL der Datenbank ein. Verwende pro Backend genau die passende Plattformvariante. Eine ältere JAR allein stellt das frühere Schema nicht wieder her.</li>
+    <li>Setze in der wiederhergestellten lokalen <code>general.yml</code> jeder Bridge vor dem ersten Start <code>backend-update.auto-download: false</code>. Prüfe auch auf einem neuen Host den ursprünglichen Startbefehl und gegebenenfalls das zugehörige Hook-Skript. Kontrolliere, dass der Proxy-Hook keinen alten Auftrag ausführen kann. Pausiere auch externe Update-Aufträge.</li>
+    <li>Starte ohne Spielerzugang. Vergleiche die geladenen Versionen, Verbindungen, aktiven Strafen, Fälle und den Speicher mit der Sicherung. Prüfe die Update-Ordner erneut. Gib den Zugang erst danach frei und aktiviere automatische Downloads erst für den nächsten geplanten Wechsel.</li>
+  </ol>
   <p>Die automatische Migration führt von YAML nach MySQL. Ein Wechsel zurück zu <code>speicher.typ: "yaml"</code> exportiert keine MySQL-Daten und würde alte YAML-Dateien wieder verwenden. Vorgehen und Grenzen stehen unter <a href="#/speicher">Speicher und MySQL</a>. Welche Änderungen einen Reload oder Neustart benötigen, zeigt <a href="#/config-uebersicht/aenderungen-anwenden">Änderungen anwenden</a>.</p>
 </section>
 
@@ -4306,6 +4335,25 @@ Verstöße: %punish_verstoss_punkte%</pre>
 <section class="page" id="changelogVersions" data-id="changelog" data-group="Betrieb" data-title="Changelog">
   <h1>Changelog</h1>
 <div class="command-tools" role="search" aria-label="Versionen filtern"><label for="changelogFilter">Versionen filtern</label><div class="command-filter-row"><input id="changelogFilter" type="search" placeholder="Version, Stichwort oder Kategorie" autocomplete="off" spellcheck="false" aria-controls="changelogVersions" aria-describedby="changelogFilterHint"><button type="button" id="changelogReset">Zurücksetzen</button></div><p id="changelogFilterHint">Mehrere Begriffe grenzen die Treffer ein.</p><p id="changelogCount" role="status"></p></div><p id="changelogEmpty" class="empty" hidden>Keine passenden Treffer. Filter zurücksetzen.</p>
+<h2 class="cl-entry" data-anchor="v4-7-0" data-cats="speicher netzwerk stabilitaet sicherheit chatfilter"><span class="cl-ver">v4.7.0</span> <span class="cl-title">Strafen und Verlauf gemeinsam speichern, Updates bis zum Neustart verfolgen</span></h2>
+<p><time datetime="2026-12-26">26.12.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.0" target="_blank" rel="noopener">Release und Downloads</a></p>
+<ul class="cl-highlights">
+  <li>PunishSystem speichert Änderungen an Strafen und ihrem Verlauf gemeinsam. Nach einem Abbruch hilft bei YAML ein Journal beim Wiederanlauf. Bei MySQL schützt eine gemeinsame Transaktion vor halbfertigen Änderungen.</li>
+  <li><code>/punish-update status</code> unterscheidet pro Backend zwischen einer bereitgestellten Datei und der laufenden Version. Fehlt eine aktuelle Meldung, bleibt der Stand sichtbar unbekannt. Nach einer Trennung kann die Bridge den Auftrag bei der Neuanmeldung erneut erhalten.</li>
+  <li>Eine alte Menüauswahl oder Bestätigung darf keine inzwischen ersetzte Strafe aufheben. Das Team sieht ungültige Auswahlen und Lesefehler und kann die Ansicht neu laden.</li>
+</ul>
+<details class="cl-details" data-anchor="v4-7-0-details"><summary>Moderation, Spielerdaten und Betrieb</summary>
+<ul>
+  <li>Spieler behalten bei einer Änderung des Grundes die verbleibende Strafzeit. Ein abgelaufener Verstoß lebt durch einen Stufenwechsel nicht wieder auf. Die globale Punkte-Eskalation berücksichtigt bestehende lokale Sperren, ohne sie zu löschen.</li>
+  <li>Reports und Fallakten gleichen ihren letzten Bearbeitungsstand ab. Die GUI blättert durch Gründe, Dauer und Server. Nach einem schnellen Wiederbeitritt berücksichtigt die Nachsendung schon zugestellte Teammeldungen.</li>
+  <li>Bei aktivem Rangschutz können fehlende Rangdaten eine Aktion verhindern. Prüfe die Rechtequelle vor dem nächsten Versuch. Bei IP- und Massenbefehlen mit Bestätigung brauchst du zuerst die Vorschau. Bestätige sie einmalig mit demselben Konto innerhalb von 60 Sekunden. Passe Skripte entsprechend an.</li>
+  <li>Der Strafabgleich übernimmt einen vollständigen Stand für die aktuelle Verbindung. Der Chatfilter prüft Modell und Vokabular zusammen. Bei Ladefehlern bleibt der bisherige nutzbare Stand erhalten. Die Verlaufssuche und TAB-Vorschläge kopieren weniger Daten aus großen Beständen.</li>
+  <li>Proxy und Bridge prüfen Version und Plattform der JAR. Der eigene Download und die Verteilung vom Proxy verwenden auf jedem Backend dieselbe Ablage. Eine neuere Vormerkung bleibt geschützt. Prüfe nach drei fehlgeschlagenen Versuchen die Verbindung und den Update-Ordner und fordere die Verteilung erneut an.</li>
+</ul>
+</details>
+<p><strong>Vor dem Update</strong> den Spielerzugang schließen, alle Server stoppen und JARs, Plugin- und Update-Ordner sowie die zugehörige Datenbank gemeinsam sichern. Offene Altaufträge vor einem manuellen Wechsel prüfen. Verwende auf Velocity ab 3.4.0 und Paper/Purpur 1.21 Java 21 oder neuer, auf Paper/Purpur 26.1 Java 25. Installiere pro Backend nur die passende Bridge.</p>
+<p>Aktualisiere Proxy und alle Bridges im selben Wartungsfenster. Ohne eingerichteten Proxy-Hook die Proxy-JAR im Stillstand selbst ersetzen. Starte die Server neu und prüfe mit <code>/punish-diagnostics</code> und <code>/punish-update status</code> den Speicher und alle laufenden Versionen. Nutze die Menüs erst nach dem gemeinsamen Wechsel.</p>
+<p>Bei einer abgebrochenen YAML-Übernahme nach MySQL kann Velocity ohne aktive Strafverwaltung laufen. Halte den Zugang gesperrt, prüfe die gemeldete Quelle, das Ziel und die Datenbankrechte. Lösche keine Migrationsmarkierung. Für eine Rückkehr alle Vormerkungen auslagern, automatische Downloads pausieren und die gesamte Sicherung einschließlich Datenbank wiederherstellen.</p>
 <h2 class="cl-entry" data-anchor="v4-6-4" data-cats="sicherheit netzwerk speicher stabilitaet chatfilter"><span class="cl-ver">v4.6.4</span> <span class="cl-title">Gemeinsamer Bridge-Code und kleinere Klassen für Befehle und Strafabgleich</span></h2>
 <p><time datetime="2026-12-19">19.12.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.6.4" target="_blank" rel="noopener">Release und Downloads</a></p>
 <ul class="cl-highlights">
@@ -5390,12 +5438,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   var LABEL = { cmd: 'Befehl', yaml: 'YAML', text: 'Text', shell: 'Terminal', powershell: 'PowerShell' };
 
   function copyText(text, btn) {
-    function done() {
+    function feedback(ok) {
       clearTimeout(btn._copyTimer);
       btn.classList.remove('restored');
-      btn.classList.add('done');
-      btn.innerHTML = ICON.check + '<span>Kopiert</span>';
+      if (ok) btn.classList.add('done');
+      else btn.classList.remove('done');
+      btn.innerHTML = ok ? ICON.check + '<span>Kopiert</span>' : '<span>Manuell kopieren</span>';
+      btn.setAttribute('aria-label', ok ? 'Kopiert' : 'Kopieren fehlgeschlagen. Text manuell markieren und kopieren.');
       btn._copyTimer = setTimeout(function () {
+        btn.setAttribute('aria-label', 'Kopieren');
         btn.classList.remove('done');
         btn.classList.add('restored');
         btn.innerHTML = ICON.copy + '<span>Kopieren</span>';
@@ -5405,11 +5456,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       var ta = document.createElement('textarea');
       ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
       document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); done(); } catch (e) { /* nicht möglich */ }
-      document.body.removeChild(ta);
+      try { feedback(document.execCommand('copy') === true); }
+      catch (e) { feedback(false); }
+      finally { document.body.removeChild(ta); }
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done, fallback);
+      try { navigator.clipboard.writeText(text).then(function () { feedback(true); }, fallback); }
+      catch (e) { fallback(); }
     } else { fallback(); }
   }
 
@@ -6367,7 +6420,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
       var name = spieler.value.trim();
       if (!name) notiz('Trage den Spielernamen ein.', 'warn');
-      else if (/\s/.test(name)) notiz('Der Spielername darf keine Leerzeichen enthalten.', 'err');
+      else if (/\s/.test(name) || name.startsWith('-')) notiz('Prüfe den Spielernamen auf Leerzeichen oder ein führendes Minus.', 'err');
       var teile = ['/' + typ.value];
       if (typ.value === 'warn') teile.push('add');
       teile.push(name || '<Spieler>');
@@ -6403,6 +6456,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         if (dauerToken) teile.push(dauerToken);
       }
       var grundText = grund.value.trim();
+      if (!grundText && typ.value === 'warn') notiz('Für eine Verwarnung ist ein Grund erforderlich.', 'err');
+      if (/(^|\s)(--\S*|-s)(\s|$)/.test(grundText)) {
+        notiz('Entferne Befehlsoptionen aus dem Grund. Wähle den Geltungsbereich und die stille Ausführung im Formular.', 'err');
+      }
       if (grundText) {
         if (typ.value === 'freeze' && !dauer.value.trim()
             && (/^\d/.test(grundText) || /^(perm|perma|permanent)(\s|$)/i.test(grundText))) {
@@ -6414,14 +6471,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       if (t.scope && scope.value === 'server') {
         var serverName = server.value.trim();
         if (!serverName) notiz('Servernamen eintragen — oder --global wählen.', 'err');
-        else if (!/^[a-zA-Z0-9_.-]+$/.test(serverName)) notiz('Servernamen ohne Leerzeichen angeben.', 'err');
+        else if (!/^[a-zA-Z0-9_-]{1,32}$/.test(serverName) || /^(global|unbekannt)$/i.test(serverName)) {
+          notiz('Servernamen dürfen 1 bis 32 Buchstaben (A–Z), Ziffern, Bindestriche oder Unterstriche enthalten. global und unbekannt sind reserviert.', 'err');
+        }
         else teile.push('--server=' + serverName);
       }
       if (silent.checked) teile.push('-s');
       cmd = teile.join(' ');
 
       $('.copy', out).disabled = !!fehler || !name;
-      updateMarkup(output, hlCmd(cmd));
+      updateMarkup(output, fehler ? 'Bitte die markierten Eingaben prüfen.' : hlCmd(cmd));
       hint.className = 'wk-hint' + (fehler ? ' err' : warn ? ' warn' : '');
       updateMarkup(hint, meldungen.join('<br>'), true);
     }

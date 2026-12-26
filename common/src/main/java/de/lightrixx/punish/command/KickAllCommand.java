@@ -21,7 +21,6 @@ import java.util.UUID;
 
 public final class KickAllCommand extends PunishCommand {
 
-    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(KickAllCommand.class);
     private static final String BESTAETIGUNGS_ARGUMENT = "confirm";
 
     private final KickService kickService;
@@ -50,27 +49,36 @@ public final class KickAllCommand extends PunishCommand {
     @Override
     public void ausfuehren(BefehlsSender sender, String[] args) {
         ScopeParser.SilentErgebnis silentErgebnis = silentAusArgsOhneScope(sender, args);
-        args = silentErgebnis.bereinigteArgs();
+        String[] bereinigt = silentErgebnis.bereinigteArgs();
         boolean silent = silentErgebnis.silent();
         if (blockiereBeiIoRueckstau(sender)) {
             return;
         }
-        int grundStartIndex;
-        if (configManager.bestaetigungKickAll()) {
-            if (args.length < 1 || !BESTAETIGUNGS_ARGUMENT.equalsIgnoreCase(args[0])) {
-                sendeBestaetigung(sender, args, silent);
-                return;
-            }
-            grundStartIndex = 1;
-        } else {
-            grundStartIndex = 0;
-        }
-
-        String grund = grundAusArgumenten(args, grundStartIndex, MessageKeys.DEFAULT_KICK_GRUND);
+        boolean pflicht = configManager.bestaetigungKickAll();
+        boolean bestaetigt = pflicht && bereinigt.length > 0 && BESTAETIGUNGS_ARGUMENT.equalsIgnoreCase(bereinigt[0]);
+        String grund = grundAusArgumenten(bereinigt, bestaetigt ? 1 : 0, MessageKeys.DEFAULT_KICK_GRUND);
         String ausfuehrer = ausfuehrerName(sender);
         UUID ausfuehrerUuid = eigeneUuid(sender).orElse(null);
 
-        List<OnlineSpieler> gekickt = kickService.kickenAlle(grund, ausfuehrer, ausfuehrerUuid, silent);
+        List<OnlineSpieler> gekickt;
+        if (pflicht) {
+            var umfang = new java.util.concurrent.atomic.AtomicInteger();
+            var ergebnis = kickService.kickenAlle(grund, ausfuehrer, ausfuehrerUuid, silent, ziele -> {
+                umfang.set(ziele.size());
+                return massenOhneDauerFreigegeben(sender, bereinigt, null, silent, grund, ziele);
+            });
+            if (ergebnis.isEmpty()) {
+                if (bestaetigt) {
+                    messageService.senden(sender, MessageKeys.BESTAETIGUNG_NEU);
+                } else {
+                    sendeBestaetigung(sender, bereinigt, silent, umfang.get());
+                }
+                return;
+            }
+            gekickt = ergebnis.get();
+        } else {
+            gekickt = kickService.kickenAlle(grund, ausfuehrer, ausfuehrerUuid, silent);
+        }
         messageService.senden(sender, MessageKeys.BESTAETIGUNG_ERFOLGREICH,
                 Map.of("anzahl", String.valueOf(gekickt.size())));
     }
@@ -110,15 +118,8 @@ public final class KickAllCommand extends PunishCommand {
         return List.of();
     }
 
-    private void sendeBestaetigung(BefehlsSender sender, String[] args, boolean silent) {
+    private void sendeBestaetigung(BefehlsSender sender, String[] args, boolean silent, int kandidaten) {
         String befehl = baueBestaetigungsBefehl(args, silent);
-        int kandidaten = 0;
-        try {
-            UUID ausfuehrerUuid = eigeneUuid(sender).orElse(null);
-            kandidaten = kickService.zaehleKickAlleKandidaten(ausfuehrerUuid);
-        } catch (Exception e) {
-            LOG.warn("KickAll-Kandidatenzählung fehlgeschlagen (zeige 0).", e);
-        }
         Component hinweis = messageService.komponente(MessageKeys.BESTAETIGUNG_NOETIG, Map.of());
         Component umfang = Component.text(
                 "Betroffen sind " + kandidaten + " Online-Spieler (ohne dich/geschützte).",

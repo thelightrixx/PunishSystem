@@ -325,6 +325,7 @@ public final class VelocityBefehle {
         de.lightrixx.punish.command.DeleteIpCommand deleteIp =
                 new de.lightrixx.punish.command.DeleteIpCommand(messageService, config, protectionService,
                         playerCache, ipBanRepository, ipMuteRepository, ipTimeoutRepository, verzeichnis);
+        deleteIp.mitHistoryRepository(historyRepository);
         deleteIp.setNachLoeschung(kanal::mutePushAnAlle);
         registrar(manager, plugin, proxy, messageService, "punish-delete-ip",
                 List.of("psdelete-ip", "psdeleteip"), deleteIp);
@@ -334,6 +335,7 @@ public final class VelocityBefehle {
                 muteService, timeoutService, ipBanService, ipMuteRepository, ipTimeoutRepository,
                 ipMuteService, ipTimeoutService);
         reload.setFreezeRepository(freezeRepository);
+        reload.setUpdateHinweise(() -> plugin.planeUpdateHinweise(config, false));
         plugin.vpnBlocklistenDienst().ifPresent(reload::setVpnBlocklistenDienst);
         try {
             reload.setBrueckenKanal(kanal);
@@ -369,7 +371,7 @@ public final class VelocityBefehle {
         registrar(manager, plugin, proxy, messageService, "punish-diagnostics", List.of("psdiagnostics"),
                 new de.lightrixx.punish.command.PunishDiagnosticsCommand(messageService, config,
                         protectionService, playerCache, verzeichnis,
-                        () -> diagnoseKontext(proxy, config, kanal, ioExecutor)));
+                        () -> diagnoseKontext(proxy, config, kanal, ioExecutor, banRepository.istMysql() ? "mysql" : "yaml")));
         registrar(manager, plugin, proxy, messageService, "punish-setup", List.of("pssetup"),
                 new VelocitySetupBefehl(messageService, config, protectionService, playerCache,
                         planer, proxy, kanal, datenOrdner, () -> proxyVersion(proxy)));
@@ -518,16 +520,26 @@ public final class VelocityBefehle {
 
     private static de.lightrixx.punish.command.PunishDiagnosticsCommand.Kontext diagnoseKontext(
             ProxyServer proxy, VelocityKonfiguration config, BrueckenKanal kanal, IoExecutor ioExecutor) {
+        return diagnoseKontext(proxy, config, kanal, ioExecutor, "unbekannt");
+    }
+
+    static de.lightrixx.punish.command.PunishDiagnosticsCommand.Kontext diagnoseKontext(
+            ProxyServer proxy, VelocityKonfiguration config, BrueckenKanal kanal, IoExecutor ioExecutor,
+            String speicherTyp) {
         String version = proxyVersion(proxy);
-        String speicherTyp = "unbekannt";
+        String konfiguriert = "unbekannt";
         try {
-            speicherTyp = String.valueOf(config.speicherTyp()).toLowerCase(java.util.Locale.ROOT);
+            konfiguriert = config.speicherTyp().name().toLowerCase(java.util.Locale.ROOT);
         } catch (Exception e) {
             org.slf4j.LoggerFactory.getLogger(VelocityBefehle.class).debug("Speicher-Typ-Lookup fehlgeschlagen.", e);
         }
         boolean yaml = "yaml".equalsIgnoreCase(speicherTyp);
-        String speicherDetail = yaml ? "YAML aktiv (deprecated)" : "MySQL aktiv";
-        boolean speicherOk = true;
+        boolean bekannt = yaml || "mysql".equals(speicherTyp);
+        String speicherDetail = !bekannt ? "Aktiver Speicher unbekannt" : yaml ? "YAML aktiv (deprecated)" : "MySQL aktiv";
+        boolean speicherOk = bekannt && speicherTyp.equals(konfiguriert);
+        if (!speicherOk) {
+            speicherDetail += " – konfiguriert " + konfiguriert + ", vor einem Wechsel prüfen und neu starten";
+        }
         if (ioExecutor != null && !ioExecutor.istGesund()) {
             speicherOk = false;
             speicherDetail += " – WARNUNG: " + ioExecutor.anzahlFehler()
@@ -539,6 +551,7 @@ public final class VelocityBefehle {
         } catch (Exception e) {
             org.slf4j.LoggerFactory.getLogger(VelocityBefehle.class).debug("Serverlisten-Lookup fehlgeschlagen.", e);
         }
+        var vergleich = vergleicheVersionen(kanal, version, serverAnzahl);
         boolean bridgeOk = false;
         String bridgeDetail = "kein Brückenkanal";
         if (kanal != null) {
@@ -578,47 +591,26 @@ public final class VelocityBefehle {
         }
         return new de.lightrixx.punish.command.PunishDiagnosticsCommand.Kontext("Velocity", version,
                 speicherTyp, speicherOk, speicherDetail, serverAnzahl, bridgeOk, bridgeDetail,
-                luckPerms, filterAktiv, filterDetail, versionenOk(kanal, version),
-                versionenDetail(kanal, version));
+                luckPerms, filterAktiv, filterDetail, vergleich.ok(), vergleich.detail());
     }
 
-    private static boolean versionenOk(BrueckenKanal kanal, String version) {
+    private record Versionsvergleich(boolean ok, String detail) {}
+
+    private static Versionsvergleich vergleicheVersionen(BrueckenKanal kanal, String version, int erwartet) {
         try {
-            java.util.Map<String, String> bekannte = kanal == null ? java.util.Map.of() : kanal.bridgeVersionen();
+            var bekannte = kanal == null ? Map.<String, String>of() : kanal.bridgeVersionen();
             if (bekannte == null || bekannte.isEmpty()) {
-                return true;
+                return new Versionsvergleich(false, "noch keine Bridge gemeldet");
             }
-            if (version == null || version.isBlank() || "unbekannt".equalsIgnoreCase(version.trim())) {
-                return true;
-            }
-            for (String bridge : bekannte.values()) {
-                if (bridge != null && !bridge.isBlank() && !"unbekannt".equalsIgnoreCase(bridge.trim())
-                        && !version.trim().equals(bridge.trim())) {
-                    return false;
-                }
-            }
-            return true;
+            String fehlen = VelocityUpdateBefehl.fehlendeServer(bekannte, version);
+            boolean luecke = !fehlen.isEmpty() || bekannte.size() != erwartet;
+            boolean ok = !luecke && VelocityUpdateBefehl.abweichendeServer(bekannte, version).isEmpty();
+            String text = ok ? "einheitlich" : luecke ? "unvollständig" : "ABWEICHUNG";
+            return new Versionsvergleich(ok, text + " (Proxy=" + version + ", "
+                    + new java.util.TreeMap<>(bekannte) + ")");
         } catch (Exception e) {
             org.slf4j.LoggerFactory.getLogger(VelocityBefehle.class).debug("Versionsvergleich fehlgeschlagen.", e);
-            return true;
-        }
-    }
-
-    private static String versionenDetail(BrueckenKanal kanal, String version) {
-        try {
-            java.util.Map<String, String> bekannte = kanal == null ? java.util.Map.of() : kanal.bridgeVersionen();
-            if (bekannte == null || bekannte.isEmpty()) {
-                return "noch keine Bridge gemeldet";
-            }
-            java.util.List<String> teile = new java.util.ArrayList<>();
-            for (var eintrag : bekannte.entrySet()) {
-                teile.add(eintrag.getKey() + "=" + eintrag.getValue());
-            }
-            teile.sort(String.CASE_INSENSITIVE_ORDER);
-            String detail = "Proxy=" + (version == null ? "unbekannt" : version) + ", " + String.join(", ", teile);
-            return versionenOk(kanal, version) ? "einheitlich (" + detail + ")" : "ABWEICHUNG (" + detail + ")";
-        } catch (Exception e) {
-            return "Versionsstand nicht lesbar";
+            return new Versionsvergleich(false, "Versionsstand nicht lesbar");
         }
     }
 
@@ -640,6 +632,7 @@ public final class VelocityBefehle {
     private static void registrar(CommandManager manager, PunishVelocity plugin, ProxyServer proxy,
                                    MessageService messageService, String name,
                                    List<String> aliase, PunishCommand befehl) {
+        plugin.guiBefehle().registriere(name, befehl);
         boolean ueberschreiben = befehl.uebernimmtFremdeBefehle();
         List<String> fremdeAliase = ueberschreibAliase(name);
         if (!ueberschreiben && aliase != null) {
@@ -673,7 +666,7 @@ public final class VelocityBefehle {
                                     : new ArrayList<>(vorschlaege);
                             try {
                                 String letztes = teile.length == 0 ? "" : teile[teile.length - 1];
-                                if (letztes != null && letztes.startsWith("--") && proxy != null) {
+                                if (befehl.unterstuetztScope() && letztes != null && letztes.startsWith("--") && proxy != null) {
                                     for (var server : proxy.getAllServers()) {
                                         String serverName = null;
                                         try {
@@ -858,7 +851,7 @@ public final class VelocityBefehle {
         // Auto-Scope nur für Befehle mit Scope-Unterstützung. Ohne Scope (Kick, Warn,
         // Note, Verstoss, Punishments, Reload) würde das Flag sonst im Grund/Text landen.
         boolean mitScope = befehl == null
-                || (befehl.unterstuetztScope() && !befehl.erzwingtExplizitenScope());
+                || befehl.ergaenztStandardScope();
         if (!mitScope) {
             return teile.toArray(new String[0]);
         }

@@ -32,7 +32,28 @@ public final class PlayerCache {
     private static final String SCHLUESSEL_ZULETZT_GESEHEN = "zuletzt-gesehen";
 
     private volatile Map<UUID, CachedPlayer> cache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, UUID> namenCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Namensstand> namenCache = new ConcurrentHashMap<>();
+
+    private record Namensstand(UUID uuid, long gesehen, boolean vorab, boolean mehrdeutig) {
+        static Namensstand von(CachedPlayer spieler) {
+            return new Namensstand(spieler.uuid(), spieler.zuletztGesehen(),
+                    istVorabPlatzhalter(spieler.uuid(), spieler.name()), false);
+        }
+
+        Namensstand mit(Namensstand neu) {
+            if (vorab != neu.vorab) { return vorab ? neu : this; }
+            if (gesehen != neu.gesehen) { return gesehen > neu.gesehen ? this : neu; }
+            if (!uuid.equals(neu.uuid) || mehrdeutig || neu.mehrdeutig) {
+                return new Namensstand(uuid, gesehen, vorab, true);
+            }
+            return this;
+        }
+    }
+
+    private void entferneNamensstand(String name, UUID uuid) {
+        namenCache.computeIfPresent(name, (key, stand) -> stand.uuid().equals(uuid) && !stand.mehrdeutig() ? null : stand);
+    }
+
     private final ConcurrentHashMap<String, java.util.Set<UUID>> ipIndex = new ConcurrentHashMap<>();
     private volatile Map<String, ConcurrentHashMap<UUID, IpHistorienEintrag>> ipHistorie =
             new ConcurrentHashMap<>();
@@ -107,9 +128,8 @@ public final class PlayerCache {
     }
 
     public int sweepAbgelaufeneIps(long jetztMillis, long fristMillis) {
-        StoreLock.LOCK.writeLock().lock();
-        try { return sweepAbgelaufeneIpsIntern(jetztMillis, fristMillis); }
-        finally { StoreLock.LOCK.writeLock().unlock(); }
+        if (fristMillis <= 0) { return 0; }
+        return dauerhaftIp(() -> sweepAbgelaufeneIpsIntern(jetztMillis, fristMillis));
     }
 
     private int sweepAbgelaufeneIpsIntern(long jetztMillis, long fristMillis) {
@@ -134,7 +154,6 @@ public final class PlayerCache {
                     if (!cacheBestand().replace(alt.uuid(), alt, neu)) {
                         continue;
                     }
-                    ipIndexEntfernen(alt);
                     negativCache.remove(alt.name().toLowerCase(java.util.Locale.ROOT));
                     anonymisiert++;
                     if (mysql != null) {
@@ -161,25 +180,18 @@ public final class PlayerCache {
     }
 
     private void sweepIpHistorie(long jetztMillis, long fristMillis) {
-        if (historienBestand().isEmpty()) {
-            return;
-        }
         long grenze = jetztMillis - fristMillis;
-        int entfernt = 0;
-        for (Map.Entry<String, ConcurrentHashMap<UUID, IpHistorienEintrag>> eintrag : historienBestand().entrySet()) {
-            ConcurrentHashMap<UUID, IpHistorienEintrag> uuids = eintrag.getValue();
-            int vorher = uuids.size();
-            uuids.entrySet().removeIf(kandidat -> kandidat.getValue() == null
-                    || kandidat.getValue().zuletztGesehen() < grenze);
-            entfernt += vorher - uuids.size();
-            if (uuids.isEmpty()) {
-                historienBestand().remove(eintrag.getKey(), uuids);
-            }
+        // Die Arbeitskarte ist flach kopiert. Pro IP eine neue Zuordnung bilden,
+        // damit ein fehlgeschlagenes DELETE auch den Lesestand unverändert lässt.
+        for (var eintrag : historienBestand().entrySet()) {
+            var uuids = eintrag.getValue();
+            if (uuids.values().stream().noneMatch(wert -> wert.zuletztGesehen() < grenze)) { continue; }
+            var behalten = new ConcurrentHashMap<>(uuids);
+            behalten.values().removeIf(wert -> wert.zuletztGesehen() < grenze);
+            if (behalten.isEmpty()) { historienBestand().remove(eintrag.getKey()); }
+            else { historienBestand().put(eintrag.getKey(), behalten); }
         }
-        if (entfernt <= 0) {
-            return;
-        }
-        LOG.info("IP-Retention: {} abgelaufene IP-Historien-Einträge entfernt.", entfernt);
+        // Die DB-Frist gilt auch für Zeilen, die im lokalen Cache fehlen.
         if (mysql != null) {
             ioExecutor.ausfuehren(() -> {
                 try (Connection verbindung = mysql.verbindung();
@@ -188,7 +200,7 @@ public final class PlayerCache {
                     loeschen.setLong(1, grenze);
                     loeschen.executeUpdate();
                 } catch (Exception e) {
-                    LOG.warn("Abgelaufene IP-Historie konnte nicht aus MySQL entfernt werden.", e);
+                    throw new IllegalStateException("Abgelaufene IP-Historie konnte nicht aus MySQL entfernt werden.", e);
                 }
             });
         }
@@ -225,7 +237,35 @@ public final class PlayerCache {
         return mysql != null;
     }
 
+    /** Beim Vergleich weder die YAML-Quelle noch den SQL-Zielbestand bereinigen. */
+    public Collection<CachedPlayer> ladeFuerMigration() {
+        laden(false);
+        if (mysql != null) { return alle(); }
+        long grenze = System.currentTimeMillis() - ipRetentionMillis;
+        return alle().stream().map(spieler -> spieler.zuletztGesehen() < grenze
+                ? new CachedPlayer(spieler.uuid(), spieler.name(), "unbekannt", spieler.zuletztGesehen())
+                : spieler).toList();
+    }
+
+    public Collection<IpHistorienEintrag> migrationsHistorie(Collection<CachedPlayer> spieler) {
+        if (mysql != null) {
+            return historienBestand().values().stream().flatMap(werte -> werte.values().stream()).toList();
+        }
+        List<IpHistorienEintrag> ergebnis = new ArrayList<>();
+        for (CachedPlayer wert : spieler) {
+            String ip = kanonischeIpAus(wert.letzteIp());
+            if (ip != null) {
+                ergebnis.add(new IpHistorienEintrag(ip, wert.uuid(), wert.name(), wert.zuletztGesehen()));
+            }
+        }
+        return ergebnis;
+    }
+
     public void laden() {
+        laden(true);
+    }
+
+    private void laden(boolean bereinigen) {
         try {
             boolean idle = ioExecutor.warteAufIdle(5, java.util.concurrent.TimeUnit.SECONDS);
             if (!idle) {
@@ -237,7 +277,7 @@ public final class PlayerCache {
         }
         if (mysql != null) {
             ladeAusMysql();
-            sweepAbgelaufeneIps();
+            if (bereinigen) { sweepAbgelaufeneIps(); }
             return;
         }
         Map<String, Object> daten;
@@ -246,7 +286,7 @@ public final class PlayerCache {
             YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
             daten = ladeStatus.daten();
             ConcurrentHashMap<UUID, CachedPlayer> tmpCache = new ConcurrentHashMap<>();
-            ConcurrentHashMap<String, UUID> tmpNamen = new ConcurrentHashMap<>();
+            ConcurrentHashMap<String, Namensstand> tmpNamen = new ConcurrentHashMap<>();
             ConcurrentHashMap<String, Object> tmpRoh = new ConcurrentHashMap<>();
             for (String schluessel : daten.keySet()) {
                 try {
@@ -262,11 +302,15 @@ public final class PlayerCache {
                     }
                     long zuletztGesehen = Karten.zahl(abschnitt, SCHLUESSEL_ZULETZT_GESEHEN, 0L);
                     if (zuletztGesehen <= 0) {
-                        zuletztGesehen = System.currentTimeMillis();
+                        if (!bereinigen) {
+                            throw new IllegalArgumentException("Ungültige Kontaktzeit in der Migrationsquelle.");
+                        }
+                        // Unbekanntes Alter begründet weder eine frische IP noch einen aktuellen Namen.
+                        zuletztGesehen = 1L;
                     }
                     CachedPlayer spieler = new CachedPlayer(uuid, name, letzteIp, zuletztGesehen);
                     tmpCache.put(uuid, spieler);
-                    tmpNamen.put(name.toLowerCase(Locale.ROOT), spieler.uuid());
+                    tmpNamen.merge(name.toLowerCase(Locale.ROOT), Namensstand.von(spieler), Namensstand::mit);
                 } catch (Exception e) {
                     LOG.error("Der Cache-Eintrag '{}' ist korrupt und wird QUARANTIERT (nicht gelöscht). "
                                     + "Bitte YAML prüfen/fixen – Eintrag wird bei jedem Save unverändert "
@@ -305,7 +349,25 @@ public final class PlayerCache {
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
-        sweepAbgelaufeneIps();
+        if (bereinigen) { sweepAbgelaufeneIps(); }
+    }
+
+    public void registriereMigration(UUID uuid, String name, long jetzt) {
+        dauerhaftIp(() -> {
+            CachedPlayer alt = cacheBestand().get(uuid);
+            if (alt != null && alt.zuletztGesehen() > jetzt) {
+                throw new IllegalStateException("Neuere Identität während Vorab-Migration für " + uuid);
+            }
+            // Keine IP eines abgewiesenen Logins übernehmen und alte IP-Fristen nicht verlängern.
+            CachedPlayer neu = alt == null ? new CachedPlayer(uuid, name, "unbekannt", jetzt) : alt.mitName(name);
+            cacheBestand().put(uuid, neu);
+            if (mysql == null) {
+                speichern();
+            } else {
+                ioExecutor.ausfuehren(() -> speichereSpielerNachMysql(neu, List.of()));
+            }
+            return null;
+        });
     }
 
     public void aktualisieren(CachedPlayer spieler) {
@@ -322,24 +384,26 @@ public final class PlayerCache {
             UUID uuid = spieler.uuid();
             String neuerNameLower = spieler.name().toLowerCase(Locale.ROOT);
 
-            UUID fremderBesitzer = namenCache.get(neuerNameLower);
-            if (fremderBesitzer != null && !fremderBesitzer.equals(uuid)) {
-                LOG.warn("Name '{}' wechselt von {} zu {} (Namenswiederverwendung). Alter Eintrag wird überschrieben.",
-                        spieler.name(), fremderBesitzer, uuid);
-            }
             CachedPlayer alt = cacheBestand().get(uuid);
+            if (alt != null && (alt.zuletztGesehen() > spieler.zuletztGesehen()
+                    || alt.zuletztGesehen() == spieler.zuletztGesehen() && !alt.name().equalsIgnoreCase(spieler.name()))) {
+                return;
+            }
             if (alt != null) {
                 String alterNameLower = alt.name().toLowerCase(Locale.ROOT);
                 if (!alterNameLower.equals(neuerNameLower)) {
-                    namenCache.remove(alterNameLower, alt.uuid());
+                    entferneNamensstand(alterNameLower, alt.uuid());
                 }
             }
 
-            dirty = alt == null
+            // Ein Zeitstempel entscheidet bei Namenskonflikten über die Zuordnung.
+            // Diese Änderung darf nicht der normalen Schreibdrosselung unterliegen.
+            Namensstand bisher = namenCache.get(neuerNameLower);
+            dirty = alt == null || bisher == null || bisher.mehrdeutig() || !bisher.uuid().equals(uuid)
                     || !alt.name().equals(spieler.name())
                     || !Objects.equals(alt.letzteIp(), spieler.letzteIp());
             cacheBestand().put(uuid, spieler);
-            namenCache.put(neuerNameLower, uuid);
+            namenCache.merge(neuerNameLower, Namensstand.von(spieler), Namensstand::mit);
             if (alt != null) {
                 ipIndexEntfernen(alt);
             }
@@ -426,7 +490,7 @@ public final class PlayerCache {
                     }
                     if (cacheBestand().remove(uuid) != null) {
                         try {
-                            namenCache.remove(alt.name().toLowerCase(Locale.ROOT), uuid);
+                            entferneNamensstand(alt.name().toLowerCase(Locale.ROOT), uuid);
                         } catch (Exception ex) {
                             LOG.trace("NamenCache-Eviction übersprungen.", ex);
                         }
@@ -457,11 +521,10 @@ public final class PlayerCache {
         if (gesuchterName.isEmpty()) {
             return Optional.empty();
         }
-        UUID uuid = namenCache.get(gesuchterName);
-        if (uuid == null) {
-            return Optional.empty();
-        }
-        return Optional.ofNullable(cacheBestand().get(uuid));
+        Namensstand stand = namenCache.get(gesuchterName);
+        if (stand == null || stand.mehrdeutig()) { return Optional.empty(); }
+        return Optional.ofNullable(cacheBestand().get(stand.uuid()))
+                .filter(spieler -> spieler.name().equalsIgnoreCase(gesuchterName));
     }
 
     public boolean istFrischeNamensZuordnung(String name) {
@@ -567,7 +630,7 @@ public final class PlayerCache {
         return SpeicherTransaktion.karte(historieTeilnehmer, ipHistorie);
     }
 
-    private <T> T dauerhaftIp(java.util.function.Supplier<T> arbeit) {
+    public <T> T dauerhaftIp(java.util.function.Supplier<T> arbeit) {
         return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
             SpeicherTransaktion.sichereArbeitskarte(this, cache, (vorher, geaendert) -> {
                 if (mysql == null) { speichern(); }
@@ -579,7 +642,15 @@ public final class PlayerCache {
                 }
             }, neu -> {
                 cache = neu;
-                synchronized (cacheLock) { ipIndexNeuBauen(); }
+                synchronized (cacheLock) {
+                    ipIndexNeuBauen();
+                    var namen = new java.util.HashMap<String, Namensstand>();
+                    neu.values().forEach(spieler -> namen.merge(spieler.name().toLowerCase(Locale.ROOT),
+                            Namensstand.von(spieler), Namensstand::mit));
+                    namenCache.putAll(namen);
+                    namenCache.keySet().retainAll(namen.keySet());
+                    negativCache.keySet().removeAll(namen.keySet());
+                }
             });
             SpeicherTransaktion.sichereArbeitskarte(historieTeilnehmer, ipHistorie, (vorher, geaendert) -> {
                 if (mysql != null) {
@@ -595,19 +666,60 @@ public final class PlayerCache {
         return dauerhaftIp(() -> {
             String kanonisch = kanonischeIpAus(ip);
             if (kanonisch == null) { return 0; }
+            if (mysql != null) {
+                var erwartet = historienBestand().get(kanonisch);
+                Map<UUID, IpHistorienEintrag> kontakte = erwartet == null ? Map.of() : Map.copyOf(erwartet);
+                ioExecutor.ausfuehren(() -> pruefeIpKontakte(kanonisch, kontakte));
+            }
             int anzahl = 0;
             for (CachedPlayer alt : List.copyOf(cacheBestand().values())) {
                 if (!kanonisch.equals(kanonischeIpAus(alt.letzteIp()))) { continue; }
                 // Eine Datenbereinigung ist kein neuer Spielerbesuch.
                 CachedPlayer neu = new CachedPlayer(alt.uuid(), alt.name(), "unbekannt", alt.zuletztGesehen());
                 cacheBestand().put(alt.uuid(), neu);
-                if (mysql != null) { ioExecutor.ausfuehren(() -> speichereSpielerNachMysql(neu, List.of())); }
+                if (mysql != null) { ioExecutor.ausfuehren(() -> anonymisiereKontakt(alt)); }
                 anzahl++;
             }
             if (mysql == null && anzahl > 0) { speichern(); }
             loescheIpHistorie(kanonisch);
             return anzahl;
         });
+    }
+
+    private void pruefeIpKontakte(String ip, Map<UUID, IpHistorienEintrag> erwartet) {
+        // Ältere SQL-Zeitpunkte sind bei gedrosselten Wiederholungen desselben Kontakts möglich.
+        String bedingung = ip.contains(":") ? "ip LIKE '%:%'" : "ip = ?";
+        try (var verbindung = mysql.verbindung();
+             var lesen = verbindung.prepareStatement("SELECT ip, uuid, zuletzt_gesehen FROM "
+                     + MysqlSchema.T_IP_HISTORIE + " WHERE " + bedingung + " FOR UPDATE")) {
+            if (!ip.contains(":")) { lesen.setString(1, ip); }
+            try (var zeilen = lesen.executeQuery()) {
+                while (zeilen.next()) {
+                    if (!ip.equals(kanonischeIpAus(zeilen.getString(1)))) { continue; }
+                    var alt = erwartet.get(UUID.fromString(zeilen.getString(2)));
+                    if (alt == null || alt.zuletztGesehen() < zeilen.getLong(3)) {
+                        throw new IllegalStateException("IP-Kontakte haben sich geändert. Bestand neu laden.");
+                    }
+                }
+            }
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException("IP-Kontakte konnten nicht überprüft werden.", e);
+        }
+    }
+
+    private void anonymisiereKontakt(CachedPlayer erwartet) {
+        try (var verbindung = mysql.verbindung();
+             var update = verbindung.prepareStatement("UPDATE " + MysqlSchema.T_SPIELER
+                     + " SET letzte_ip = 'unbekannt' WHERE uuid = ? AND letzte_ip = ? AND zuletzt_gesehen <= ?")) {
+            update.setString(1, erwartet.uuid().toString());
+            update.setString(2, erwartet.letzteIp());
+            update.setLong(3, erwartet.zuletztGesehen());
+            if (update.executeUpdate() != 1) {
+                throw new IllegalStateException("Spielerkontakt hat sich geändert. Bestand neu laden.");
+            }
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException("Spielerkontakt konnte nicht anonymisiert werden.", e);
+        }
     }
 
     private void stelleIpHistorieWiederHer(String ip, Map<UUID, IpHistorienEintrag> vorher) {
@@ -647,8 +759,22 @@ public final class PlayerCache {
                 try (Connection verbindung = mysql.verbindung();
                      PreparedStatement loeschen = verbindung.prepareStatement(
                              "DELETE FROM " + MysqlSchema.T_IP_HISTORIE + " WHERE ip = ?")) {
-                    loeschen.setString(1, kanonisch);
-                    loeschen.executeUpdate();
+                    var varianten = new java.util.LinkedHashSet<String>();
+                    varianten.add(kanonisch);
+                    if (kanonisch.contains(":")) {
+                        try (var lesen = verbindung.prepareStatement(
+                                "SELECT DISTINCT ip FROM " + MysqlSchema.T_IP_HISTORIE + " WHERE ip LIKE '%:%'");
+                             var rs = lesen.executeQuery()) {
+                            while (rs.next()) {
+                                String roh = rs.getString(1);
+                                if (kanonisch.equals(kanonischeIpAus(roh))) { varianten.add(roh); }
+                            }
+                        }
+                    }
+                    for (String variante : varianten) {
+                        loeschen.setString(1, variante);
+                        loeschen.executeUpdate();
+                    }
                 } catch (Exception e) {
                     throw new IllegalStateException("IP-Historie konnte nicht gelöscht werden: " + kanonisch, e);
                 }
@@ -718,6 +844,8 @@ public final class PlayerCache {
         }
         String gesuchterName = name.trim();
 
+        Namensstand stand = namenCache.get(gesuchterName.toLowerCase(Locale.ROOT));
+        if (stand != null && stand.mehrdeutig()) { return Optional.empty(); }
         Optional<CachedPlayer> gecacht = findenNachName(gesuchterName);
         if (gecacht.isPresent()) {
             if (!istNamensZuordnungVeraltet(gecacht.get())) {
@@ -891,6 +1019,7 @@ public final class PlayerCache {
             }
         }
         final String gesuchterName = name;
+        Namensstand vorAbfrage = namenCache.get(name.toLowerCase(Locale.ROOT));
         try {
             ioExecutor.ausfuehren(() -> {
                 try {
@@ -899,7 +1028,14 @@ public final class PlayerCache {
                         CachedPlayer neu = new CachedPlayer(mojangUuid.get(), gesuchterName, "unbekannt",
                                 System.currentTimeMillis());
                         try {
-                            aktualisieren(neu);
+                            StoreLock.LOCK.writeLock().lock();
+                            try {
+                                if (vorAbfrage == null || !vorAbfrage.uuid().equals(alteUuid)
+                                        || vorAbfrage != namenCache.get(name.toLowerCase(Locale.ROOT))) { return; }
+                                aktualisierenIntern(neu);
+                            } finally {
+                                StoreLock.LOCK.writeLock().unlock();
+                            }
                         } catch (Exception e) {
                             LOG.debug("Async-Revalidierung (Mojang-Korrektur) für '{}' fehlgeschlagen.",
                                     gesuchterName, e);
@@ -1175,6 +1311,27 @@ public final class PlayerCache {
         return namen.stream().distinct().toList();
     }
 
+    /** Liefert nur die noch benötigten TAB-Treffer, ohne den gesamten Cache zu kopieren. */
+    public List<String> namensvorschlaege(String anfang, java.util.Set<String> ausgeschlossen, int limit) {
+        Objects.requireNonNull(anfang);
+        Objects.requireNonNull(ausgeschlossen);
+        if (limit <= 0) { return List.of(); }
+        var bekannt = new java.util.HashSet<String>();
+        for (String name : ausgeschlossen) {
+            bekannt.add(name.toLowerCase(Locale.ROOT));
+        }
+        var treffer = new ArrayList<String>();
+        for (CachedPlayer spieler : cacheBestand().values()) {
+            String name = spieler.name().trim();
+            if (!name.isEmpty() && name.regionMatches(true, 0, anfang, 0, anfang.length())
+                    && bekannt.add(name.toLowerCase(Locale.ROOT))) {
+                treffer.add(name);
+                if (treffer.size() >= limit) { break; }
+            }
+        }
+        return List.copyOf(treffer);
+    }
+
     public int migrationImport(Collection<CachedPlayer> alle) {
         Objects.requireNonNull(alle, "Die Spieler-Liste darf nicht null sein.");
         if (mysql == null) {
@@ -1188,7 +1345,7 @@ public final class PlayerCache {
                     continue;
                 }
                 cacheBestand().put(spieler.uuid(), spieler);
-                namenCache.put(spieler.name().toLowerCase(Locale.ROOT), spieler.uuid());
+                namenCache.merge(spieler.name().toLowerCase(Locale.ROOT), Namensstand.von(spieler), Namensstand::mit);
                 ipIndexEintragen(spieler);
                 ipHistorieEintragen(new IpHistorienEintrag(spieler.letzteIp(), spieler.uuid(),
                         spieler.name(), spieler.zuletztGesehen()));
@@ -1206,7 +1363,7 @@ public final class PlayerCache {
         StoreLock.LOCK.writeLock().lock();
         try {
             ConcurrentHashMap<UUID, CachedPlayer> tmpCache = new ConcurrentHashMap<>();
-            ConcurrentHashMap<String, UUID> tmpNamen = new ConcurrentHashMap<>();
+            ConcurrentHashMap<String, Namensstand> tmpNamen = new ConcurrentHashMap<>();
             try (Connection verbindung = mysql.verbindung();
                  Statement statement = verbindung.createStatement();
                  ResultSet ergebnis = statement.executeQuery(
@@ -1221,11 +1378,11 @@ public final class PlayerCache {
                         }
                         long zuletztGesehen = ergebnis.getLong("zuletzt_gesehen");
                         if (zuletztGesehen <= 0) {
-                            zuletztGesehen = System.currentTimeMillis();
+                            zuletztGesehen = 1L;
                         }
                         CachedPlayer spieler = new CachedPlayer(uuid, name, letzteIp, zuletztGesehen);
                         tmpCache.put(uuid, spieler);
-                        tmpNamen.put(name.toLowerCase(Locale.ROOT), uuid);
+                        tmpNamen.merge(name.toLowerCase(Locale.ROOT), Namensstand.von(spieler), Namensstand::mit);
                     } catch (Exception e) {
                         LOG.error("Eine PlayerCache-Zeile ist ungültig und wird übersprungen.", e);
                     }
@@ -1299,8 +1456,9 @@ public final class PlayerCache {
                 try (PreparedStatement upsert = verbindung.prepareStatement(
                         "INSERT INTO " + MysqlSchema.T_SPIELER
                                 + " (uuid, name, letzte_ip, zuletzt_gesehen) VALUES (?, ?, ?, ?)"
-                                + " ON DUPLICATE KEY UPDATE name = VALUES(name),"
-                                + " letzte_ip = VALUES(letzte_ip), zuletzt_gesehen = VALUES(zuletzt_gesehen)")) {
+                                + " ON DUPLICATE KEY UPDATE name = IF(zuletzt_gesehen <= VALUES(zuletzt_gesehen), VALUES(name), name),"
+                                + " letzte_ip = IF(zuletzt_gesehen <= VALUES(zuletzt_gesehen), VALUES(letzte_ip), letzte_ip),"
+                                + " zuletzt_gesehen = GREATEST(zuletzt_gesehen, VALUES(zuletzt_gesehen))")) {
                     upsert.setString(1, spieler.uuid().toString());
                     upsert.setString(2, spieler.name());
                     upsert.setString(3, spieler.letzteIp());

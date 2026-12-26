@@ -85,10 +85,12 @@ public final class ReportWeiterleitung implements CommandExecutor, TabCompleter,
                 }
             }
         }
-        UUID alsUuid = null;
-        if (sender instanceof Player spieler) {
-            alsUuid = spieler.getUniqueId();
+        if (!(sender instanceof Player spieler)) {
+            sender.sendMessage(Component.text("[PunishSystem] Bitte diesen Befehl in der Proxy-Konsole ausführen.",
+                    NamedTextColor.RED));
+            return;
         }
+        UUID alsUuid = spieler.getUniqueId();
         try {
             kanal.sendeBefehl(alsUuid, zeile.toString());
         } catch (Exception e) {

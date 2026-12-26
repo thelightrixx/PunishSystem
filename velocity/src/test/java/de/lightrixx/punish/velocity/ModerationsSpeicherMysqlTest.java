@@ -91,7 +91,7 @@ class ModerationsSpeicherMysqlTest {
     }
 
     @Test
-    void yamlDatenWerdenNurBeiFehlendemMysqlMetastandTransaktionalImportiert() throws Exception {
+    void sqlLadenStartetAuchOhneMetastandKeinenEigenenImport() throws Exception {
         var yaml = new SnakeYamlSpeicher();
         yaml.speichern(Map.of("zaehler", 17L, "eintraege", List.of(Map.of("id", 12L, "name", "Fall"))),
                 new File(ordner, "faelle.yml"));
@@ -108,12 +108,9 @@ class ModerationsSpeicherMysqlTest {
         try {
             var speicher = new ModerationsSpeicher(ordner, yaml, io, mysql, "faelle");
             speicher.laden();
-            assertEquals(1, speicher.alle().size());
-            assertEquals(18L, speicher.naechsteId());
-            verify(verbindung).commit();
-            verify(schreiben).setLong(2, 12L);
-            verify(schreiben).setLong(2, 17L);
-            clearInvocations(verbindung, schreiben);
+            assertTrue(speicher.alle().isEmpty());
+            verify(verbindung, never()).commit();
+            verifyNoInteractions(schreiben);
             when(rs.next()).thenReturn(true, false);
             when(rs.getLong(1)).thenReturn(0L);
             when(rs.getLong(3)).thenReturn(17L);

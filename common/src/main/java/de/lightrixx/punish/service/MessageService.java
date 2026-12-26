@@ -40,6 +40,9 @@ public final class MessageService {
     public void senden(BefehlsSender empfaenger, String schluessel, Map<String, String> platzhalter,
                        Set<String> rohSchluessel) {
         Objects.requireNonNull(empfaenger, "Der Empfänger darf nicht null sein.");
+        if (empfaenger instanceof de.lightrixx.punish.net.Protokoll.GuiRueckmeldung gui) {
+            gui.meldung(schluessel);
+        }
         sendeKomponente(empfaenger, komponente(schluessel, platzhalter, rohSchluessel));
     }
 

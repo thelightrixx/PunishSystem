@@ -21,6 +21,24 @@ import static org.mockito.Mockito.when;
 
 class BridgeDateienTest {
 
+    @Test
+    void ordneruebernahmeBrichtBeiBelegtemDateipfadAbUndKannErneutStarten(@TempDir Path ordner) throws Exception {
+        var quelle = Files.createDirectory(ordner.resolve("PunishBridge"));
+        Files.writeString(quelle.resolve("config.yml"), "einstellung: alt");
+        var ziel = Files.writeString(ordner.resolve("neu"), "belegt");
+
+        assertThrows(IllegalStateException.class, () -> BridgeDateien.migriereLegacyOrdner(ziel.toFile()));
+        assertEquals("belegt", Files.readString(ziel));
+        Files.delete(ziel);
+        BridgeDateien.migriereLegacyOrdner(ziel.toFile());
+        assertEquals("einstellung: alt", Files.readString(ziel.resolve("config.yml")));
+
+        Files.writeString(ziel.resolve("config.yml"), "einstellung: neu");
+        BridgeDateien.migriereLegacyOrdner(ziel.toFile());
+        assertEquals("einstellung: neu", Files.readString(ziel.resolve("config.yml")));
+        assertEquals("einstellung: alt", Files.readString(quelle.resolve("config.yml")));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"config.yml", "config/messages.yml"})
     void lesefehlerBeiLegacyMigrationErhaeltQuelleUndBeschaedigteDatei(String ziel,

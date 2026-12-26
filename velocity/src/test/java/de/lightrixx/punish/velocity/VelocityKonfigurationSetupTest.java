@@ -16,6 +16,71 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class VelocityKonfigurationSetupTest {
 
     @Test
+    void diagnoseZeigtAktivenSpeicherUndNeustartbedarf() {
+        var proxy = org.mockito.Mockito.mock(com.velocitypowered.api.proxy.ProxyServer.class);
+        var config = org.mockito.Mockito.mock(VelocityKonfiguration.class);
+        for (String aktiv : java.util.List.of("mysql", "yaml")) {
+            var ziel = "mysql".equals(aktiv) ? de.lightrixx.punish.storage.mysql.SpeicherTyp.YAML
+                    : de.lightrixx.punish.storage.mysql.SpeicherTyp.MYSQL;
+            org.mockito.Mockito.when(config.speicherTyp()).thenReturn(ziel);
+            var stand = VelocityBefehle.diagnoseKontext(proxy, config, null, null, aktiv);
+            assertEquals(aktiv, stand.speicherTyp());
+            assertFalse(stand.speicherOk());
+            assertTrue(stand.speicherDetail().contains("neu starten"));
+        }
+    }
+
+    @Test
+    void inlineNetzwerkWirdStrukturellUndWiederholbarErgaenzt() {
+        String alt = "# 🎄\nnetzwerk:\n  bridge-secrets: {lobby: alt}\n  direkt: {aktiv: false}\n"
+                + "eigene:\n  bridge-secrets: {fremd: bleibt}\n";
+        var werte = Map.of("lobby", "alt", "survival", "neu");
+        String text = VelocityKonfiguration.ersetzeBridgeSecrets(alt, werte);
+        String erneut = VelocityKonfiguration.ersetzeBridgeSecrets(text, werte);
+        assertEquals(text, erneut);
+        Map<?, ?> daten = new org.yaml.snakeyaml.Yaml().load(erneut);
+        assertEquals(werte, ((Map<?, ?>) daten.get("netzwerk")).get("bridge-secrets"));
+        assertTrue(erneut.contains("bridge-secrets: {fremd: bleibt}"));
+        assertTrue(erneut.contains("direkt: {aktiv: false}"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  \n", "speicher:\n  typ: ''\n", "speicher: {typ: irgendwas}\n",
+            "speicher: {typ: yaml}\nvpn-schutz: {aktiv: true, modus: unbekannt}\n",
+            "speicher: {typ: yaml}\nvpn-schutz: {aktiv: true, quellen: [https://example.test/vpn.txt]}\n",
+            "speicher: {typ: yaml}\nvpn-schutz: {aktiv: true, freigaben: [kaputt]}\n"})
+    void defekteHauptkonfigurationLaesstBisherigenStandAktiv(String text,
+            @org.junit.jupiter.api.io.TempDir Path ordner) throws Exception {
+        var config = new VelocityKonfiguration(org.mockito.Mockito.mock(
+                com.velocitypowered.api.proxy.ProxyServer.class), ordner.toFile());
+        config.sicherstellen();
+        Path datei = ordner.resolve("config/general.yml");
+        Files.writeString(datei, "speicher: {typ: yaml}\nbefehle: {ueberschreiben: false}\n");
+        config.laden();
+        assertFalse(config.befehleUeberschreiben());
+        Files.writeString(datei, text);
+        config.laden();
+        assertFalse(config.letzterLadefehler().isBlank());
+        assertFalse(config.befehleUeberschreiben());
+        assertEquals(de.lightrixx.punish.storage.mysql.SpeicherTyp.YAML, config.speicherTyp());
+    }
+
+    @Test
+    void setupUebernimmtNurGemeinsamGepruefteDateien(@org.junit.jupiter.api.io.TempDir Path ordner) throws Exception {
+        var config = new VelocityKonfiguration(org.mockito.Mockito.mock(
+                com.velocitypowered.api.proxy.ProxyServer.class), ordner.toFile());
+        config.laden();
+        config.speichereBrueckenSecrets(Map.of("lobby", "alt"));
+        config.speichereBrueckenSecrets(Map.of("lobby", "alt", "survival", "neu"));
+        var vorher = Files.readString(ordner.resolve("config/general.yml"));
+        Files.writeString(ordner.resolve("config/screens.yml"), "unlesbar: [");
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> config.speichereBrueckenSecrets(Map.of("lobby", "Aenderung")));
+        assertEquals(vorher, Files.readString(ordner.resolve("config/general.yml")));
+        assertEquals(Map.of("lobby", "alt", "survival", "neu"), config.brueckenSecrets());
+    }
+
+    @Test
     void secretsMitSteuerzeichenBleibenBeimErsetzenErhalten() {
         String secret = "Zeile1\nZeile2\tmit\rQuote\"und\\Pfad";
         String neu = VelocityKonfiguration.ersetzeBridgeSecrets(

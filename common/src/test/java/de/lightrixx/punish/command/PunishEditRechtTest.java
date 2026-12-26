@@ -44,6 +44,17 @@ class PunishEditRechtTest {
     }
 
     @Test
+    void felderUndScopePassenZumEintragstyp() {
+        var sender = senderMit(Set.of("punish.edit"));
+        var edit = befehl();
+        assertEquals(List.of(), edit.vervollstaendigen(sender, new String[]{"ban", "Alex", "level="}));
+        assertEquals(List.of("--unbekannt"), edit.vervollstaendigen(sender, new String[]{"ban", "Alex", "--unb"}));
+        assertEquals(List.of(), edit.vervollstaendigen(sender, new String[]{"warn", "Alex", "1", "--"}));
+        assertTrue(edit.vervollstaendigen(sender, new String[]{"violation", "Alex", "1", "stufe="})
+                .contains("stufe=medium"));
+    }
+
+    @Test
     void editRechtDarfAlleTypen() {
         var befehl = befehl();
         var sender = senderMit(Set.of(Permissions.PUNISH_EDIT.node()));

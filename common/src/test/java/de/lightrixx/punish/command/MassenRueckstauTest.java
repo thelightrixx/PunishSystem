@@ -65,7 +65,7 @@ class MassenRueckstauTest {
         when(config.bekannteServer()).thenReturn(java.util.List.of("lobby"));
         BanService banService = mock(BanService.class);
         when(banService.banAlle(anyLong(), anyBoolean(), anyString(), anyString(), any(), any(), any(),
-                anyBoolean())).thenReturn(new de.lightrixx.punish.service.MassenErgebnis(0, 0));
+                anyBoolean())).thenReturn(new de.lightrixx.punish.service.MassenErgebnis(0, 3));
         IoExecutor io = mock(IoExecutor.class);
         when(io.istUeberlastet()).thenReturn(false);
 
@@ -81,6 +81,8 @@ class MassenRueckstauTest {
 
         befehl.ausfuehren(sender, new String[]{"7d", "Grund"});
 
+        verify(messages).senden(org.mockito.Mockito.eq(sender), org.mockito.Mockito.eq(MessageKeys.MASSEN_LIMIT_GEKUERZT),
+                org.mockito.Mockito.argThat(daten -> "3".equals(daten.get("kandidaten"))));
         verify(banService).banAlle(anyLong(), anyBoolean(), anyString(), anyString(), any(), any(), any(),
                 anyBoolean());
         assertFalse(org.mockito.Mockito.mockingDetails(messages).getInvocations().stream()

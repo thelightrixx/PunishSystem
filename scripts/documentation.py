@@ -1,6 +1,7 @@
 """Gemeinsame Textbausteine und Kapitelregeln für die Offline-Handbücher."""
 from pathlib import Path
 import re
+from project_tools import config
 
 
 PAGES = {
@@ -85,14 +86,15 @@ def check_navigation(project: str, handbook: str) -> None:
 
 def check_structure(root: Path, handbook: str) -> None:
     """Prüft die gemeinsamen Einstiege, ohne fachliche Zusatzkapitel vorzugeben."""
-    check_navigation(root.name, handbook)
+    project = config(root)["name"]
+    check_navigation(project, handbook)
     errors = []
     readme = (root / "README.md").read_text(encoding="utf-8-sig")
     if fragments(handbook).keys() != HANDBOOK_FRAGMENTS:
         errors.append("Die gemeinsamen Handbuchbausteine sind unvollständig.")
     if fragments(readme).keys() != README_FRAGMENTS:
         errors.append("Die gemeinsamen README-Bausteine sind unvollständig.")
-    if f'<html lang="de" data-project="{root.name}"' not in handbook:
+    if f'<html lang="de" data-project="{project}"' not in handbook:
         errors.append("Die Handbuchpalette ist nicht dem Projekt zugeordnet.")
     if re.findall(r"^## (.+)$", readme, re.M) != list(README_HEADINGS):
         errors.append("Aufbau der README weicht von der gemeinsamen Vorlage ab.")

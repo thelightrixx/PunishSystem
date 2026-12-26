@@ -73,7 +73,7 @@ class VpnQuellenMigrationTest {
         var umgeordnet = new ArrayList<>(alt);
         Collections.swap(umgeordnet, 0, 1);
         var eigene = new ArrayList<>(alt);
-        eigene.set(0, "https://example.test/vpn.txt");
+        eigene.set(0, "https://raw.githubusercontent.com/test/eigene/main/vpn.txt");
 
         var konfiguration = new VelocityKonfiguration(mock(ProxyServer.class), ordner.toFile());
         for (List<String> quellen : List.of(umgeordnet, eigene, List.<String>of())) {

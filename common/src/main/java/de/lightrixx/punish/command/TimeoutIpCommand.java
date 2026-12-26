@@ -80,7 +80,9 @@ public final class TimeoutIpCommand extends PunishCommand {
                     return;
                 }
             } catch (Exception e) {
-                LOG.debug("Rang-Hierarchie-Check übersprungen (/timeoutip).", e);
+                LOG.warn("Rangprüfung für IP-Aktion fehlgeschlagen.", e);
+                messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                return;
             }
             try {
                 if (!protectionService.istErlaubteSelbstbestrafung(sender, spielerZiel.uuid())
@@ -166,13 +168,12 @@ public final class TimeoutIpCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.GESCHUETZT);
                 return Optional.empty();
             }
-            int betroffen = warneBeiGeteilterIp(sender, kanonischeIp);
-            if (!pruefeGeteilteIp(sender, "timeout-ip", args, kanonischeIp, betroffen, bestaetigt)) {
+                if (!pruefeGeteilteIp(sender, "timeout-ip", args, kanonischeIp, null, bestaetigt)) {
                 return Optional.empty();
             }
             return Optional.of(new IpZiel(kanonischeIp, null));
         }
-        Optional<CachedPlayer> ziel = zielAufloesen(eingabe);
+        Optional<CachedPlayer> ziel = ipSpieler(eingabe);
         if (ziel.isEmpty()) {
             messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", eingabe));
             return Optional.empty();
@@ -196,8 +197,7 @@ public final class TimeoutIpCommand extends PunishCommand {
             messageService.senden(sender, MessageKeys.GESCHUETZT);
             return Optional.empty();
         }
-        int betroffen = warneBeiGeteilterIp(sender, kanonisierteIp.get());
-        if (!pruefeGeteilteIp(sender, "timeout-ip", args, kanonisierteIp.get(), betroffen, bestaetigt)) {
+        if (!pruefeGeteilteIp(sender, "timeout-ip", args, kanonisierteIp.get(), spieler.uuid(), bestaetigt)) {
             return Optional.empty();
         }
         return Optional.of(new IpZiel(kanonisierteIp.get(), spieler));
@@ -209,7 +209,7 @@ public final class TimeoutIpCommand extends PunishCommand {
         if (kategorie != null && !kategorie.isBlank()) {
             return kategorie;
         }
-        int position = args == null ? 0 : args.length;
+        int position = args == null ? 0 : ohneBestaetigung(args).length;
         if (position <= 1) {
             return "Spieler oder IP";
         }
@@ -219,6 +219,8 @@ public final class TimeoutIpCommand extends PunishCommand {
 
     @Override
     public List<String> vervollstaendigen(BefehlsSender sender, String[] args) {
+        String[] roh = args;
+        args = ohneBestaetigung(args);
         String letztes = args[args.length - 1];
         if (letztes != null && letztes.startsWith("--")) {
             return scopeVorschlaege(letztes);
@@ -230,7 +232,7 @@ public final class TimeoutIpCommand extends PunishCommand {
             return spielerVorschlaegeSmart(sender, args[0]);
         }
         if (args.length == 2) {
-            return filtere(dauerVorschlaegeOhnePermFuer("timeout-ip"), args[1]);
+            return ipVorschlaege(dauerVorschlaegeOhnePermFuer("timeout-ip"), roh);
         }
         return grundOderEnde(sender, args, 2, "timeout");
     }
@@ -244,39 +246,6 @@ public final class TimeoutIpCommand extends PunishCommand {
         } catch (IllegalArgumentException e) {
             return Optional.empty();
         }
-    }
-
-    private int warneBeiGeteilterIp(BefehlsSender sender, String kanonischeIp) {
-        int betroffen = 0;
-        try {
-            for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
-                if (online == null || online.ip() == null || online.ip().isBlank()
-                        || online.ip().equalsIgnoreCase("unbekannt")) {
-                    continue;
-                }
-                try {
-                    if (IpBanRecord.kanonisieren(online.ip()).equals(kanonischeIp)) {
-                        betroffen++;
-                    }
-                } catch (IllegalArgumentException e) {
-                    LOG.trace("Ungültige IP übersprungen.", e);
-                }
-            }
-            if (betroffen >= ipGeteiltWarnAb()) {
-                LOG.warn("IP-Timeout für {} betrifft {} Online-Spieler. Ausführer: {}",
-                        kanonischeIp, betroffen, ausfuehrerName(sender));
-                try {
-                    messageService.senden(sender, MessageKeys.IP_GETEILT_WARNUNG, Map.of(
-                            "ip", PunishStatusCommand.maskeIp(sender, kanonischeIp),
-                            "anzahl", String.valueOf(betroffen)));
-                } catch (Exception e) {
-                    LOG.debug("Geteilte-IP-Warnung konnte nicht gesendet werden.", e);
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("Geteilte-IP-Warnung fehlgeschlagen.", e);
-        }
-        return betroffen;
     }
 
     private boolean istEigeneOderServerIp(BefehlsSender sender, String kanonischeIp) {

@@ -118,15 +118,12 @@ public final class UnmuteIpCommand extends PunishCommand {
             List<String> ips = new ArrayList<>();
             if (sender != null && sender.hatRecht(Permissions.PUNISH_ALTS.node())) {
                 for (var mute : ipMuteService.findeAktiveMutesFuerTab()) {
-                    if (ips.size() >= 25) {
-                        break;
-                    }
                     if (mute != null && mute.ip() != null) {
                         ips.add(mute.ip());
                     }
                 }
             }
-            return filtere(ips.stream().distinct().toList(), args[0]);
+            return aktiveStrafNamen(25, filtere(ips, args[0]));
         }
         return List.of();
     }

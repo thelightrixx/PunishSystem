@@ -7,6 +7,7 @@ import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,20 +25,31 @@ public final class GuiDatenDienst {
     private final KanalClient kanal;
     private final BridgeKonfiguration config;
 
-    private volatile Katalog katalogCache;
-    private volatile long katalogZeit;
-    private final ConcurrentHashMap<String, KatalogCacheEintrag> befehlKataloge =
-            new ConcurrentHashMap<>();
+    private volatile long generation;
+    private final Map<String, KatalogCacheEintrag> befehlKataloge = new ConcurrentHashMap<>();
 
     private record KatalogCacheEintrag(Katalog katalog, long zeit) {
     }
 
     public record Katalog(List<String> gruende, List<String> dauern,
                           List<String> server, List<String> stufen,
-                          java.util.Map<String, String> vorlagen) {
-        public Katalog(List<String> gruende, List<String> dauern,
-                       List<String> server, List<String> stufen) {
-            this(gruende, dauern, server, stufen, java.util.Map.of());
+                          Map<String, String> vorlagen, Map<String, Integer> punkte) {
+        public Katalog {
+            gruende = List.copyOf(gruende);
+            dauern = List.copyOf(dauern);
+            server = List.copyOf(server);
+            stufen = List.copyOf(stufen);
+            vorlagen = Map.copyOf(vorlagen);
+            punkte = Map.copyOf(punkte);
+        }
+
+        public Katalog(List<String> gruende, List<String> dauern, List<String> server, List<String> stufen,
+                       Map<String, String> vorlagen) {
+            this(gruende, dauern, server, stufen, vorlagen, Map.of());
+        }
+
+        public Katalog(List<String> gruende, List<String> dauern, List<String> server, List<String> stufen) {
+            this(gruende, dauern, server, stufen, Map.of());
         }
     }
 
@@ -55,11 +67,21 @@ public final class GuiDatenDienst {
     }
 
     java.util.Set<String> ladeRechte(UUID uuid) {
+        return ladeRechte(uuid, Protokoll.GUI_VERSION + ":" + UUID.randomUUID());
+    }
+
+    java.util.Set<String> ladeRechte(UUID uuid, String bindung) {
         var anfrage = new Protokoll.GuiAnfrage(kanal.naechsteGuiId(), uuid,
-                Protokoll.GUI_RECHTE, "", "", 1, "");
+                Protokoll.GUI_RECHTE, "", bindung, 1, "");
         var antwort = kanal.frageGuiAn(anfrage, TIMEOUT_MILLIS);
-        if (antwort == null || !antwort.erfolg()) {
+        if (antwort == null || antwort.requestId() != anfrage.requestId()) {
             throw new IllegalStateException("GUI-Rechte konnten nicht vom Proxy bestätigt werden.");
+        }
+        if (!antwort.erfolg()) {
+            return java.util.Set.of();
+        }
+        if (!bindung.equals(antwort.nachricht())) {
+            throw new IllegalStateException("Die Proxy-Version bestätigt keine GUI-Sitzung.");
         }
         return antwort.eintraege().stream().filter(z -> "RECHT".equals(z.typ()))
                 .map(zeile -> zeile.titel()).collect(java.util.stream.Collectors.toUnmodifiableSet());
@@ -78,151 +100,102 @@ public final class GuiDatenDienst {
     }
 
     public Katalog katalog(Player spieler) {
-        Katalog gecacht = katalogCache;
-        if (gecacht != null && System.currentTimeMillis() - katalogZeit < KATALOG_TTL_MILLIS) {
-            return gecacht;
-        }
-        KatalogErgebnis frisch = ladeKatalog(spieler, "");
-        if (frisch.vomProxy()) {
-            katalogCache = frisch.katalog();
-            katalogZeit = System.currentTimeMillis();
-        }
-        return frisch.katalog();
+        return katalog(spieler, "");
     }
 
-    /**
-     * Nur-Cache-Zugriff ohne Netzwerk: null, wenn kein frischer Katalog vorliegt.
-     * Für Aufrufe auf dem Main-Thread (GUI-Klicks) gedacht.
-     */
     public Katalog katalogWennFrisch() {
-        Katalog gecacht = katalogCache;
-        if (gecacht != null && System.currentTimeMillis() - katalogZeit < KATALOG_TTL_MILLIS) {
-            return gecacht;
-        }
-        return null;
+        return katalogWennFrisch("");
     }
 
-    /**
-     * Lokaler Fallback-Katalog ohne Netzwerkzugriff (Config-Listen + Defaults).
-     * Sofort verfügbar; kein Warten auf den Proxy.
-     */
     public Katalog katalogLokal() {
-        return baueLokalenKatalog("");
+        return katalogLokal("");
+    }
+
+    private static String normiere(String befehl) {
+        return befehl == null ? "" : befehl.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     public Katalog katalog(Player spieler, String befehl) {
-        String normiert = befehl == null ? "" : befehl.trim().toLowerCase(java.util.Locale.ROOT);
-        if (normiert.isEmpty()) {
-            return katalog(spieler);
+        return ladeKatalog(spieler.getUniqueId(), befehl);
+    }
+
+    Katalog ladeKatalog(UUID uuid, String befehl) {
+        long stand = generation;
+        String key = normiere(befehl);
+        Katalog vorhanden = katalogWennFrisch(key);
+        if (vorhanden != null) {
+            return vorhanden;
         }
-        KatalogCacheEintrag gecacht = befehlKataloge.get(normiert);
-        if (gecacht != null && System.currentTimeMillis() - gecacht.zeit() < KATALOG_TTL_MILLIS) {
-            return gecacht.katalog();
+        Katalog neu = null;
+        try {
+            neu = vomProxy(uuid, key, stand);
+        } catch (RuntimeException e) {
+            org.slf4j.LoggerFactory.getLogger(GuiDatenDienst.class)
+                    .warn("GUI-Katalog für '{}' nicht vollständig geladen.", key, e);
         }
-        KatalogErgebnis frisch = ladeKatalog(spieler, normiert);
-        if (frisch.vomProxy()) {
-            befehlKataloge.put(normiert, new KatalogCacheEintrag(frisch.katalog(), System.currentTimeMillis()));
+        synchronized (this) {
+            if (neu != null && generation == stand) {
+                befehlKataloge.put(key, new KatalogCacheEintrag(neu, System.currentTimeMillis()));
+                return neu;
+            }
         }
-        return frisch.katalog();
+        return katalogLokal(key);
     }
 
     public Katalog katalogWennFrisch(String befehl) {
-        String normiert = befehl == null ? "" : befehl.trim().toLowerCase(java.util.Locale.ROOT);
-        if (normiert.isEmpty()) {
-            return katalogWennFrisch();
-        }
-        KatalogCacheEintrag gecacht = befehlKataloge.get(normiert);
-        if (gecacht != null && System.currentTimeMillis() - gecacht.zeit() < KATALOG_TTL_MILLIS) {
-            return gecacht.katalog();
-        }
-        return null;
+        var eintrag = befehlKataloge.get(normiere(befehl));
+        return eintrag != null && System.currentTimeMillis() - eintrag.zeit() < KATALOG_TTL_MILLIS
+                ? eintrag.katalog() : null;
     }
 
     public Katalog katalogLokal(String befehl) {
-        String normiert = befehl == null ? "" : befehl.trim().toLowerCase(java.util.Locale.ROOT);
-        return baueLokalenKatalog(normiert);
+        return baueLokalenKatalog(normiere(befehl));
     }
 
-    private record KatalogErgebnis(Katalog katalog, boolean vomProxy) {
-    }
-
-    private KatalogErgebnis ladeKatalog(Player spieler, String befehl) {
-        Katalog lokal = baueLokalenKatalog(befehl);
-        boolean vomProxy = false;
-        List<String> gruende = new ArrayList<>(lokal.gruende());
-        List<String> dauern = new ArrayList<>(lokal.dauern());
-        List<String> server = new ArrayList<>(lokal.server());
-        java.util.Map<String, String> vorlagen = new java.util.LinkedHashMap<>(lokal.vorlagen());
-        boolean gefiltert = befehl != null && !befehl.isBlank();
-        try {
-            List<String> g = new ArrayList<>();
-            List<String> d = new ArrayList<>();
-            List<String> s = new ArrayList<>();
-            java.util.Map<String, String> v = new java.util.LinkedHashMap<>();
-            for (int seite = 1; seite <= 20; seite++) {
-                Protokoll.GuiAntwort antwort = frageAn(spieler, Protokoll.GUI_KATALOG, "", "", seite,
-                        gefiltert ? befehl : "");
-                if (antwort == null || !antwort.erfolg()) {
-                    break;
-                }
-                vomProxy = true;
-                if (seite == 20 && antwort.seiten() > 20) {
-                    org.slf4j.LoggerFactory.getLogger(GuiDatenDienst.class).warn(
-                            "GUI-Katalog hat mehr als 20 Seiten ({}), Rest wird abgeschnitten.",
-                            antwort.seiten());
-                }
-                for (Protokoll.GuiZeile zeile : antwort.eintraege()) {
-                    if (zeile == null) {
-                        continue;
-                    }
-                    switch (zeile.typ()) {
-                        case "GRUND" -> {
-                            if (!zeile.titel().isBlank()) {
-                                g.add(zeile.titel());
-                            }
-                        }
-                        case "DAUER" -> {
-                            if (!zeile.titel().isBlank()) {
-                                d.add(zeile.titel());
-                            }
-                        }
-                        case "SERVER" -> {
-                            if (!zeile.titel().isBlank()) {
-                                s.add(zeile.titel());
-                            }
-                        }
-                        case "VORLAGE" -> {
-                            if (!zeile.titel().isBlank() && !zeile.details().isBlank()) {
-                                v.putIfAbsent(zeile.titel().trim().toLowerCase(java.util.Locale.ROOT),
-                                        zeile.details().trim());
-                            }
-                        }
-                        default -> {
-                        }
-                    }
-                }
-                if (seite >= Math.max(1, antwort.seiten())) {
-                    break;
+    private Katalog vomProxy(UUID uuid, String befehl, long stand) {
+        List<String> gruende = new ArrayList<>();
+        List<String> dauern = new ArrayList<>();
+        List<String> server = new ArrayList<>();
+        Map<String, String> vorlagen = new java.util.LinkedHashMap<>();
+        Map<String, Integer> punkte = new java.util.HashMap<>();
+        int gesamt = 0;
+        int gelesen = 0;
+        int seiten = 1;
+        String version = "";
+        for (int seite = 1; seite <= seiten; seite++) {
+            if (stand != generation) { return null; }
+            var anfrage = new Protokoll.GuiAnfrage(kanal.naechsteGuiId(), uuid,
+                    Protokoll.GUI_KATALOG, "", Protokoll.GUI_VERSION, seite, befehl);
+            var antwort = kanal.frageGuiAn(anfrage, TIMEOUT_MILLIS);
+            if (antwort == null || !antwort.erfolg() || antwort.requestId() != anfrage.requestId()
+                    || antwort.seite() != seite || antwort.seiten() > 20) {
+                return null;
+            }
+            if (seite == 1) {
+                seiten = antwort.seiten();
+                gesamt = antwort.gesamt();
+                version = antwort.nachricht();
+            }
+            if (antwort.seiten() != seiten || antwort.gesamt() != gesamt || !version.equals(antwort.nachricht())
+                    || (seiten > 1 && antwort.eintraege().isEmpty())) {
+                return null;
+            }
+            for (var zeile : antwort.eintraege()) {
+                gelesen++;
+                String key = zeile.titel().trim();
+                if (key.isEmpty()) { return null; }
+                switch (zeile.typ()) {
+                    case "GRUND" -> gruende.add(key);
+                    case "DAUER" -> dauern.add(key);
+                    case "SERVER" -> server.add(key);
+                    case "VORLAGE" -> vorlagen.putIfAbsent(key.toLowerCase(java.util.Locale.ROOT), zeile.details().trim());
+                    case "STUFE" -> punkte.put(key, Integer.parseInt(zeile.details()));
+                    default -> { /* Neue Kategorien beeinflussen die Seitenzählung. */ }
                 }
             }
-            if (!g.isEmpty()) {
-                gruende = g;
-            }
-            if (!d.isEmpty()) {
-                dauern = d;
-            }
-            if (!s.isEmpty()) {
-                server = s;
-            }
-            if (!v.isEmpty()) {
-                vorlagen = v;
-            }
-        } catch (Exception e) {
-            org.slf4j.LoggerFactory.getLogger(GuiDatenDienst.class).warn("GUI-Katalog konnte nicht vom Proxy geladen werden (Fallback aktiv).", e);
         }
-        return new KatalogErgebnis(new Katalog(List.copyOf(gruende), List.copyOf(dauern),
-                List.copyOf(server), List.of("low", "medium", "high"), java.util.Map.copyOf(vorlagen)),
-                vomProxy);
+        return gelesen == gesamt ? new Katalog(gruende, dauern, server,
+                List.of("low", "medium", "high"), vorlagen, punkte) : null;
     }
 
     private Katalog baueLokalenKatalog(String befehl) {
@@ -234,29 +207,18 @@ public final class GuiDatenDienst {
         List<String> server = new ArrayList<>(config.bekannteServer());
         java.util.Map<String, String> vorlagen = new java.util.LinkedHashMap<>(
                 gefiltert ? config.vorlagenFuer(befehl) : java.util.Map.of());
-        if (server.isEmpty()) {
-            server = List.of("lobby", "survival");
-        }
         if (gruende.isEmpty()) {
-            try {
-                gruende = new ArrayList<>(config.guiFallbackGruende());
-            } catch (Exception e) {
-                gruende = List.of("Beleidigung", "Spamming", "Cheating", "Teaming", "Bugusing", "Hacking");
-            }
+            gruende = config.guiFallbackGruende();
         }
         if (dauern.isEmpty()) {
-            try {
-                dauern = new ArrayList<>(config.guiFallbackDauern());
-            } catch (Exception e) {
-                dauern = List.of("10m", "1h", "6h", "1d", "7d", "30d", "perm");
-            }
+            dauern = config.guiFallbackDauern();
         }
         return new Katalog(List.copyOf(gruende), List.copyOf(dauern),
                 List.copyOf(server), List.of("low", "medium", "high"), java.util.Map.copyOf(vorlagen));
     }
 
-    public void invalideKatalog() {
-        katalogZeit = 0L;
+    public synchronized void invalideKatalog() {
+        generation++;
         befehlKataloge.clear();
     }
 }

@@ -140,7 +140,7 @@ public final class PunishVersionCommand extends PunishCommand {
             return "unbekannt";
         }
         String getrimmt = version.trim();
-        if (getrimmt.startsWith("v") || getrimmt.startsWith("V")) {
+        if ("unbekannt".equalsIgnoreCase(getrimmt) || getrimmt.startsWith("v") || getrimmt.startsWith("V")) {
             return getrimmt;
         }
         return "v" + getrimmt;

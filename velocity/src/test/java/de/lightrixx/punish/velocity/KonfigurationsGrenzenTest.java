@@ -42,8 +42,33 @@ class KonfigurationsGrenzenTest {
     void uebergrosseChatfilterSchwelleWirdNichtZuEinemTreffer() throws Exception {
         var config = laden("chatfilter:\n  staffel:\n    - {anzahl: 4294967297, aktion: warn}\n"
                 + "    - {anzahl: 10, aktion: warn}\n");
-        assertEquals(List.of(10), config.chatfilterStaffel().stream()
-                .map(ChatfilterStaffelService.Stufe::anzahl).toList());
+        assertTrue(config.chatfilterStaffel().isEmpty(),
+                "Eine ungültige Staffel darf beim Erststart auch nicht teilweise sanktionieren.");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", ", dauer: null", ", dauer: falsch", ", dauer: 0s"})
+    void muteOhneGueltigeDauerBleibtBeimErststartAus(String dauer) throws Exception {
+        var config = laden("chatfilter:\n  staffel:\n    - {anzahl: 1, aktion: mute" + dauer + "}\n");
+        assertTrue(config.chatfilterStaffel().isEmpty());
+    }
+
+    @Test
+    void staffelBehaeltLetztenGueltigenStandUndErlaubtExplizitesAbschalten() throws Exception {
+        var config = laden("limits:\n  mute-max-minuten: 5\nchatfilter:\n"
+                + "  staffel:\n    - {anzahl: 2, aktion: mute, dauer: 10m}\n");
+        var gueltig = config.chatfilterStaffel();
+        assertEquals(1, gueltig.size());
+        assertEquals(300_000L, gueltig.getFirst().dauerMillis());
+
+        Files.writeString(temp.resolve("config/general.yml"),
+                "chatfilter:\n  staffel:\n    - {anzahl: 1, aktion: mute}\n");
+        config.laden();
+        assertEquals(gueltig, config.chatfilterStaffel());
+
+        Files.writeString(temp.resolve("config/general.yml"), "chatfilter:\n  staffel: []\n");
+        config.laden();
+        assertTrue(config.chatfilterStaffel().isEmpty());
     }
 
     @org.junit.jupiter.params.ParameterizedTest

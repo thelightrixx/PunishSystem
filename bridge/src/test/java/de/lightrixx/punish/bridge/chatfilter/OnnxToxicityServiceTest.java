@@ -60,7 +60,7 @@ class OnnxToxicityServiceTest {
         }
     }
 
-    private static java.nio.file.Path schreibeTestModell(float sauber, float toxisch, java.nio.file.Path ordner)
+    static java.nio.file.Path schreibeTestModell(float sauber, float toxisch, java.nio.file.Path ordner)
             throws Exception {
         // ONNX IR 8: drei int64-Eingaben [1,tokens], konstante float-Logits [1,2].
         // Die letzten acht Bytes sind die beiden Logits als little-endian float32.

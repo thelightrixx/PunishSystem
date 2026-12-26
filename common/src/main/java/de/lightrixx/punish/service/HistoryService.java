@@ -37,8 +37,7 @@ public final class HistoryService {
 
     public void hinzufuegen(HistoryType typ, String ausfuehrer, UUID zielUuid,
                             String zielName, String grund, Long ablauf) {
-        hinzufuegen(typ, ausfuehrer, zielUuid, zielName, grund, ablauf,
-                ServerScope.unbekannt(), ServerScope.UNBEKANNT_WERT);
+        hinzufuegen(typ, ausfuehrer, zielUuid, zielName, grund, ablauf, false);
     }
 
     public void hinzufuegen(HistoryType typ, String ausfuehrer, UUID zielUuid,
@@ -57,7 +56,7 @@ public final class HistoryService {
             Objects.requireNonNull(zielName, "Der Zielname darf nicht null sein.");
 
             historyRepository.hinzufuegenNeu(typ, ausfuehrer, zielUuid, zielName, grund, ablauf,
-                    scope == null ? ServerScope.UNBEKANNT_WERT : scope.speicherwert(),
+                    scopeFuer(typ, scope),
                     herkunft, silent);
         } catch (RuntimeException e) {
             SpeicherTransaktion.markiereFehler(e);
@@ -96,8 +95,7 @@ public final class HistoryService {
 
     public void hinzufuegen(HistoryType typ, String ausfuehrer, String ziel,
                             String grund, Long ablauf) {
-        hinzufuegen(typ, ausfuehrer, ziel, grund, ablauf,
-                ServerScope.unbekannt(), ServerScope.UNBEKANNT_WERT);
+        hinzufuegen(typ, ausfuehrer, ziel, grund, ablauf, false);
     }
 
     public void hinzufuegen(HistoryType typ, String ausfuehrer, String ziel,
@@ -113,7 +111,7 @@ public final class HistoryService {
             Objects.requireNonNull(ziel, "Das Ziel darf nicht null sein.");
 
             historyRepository.hinzufuegenNeu(typ, ausfuehrer, ziel, grund, ablauf,
-                    scope == null ? ServerScope.UNBEKANNT_WERT : scope.speicherwert(),
+                    scopeFuer(typ, scope),
                     herkunft, silent);
         } catch (RuntimeException e) {
             SpeicherTransaktion.markiereFehler(e);
@@ -132,12 +130,36 @@ public final class HistoryService {
         return historyRepository.finden(zielUuid, limit);
     }
 
+    private static String scopeFuer(HistoryType typ, ServerScope scope) {
+        if (scope != null && scope.typ() != ServerScope.Typ.UNBEKANNT) {
+            return scope.speicherwert();
+        }
+        return switch (typ) {
+            case AUTO_BANN, AUTO_PARDON, AUTO_BANN_EXPIRED -> ServerScope.GLOBAL_WERT;
+            case WARN_ADD, WARN_EDIT, WARN_REMOVE, REPORT_ADD, REPORT_CLOSE,
+                    VERSTOSS_ADD, VERSTOSS_EDIT, VERSTOSS_REMOVE, RESET -> HistoryEntry.OHNE_GELTUNGSBEREICH;
+            default -> ServerScope.UNBEKANNT_WERT;
+        };
+    }
+
     public java.util.Optional<UUID> schluesselFuer(HistoryEntry eintrag) {
         return historyRepository.schluesselFuer(eintrag);
     }
 
     public List<HistoryEntry> findeServerHistory(int limit) {
         return historyRepository.findeAlle(limit);
+    }
+
+    public HistoryRepository.Seite findeServerHistorySeite(int seite, int groesse, int limit) {
+        return historyRepository.findeSeite(seite, groesse, limit);
+    }
+
+    public int anzahlSpielerHistory(UUID zielUuid) {
+        return historyRepository.anzahlFuer(zielUuid);
+    }
+
+    public void fuerJedenSeit(long seit, java.util.function.Consumer<HistoryEntry> auswertung) {
+        historyRepository.fuerJedenSeit(seit, auswertung);
     }
 
     /**

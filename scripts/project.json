@@ -9,18 +9,22 @@
     {
       "module": "velocity",
       "metadata": "velocity-plugin.json",
-      "pluginName": "PunishSystemVelocity"
+      "pluginName": "PunishSystemVelocity",
+      "pluginId": "punishsystem",
+      "mainClass": "de.lightrixx.punish.velocity.PunishVelocity"
     },
     {
       "module": "bridge",
       "metadata": "plugin.yml",
       "pluginName": "PunishSystemBridge",
+      "mainClass": "de.lightrixx.punish.bridge.PunishBridge",
       "apiVersion": "26.1"
     },
     {
       "module": "bridge-1.21",
       "metadata": "plugin.yml",
       "pluginName": "PunishSystemBridge",
+      "mainClass": "de.lightrixx.punish.bridge.PunishBridge",
       "apiVersion": "1.21"
     }
   ]

@@ -28,6 +28,53 @@ public final class ReportService {
     private final java.util.List<java.util.function.BiConsumer<ReportRecord, Boolean>> ereignisBeobachter =
             new java.util.concurrent.CopyOnWriteArrayList<>();
 
+    private final java.util.concurrent.ConcurrentNavigableMap<Long, Long> offeneFaelle =
+            new java.util.concurrent.ConcurrentSkipListMap<>();
+    private volatile long zuletztVersucht;
+    private volatile java.util.function.Consumer<ReportRecord> fallDienst;
+
+    public void verbindeFaelle(java.util.function.Consumer<ReportRecord> dienst, Map<Long, Long> bestaetigt) {
+        fallDienst = Objects.requireNonNull(dienst);
+        // Revision 0 bezeichnet Altbestände ohne verbindlichen Projektionsauftrag.
+        for (var report : alle()) {
+            if (report.revision() > bestaetigt.getOrDefault(report.id(), 0L)) {
+                offeneFaelle.merge(report.id(), report.revision(), Math::max);
+            }
+        }
+        nachholen();
+    }
+
+    public boolean fallAusstehend(long id) {
+        return fallDienst == null || offeneFaelle.containsKey(id);
+    }
+
+    private void nachholen() {
+        // Eine dauerhaft volle Akte darf spätere Reports nicht von der Wartung ausschließen.
+        long start = zuletztVersucht;
+        var ids = java.util.stream.Stream.concat(offeneFaelle.tailMap(start, false).keySet().stream(),
+                offeneFaelle.headMap(start, true).keySet().stream()).limit(100).toList();
+        for (long id : ids) {
+            reportRepository.findenNachId(id).ifPresentOrElse(this::fallAktualisieren, () -> offeneFaelle.remove(id));
+            zuletztVersucht = id;
+        }
+    }
+
+    private void fallAktualisieren(ReportRecord report) {
+        var dienst = fallDienst;
+        if (dienst == null) {
+            return;
+        }
+        offeneFaelle.merge(report.id(), report.revision(), Math::max);
+        try {
+            dienst.accept(report);
+            offeneFaelle.computeIfPresent(report.id(), (id, revision) ->
+                    revision <= report.revision() ? null : revision);
+        } catch (RuntimeException e) {
+            LOG.error("Fall zu Report #{} (Revision {}) ausstehend. Erneuter Versuch bei der Wartung.",
+                    report.id(), report.revision(), e);
+        }
+    }
+
     public void ereignisBeobachterHinzufuegen(java.util.function.BiConsumer<ReportRecord, Boolean> beobachter) {
         ereignisBeobachter.add(java.util.Objects.requireNonNull(beobachter));
     }
@@ -40,6 +87,7 @@ public final class ReportService {
         if (SpeicherTransaktion.verzoegere(() -> meldeAenderung(record, silent))) {
             return;
         }
+        fallAktualisieren(record);
         for (var beobachter : beobachter) {
             try {
                 beobachter.accept(record);
@@ -194,7 +242,7 @@ public final class ReportService {
         Objects.requireNonNull(reporterName, "Der Reportername darf nicht null sein.");
         Objects.requireNonNull(grund, "Der Grund darf nicht null sein.");
         String sauber = grund.trim().replaceAll("\\s+", " ");
-        if (sauber.isBlank()) {
+        if (sauber.isBlank() || sauber.codePoints().anyMatch(Character::isISOControl)) {
             return new Ergebnis(false, null, 0L, MessageKeys.KEIN_GRUND);
         }
         boolean gekuerzt = sauber.codePointCount(0, sauber.length()) > 256;
@@ -319,7 +367,12 @@ public final class ReportService {
                 ipCooldown <= 0 || (jetzt - eintrag.getValue()) / 1000L >= ipCooldown);
         long timeout = config.reportUebernahmeTimeoutMinuten();
         if (timeout > 0) {
-            reportRepository.gibUebernahmenFrei(jetzt - timeout * 60_000L);
+            for (var offen : reportRepository.freigegebeneUebernahmen(jetzt - timeout * 60_000L)) {
+                meldeAenderung(offen, true);
+            }
+        }
+        if (!offeneFaelle.isEmpty()) {
+            SpeicherTransaktion.verzoegere(this::nachholen);
         }
         long intervall = config.reportErinnerungMinuten();
         if (intervall <= 0) {

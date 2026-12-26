@@ -2,16 +2,26 @@ package de.lightrixx.punish.velocity;
 
 import com.velocitypowered.api.proxy.ProxyServer;
 import de.lightrixx.punish.core.AuftragsPlaner;
+import de.lightrixx.punish.core.BefehlsSender;
+import de.lightrixx.punish.core.MessageKeys;
+import de.lightrixx.punish.core.Permissions;
 import de.lightrixx.punish.core.SpielerVerzeichnis;
 import de.lightrixx.punish.service.MessageService;
 import de.lightrixx.punish.service.ProtectionService;
 import de.lightrixx.punish.storage.PlayerCache;
+import de.lightrixx.punish.update.HangarUpdateService.HttpAbruf;
+import net.kyori.adventure.text.Component;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -84,15 +94,6 @@ class VelocityUpdateBefehlTest {
         assertTrue(zuweisung < register, "UpdateVerteilung muss vor dem Befehls-Register "
                 + "erzeugt werden, sonst erhält der Update-Befehl null (toter Update-Push).");
     }
-    @Test
-    void fehlgeschlageneBereitstellungWirdAnAufruferGemeldet() throws Exception {
-        var methode = VelocityUpdateBefehl.class.getDeclaredMethod("ersetzeEigeneJar", byte[].class, String.class);
-        methode.setAccessible(true);
-        var fehler = assertThrows(java.lang.reflect.InvocationTargetException.class,
-                () -> methode.invoke(baueBefehl(), (Object) null, "4.0"));
-        org.junit.jupiter.api.Assertions.assertInstanceOf(IllegalStateException.class, fehler.getCause());
-        assertTrue(fehler.getCause().getMessage().contains("nicht bereitgestellt"));
-    }
     private static final String REPOSITORY = "thelightrixx/PunishSystem";
     private static final String HASH = "a".repeat(64);
 
@@ -151,51 +152,36 @@ class VelocityUpdateBefehlTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void fehlerBeimDrittenDownloadVerhindertJedeTeilBereitstellung(boolean netzfehler) throws Exception {
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"netz", "hash", "variante"})
+    void fehlerBeimDrittenDownloadVerhindertJedeTeilBereitstellung(String fehler) throws Exception {
         String version = "4.1.0";
-        byte[] gueltig = "gepruefte-testdaten".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        String hash = UpdateVerteilung.hashStill(gueltig);
+        var daten = releaseJars(version);
+        if ("variante".equals(fehler)) {
+            daten.put(dateinamen(version).getFirst(), daten.get(dateinamen(version).getLast()));
+        }
         var nachrichten = Mockito.mock(MessageService.class);
-        var planer = Mockito.mock(AuftragsPlaner.class);
-        org.mockito.stubbing.Answer<Object> sofort = inv -> {
-            inv.<Runnable>getArgument(0).run();
-            return null;
-        };
-        Mockito.doAnswer(sofort).when(planer).aufgabe(Mockito.any(Runnable.class));
-        Mockito.doAnswer(sofort).when(planer).aufgabeAsync(Mockito.any(Runnable.class));
-        var befehl = new VelocityUpdateBefehl(nachrichten, githubConfig("Release"),
-                Mockito.mock(ProtectionService.class), Mockito.mock(PlayerCache.class), planer,
-                Mockito.mock(SpielerVerzeichnis.class), () -> "4.0.0");
+        var befehl = bauePruefBefehl(nachrichten, "v" + version, null);
         var verteilung = Mockito.mock(UpdateVerteilung.class);
         befehl.setUpdateVerteilung(verteilung);
-        var anzahl = new java.util.concurrent.atomic.AtomicInteger();
-        var antwort = githubAntwort(release(version, false, false), summen(version).replace(HASH, hash));
-        befehl.setHttpAbruf(new de.lightrixx.punish.update.HangarUpdateService.HttpAbruf() {
-            @Override
-            public String leseText(String url) throws Exception {
-                return antwort.leseText(url);
+        var anzahl = new AtomicInteger();
+        befehl.setHttpAbruf(releaseAbruf(version, daten, url -> {
+            int nummer = anzahl.incrementAndGet();
+            if (nummer == 3 && "netz".equals(fehler)) {
+                throw new IOException("Download unterbrochen");
             }
-
-            @Override
-            public byte[] ladeBytes(String url, long maxBytes) throws Exception {
-                if (anzahl.incrementAndGet() == 3) {
-                    if (netzfehler) {
-                        throw new java.io.IOException("Download unterbrochen");
-                    }
-                    return new byte[]{0};
-                }
-                return gueltig;
-            }
-        });
-        var sender = Mockito.mock(de.lightrixx.punish.core.BefehlsSender.class);
+            return nummer == 3 && "hash".equals(fehler) ? new byte[]{0} : daten.get(dateiname(url));
+        }));
+        var sender = admin("Ada");
         befehl.ausfuehren(sender, new String[]{"apply", "confirm"});
         assertEquals(3, anzahl.get());
         Mockito.verifyNoInteractions(verteilung);
         Mockito.verify(nachrichten).senden(Mockito.eq(sender),
-                Mockito.eq(de.lightrixx.punish.core.MessageKeys.UPDATE_FEHLER), Mockito.anyMap());
-        Mockito.verify(nachrichten, Mockito.never()).senden(Mockito.eq(sender),
-                Mockito.eq(de.lightrixx.punish.core.MessageKeys.UPDATE_BEREITGESTELLT), Mockito.anyMap());
+                Mockito.eq(MessageKeys.UPDATE_FEHLER), Mockito.argThat(map -> map.get("detail").contains(
+                        switch (fehler) {
+                            case "netz" -> "Download unterbrochen";
+                            case "hash" -> "SHA-256";
+                            default -> "JAR-API";
+                        })));
     }
 
     @Test
@@ -233,6 +219,13 @@ class VelocityUpdateBefehlTest {
         assertTrue(de.lightrixx.punish.update.UpdateVergleich.neuerVerfuegbar(preview, info.version()));
         assertEquals(java.util.List.of("VELOCITY", "BRIDGE", "BRIDGE-1.21"),
                 info.downloads().stream().map(de.lightrixx.punish.update.HangarUpdateService.Artefakt::plattform).toList());
+    }
+
+    @Test
+    void stabilerKanalLehntVorabtagAuchBeiFalscherFreigabemarkierungAb() {
+        var antwort = githubAntwort(release("4.7.0-rc", false, false), summen("4.7.0-rc"));
+        assertThrows(IllegalStateException.class, () ->
+                VelocityUpdateBefehl.pruefeGithub(githubConfig("Release"), antwort));
     }
 
     @Test
@@ -358,35 +351,159 @@ class VelocityUpdateBefehlTest {
     @Test
     void aktuellerProxyKannBackendUpdatesErneutVerteilen() throws Exception {
         String version = "4.5.3";
-        byte[] daten = "gepruefte-bridge".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var daten = releaseJars(version);
         var nachrichten = Mockito.mock(MessageService.class);
         var befehl = bauePruefBefehl(nachrichten, "v" + version,
                 java.util.Map.of("survival", "v4.5.2"));
-        var antwort = githubAntwort(release(version, false, false),
-                summen(version).replace(HASH, UpdateVerteilung.hashStill(daten)));
         var verteilung = Mockito.mock(UpdateVerteilung.class);
         befehl.setUpdateVerteilung(verteilung);
-        befehl.setHttpAbruf(new de.lightrixx.punish.update.HangarUpdateService.HttpAbruf() {
+        befehl.setHttpAbruf(releaseAbruf(version, daten, url -> daten.get(dateiname(url))));
+        var sender = admin("Ada");
+
+        befehl.ausfuehren(sender, new String[]{"apply", "confirm"});
+
+        Mockito.verify(verteilung).legeAb("v" + version, daten.get(dateinamen(version).getLast()),
+                daten.get(dateinamen(version).getFirst()));
+        Mockito.verify(verteilung).pushAnAlle(Mockito.any(BrueckenKanal.class));
+        Mockito.verify(nachrichten, Mockito.never()).senden(Mockito.eq(sender),
+                Mockito.eq(de.lightrixx.punish.core.MessageKeys.UPDATE_FEHLER), Mockito.anyMap());
+        Mockito.verify(nachrichten, Mockito.never()).senden(Mockito.eq(sender),
+                Mockito.eq(de.lightrixx.punish.core.MessageKeys.UPDATE_START_HOOK_FEHLT), Mockito.anyMap());
+    }
+
+    @Test
+    void bestaetigungBindetVorschauAnAbsenderUndKandidaten() throws Exception {
+        String version = "4.5.3";
+        var nachrichten = Mockito.mock(MessageService.class);
+        var befehl = bauePruefBefehl(nachrichten, "v" + version, Map.of("survival", "v4.5.2"));
+        var verteilung = Mockito.mock(UpdateVerteilung.class);
+        befehl.setUpdateVerteilung(verteilung);
+        var daten = releaseJars(version);
+        var abrufe = new AtomicInteger();
+        befehl.setHttpAbruf(releaseAbruf(version, daten, url -> {
+            abrufe.incrementAndGet();
+            return daten.get(dateiname(url));
+        }));
+        var ada = admin("Ada");
+        var bob = admin("Bob");
+
+        befehl.ausfuehren(ada, new String[]{"check"});
+        String[] klick = klickBefehl(ada);
+        befehl.ausfuehren(bob, klick);
+        assertEquals(0, abrufe.get());
+        Mockito.verify(nachrichten).senden(Mockito.eq(bob), Mockito.eq(MessageKeys.UPDATE_FEHLER), Mockito.anyMap());
+
+        Mockito.clearInvocations(ada);
+        befehl.ausfuehren(ada, new String[]{"check"});
+        String[] neueVorschau = klickBefehl(ada);
+        befehl.ausfuehren(ada, klick);
+        assertEquals(0, abrufe.get());
+        Mockito.verifyNoInteractions(verteilung);
+
+        befehl.ausfuehren(ada, neueVorschau);
+        assertEquals(3, abrufe.get());
+        Mockito.verify(verteilung).legeAb("v" + version, daten.get(dateinamen(version).getLast()),
+                daten.get(dateinamen(version).getFirst()));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"version", "hash"})
+    void veraendertesReleaseBrauchtNeueBestaetigung(String aenderung) throws Exception {
+        String version = "4.5.3";
+        var nachrichten = Mockito.mock(MessageService.class);
+        var befehl = bauePruefBefehl(nachrichten, "v" + version, Map.of("survival", "v4.5.2"));
+        var sender = admin("Ada");
+        var verteilung = Mockito.mock(UpdateVerteilung.class);
+        befehl.setUpdateVerteilung(verteilung);
+        befehl.setHttpAbruf(githubAntwort(release(version, false, false), summen(version)));
+        befehl.ausfuehren(sender, new String[]{"check"});
+        String[] klick = klickBefehl(sender);
+        Mockito.clearInvocations(sender);
+
+        if ("version".equals(aenderung)) {
+            befehl.setHttpAbruf(githubAntwort(release("4.5.4", false, false), summen("4.5.4")));
+        } else {
+            befehl.setHttpAbruf(githubAntwort(release(version, false, false), summen(version).replace(HASH, "b".repeat(64))));
+        }
+        befehl.ausfuehren(sender, klick);
+
+        assertEquals("version".equals(aenderung) ? "v4.5.4" : "v4.5.3", klickBefehl(sender)[1]);
+        Mockito.verifyNoInteractions(verteilung);
+        Mockito.verify(nachrichten).senden(Mockito.eq(sender), Mockito.eq(MessageKeys.UPDATE_FEHLER),
+                Mockito.argThat(map -> map.get("detail").contains("seit der Vorschau geändert")));
+    }
+
+    @Test
+    void entzogenesRechtWaehrenDesDownloadsVerhindertVerteilung() throws Exception {
+        String version = "4.5.3";
+        var nachrichten = Mockito.mock(MessageService.class);
+        var befehl = bauePruefBefehl(nachrichten, "v" + version, Map.of("survival", "v4.5.2"));
+        var sender = admin("Ada");
+        var erlaubt = new AtomicBoolean(true);
+        Mockito.when(sender.hatRecht(Permissions.PUNISH_UPDATE.node())).thenAnswer(inv -> erlaubt.get());
+        var verteilung = Mockito.mock(UpdateVerteilung.class);
+        befehl.setUpdateVerteilung(verteilung);
+        var daten = releaseJars(version);
+        befehl.setHttpAbruf(releaseAbruf(version, daten, url -> {
+            erlaubt.set(false);
+            return daten.get(dateiname(url));
+        }));
+        befehl.ausfuehren(sender, new String[]{"check"});
+
+        befehl.ausfuehren(sender, klickBefehl(sender));
+
+        Mockito.verifyNoInteractions(verteilung);
+        Mockito.verify(nachrichten).senden(Mockito.eq(sender), Mockito.eq(MessageKeys.UPDATE_FEHLER),
+                Mockito.argThat(map -> map.get("detail").contains("Berechtigung")));
+    }
+
+    private static BefehlsSender admin(String name) {
+        var sender = Mockito.mock(BefehlsSender.class);
+        Mockito.when(sender.hatRecht(Permissions.PUNISH_UPDATE.node())).thenReturn(true);
+        Mockito.when(sender.abstandsSchluessel()).thenReturn("sender:" + name);
+        return sender;
+    }
+
+    private static String[] klickBefehl(BefehlsSender sender) {
+        var nachricht = org.mockito.ArgumentCaptor.forClass(Component.class);
+        Mockito.verify(sender).nachricht(nachricht.capture());
+        return nachricht.getValue().clickEvent().value().substring("/punish-update ".length()).split(" ");
+    }
+
+    private static Map<String, byte[]> releaseJars(String version) throws IOException {
+        var dateien = new LinkedHashMap<String, byte[]>();
+        var namen = dateinamen(version);
+        dateien.put(namen.get(0), UpdateTestJar.baue("bridge-1.21", "v" + version));
+        dateien.put(namen.get(1), UpdateTestJar.baue("velocity", "v" + version));
+        dateien.put(namen.get(2), UpdateTestJar.baue("bridge", "v" + version));
+        return dateien;
+    }
+
+    private static String dateiname(String url) {
+        return url.substring(url.lastIndexOf('/') + 1);
+    }
+
+    @FunctionalInterface
+    private interface Download {
+        byte[] lade(String url) throws IOException;
+    }
+
+    private static HttpAbruf releaseAbruf(String version, Map<String, byte[]> dateien, Download download) {
+        var manifest = new StringBuilder();
+        dateien.forEach((name, bytes) -> manifest.append(UpdateVerteilung.hashStill(bytes))
+                .append("  ").append(name).append('\n'));
+        var antwort = githubAntwort(release(version, false, false), manifest.toString());
+        return new HttpAbruf() {
             @Override
             public String leseText(String url) throws Exception {
                 return antwort.leseText(url);
             }
 
             @Override
-            public byte[] ladeBytes(String url, long maxBytes) {
-                return daten;
+            public byte[] ladeBytes(String url, long maxBytes) throws IOException {
+                return download.lade(url);
             }
-        });
-        var sender = Mockito.mock(de.lightrixx.punish.core.BefehlsSender.class);
-
-        befehl.ausfuehren(sender, new String[]{"apply", "confirm"});
-
-        Mockito.verify(verteilung).legeAb("v" + version, daten, daten);
-        Mockito.verify(verteilung).pushAnAlle(Mockito.any(BrueckenKanal.class));
-        Mockito.verify(nachrichten, Mockito.never()).senden(Mockito.eq(sender),
-                Mockito.eq(de.lightrixx.punish.core.MessageKeys.UPDATE_FEHLER), Mockito.anyMap());
-        Mockito.verify(nachrichten, Mockito.never()).senden(Mockito.eq(sender),
-                Mockito.eq(de.lightrixx.punish.core.MessageKeys.UPDATE_START_HOOK_FEHLT), Mockito.anyMap());
+        };
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -443,6 +560,21 @@ class VelocityUpdateBefehlTest {
                 Mockito.argThat(map -> "survival=4.5.0".equals(map.get("detail"))));
         Mockito.verify(nachrichten, Mockito.never()).senden(Mockito.eq(sender),
                 Mockito.eq(de.lightrixx.punish.core.MessageKeys.UPDATE_AKTUELL), Mockito.anyMap());
+    }
+
+    @Test
+    void fehlendeMeldungImTeilnetzVerhindertAktuell() throws Exception {
+        String version = "4.5.1";
+        var nachrichten = Mockito.mock(MessageService.class);
+        var befehl = bauePruefBefehl(nachrichten, version,
+                java.util.Map.of("lobby", "v4.5.1", "survival", "unbekannt"));
+        befehl.setHttpAbruf(githubAntwort(release(version, false, false), summen(version)));
+        var sender = Mockito.mock(de.lightrixx.punish.core.BefehlsSender.class);
+        befehl.ausfuehren(sender, new String[]{"check"});
+        Mockito.verify(nachrichten, Mockito.never()).senden(Mockito.eq(sender),
+                Mockito.eq(de.lightrixx.punish.core.MessageKeys.UPDATE_AKTUELL), Mockito.anyMap());
+        Mockito.verify(nachrichten).senden(Mockito.eq(sender), Mockito.anyString(),
+                Mockito.argThat(map -> map.getOrDefault("detail", "").contains("survival")));
     }
 
     @Test

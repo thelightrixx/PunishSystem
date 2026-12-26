@@ -114,7 +114,9 @@ public final class PunishDiagnosticsCommand extends PunishCommand {
                 kontext.speicherOk(), kontext.speicherDetail()));
         boolean yamlVeraltet = "yaml".equalsIgnoreCase(kontext.speicherTyp().trim());
         ergebnis.add(new Zeile("Speicher-Backend aktuell",
-                !yamlVeraltet, yamlVeraltet ? "YAML ist deprecated, speicher.typ=mysql empfohlen" : "aktuell"));
+                "mysql".equalsIgnoreCase(kontext.speicherTyp().trim()),
+                yamlVeraltet ? "YAML ist deprecated, speicher.typ=mysql empfohlen"
+                        : "mysql".equalsIgnoreCase(kontext.speicherTyp().trim()) ? "aktuell" : "unbekannt"));
         boolean failClosed = true;
         try {
             failClosed = configManager.schutzFailClosed();

@@ -6,6 +6,7 @@ import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.core.Permissions;
 import de.lightrixx.punish.core.SpielerVerzeichnis;
+import de.lightrixx.punish.core.VorlagenRegeln;
 import de.lightrixx.punish.service.MessageService;
 import de.lightrixx.punish.service.ProtectionService;
 import de.lightrixx.punish.storage.PlayerCache;
@@ -54,7 +55,7 @@ public final class PunishVorlageCommand extends PunishCommand {
             sendeVorlagenListe(sender);
             return;
         }
-        String ziel = normiereBefehl(vorlage.befehl());
+        String ziel = VorlagenRegeln.normiereBefehl(vorlage.befehl());
         PunishCommand zielBefehl = zielBefehle.get(ziel);
         if (zielBefehl == null) {
             Map<String, String> platzhalter = new LinkedHashMap<>();
@@ -63,13 +64,13 @@ public final class PunishVorlageCommand extends PunishCommand {
             messageService.senden(sender, MessageKeys.PUNISH_VORLAGE_BEFEHL_UNTERSTUETZT, platzhalter);
             return;
         }
-        boolean mitDauer = brauchtDauer(ziel);
-        if (mitDauer && (vorlage.dauer() == null || vorlage.dauer().isBlank())) {
+        boolean mitDauer = VorlagenRegeln.brauchtDauer(ziel);
+        if (!VorlagenRegeln.dauerGueltig(vorlage, ziel)) {
             messageService.senden(sender, MessageKeys.DAUER_UNGUELTIG);
             return;
         }
         String[] zielArgs = baueZielArgs(args, vorlage, mitDauer);
-        if (!zielBefehl.hatRecht(sender, zielArgs)) {
+        if (!darfVorlageSehen(sender, vorlage) || !zielBefehl.hatRecht(sender, zielArgs)) {
             messageService.senden(sender, MessageKeys.KEIN_RECHT);
             return;
         }
@@ -95,14 +96,14 @@ public final class PunishVorlageCommand extends PunishCommand {
         List<Component> zeilen = new ArrayList<>();
         zeilen.add(messageService.komponente(MessageKeys.PUNISH_VORLAGE_KOPF, Map.of()));
         int sichtbar = 0;
-        for (Konfiguration.Vorlage vorlage : configManager.vorlagen()) {
+        for (Konfiguration.Vorlage vorlage : VorlagenRegeln.eindeutigeVorlagen(configManager.vorlagen())) {
             if (!darfVorlageSehen(sender, vorlage)) {
                 continue;
             }
             Map<String, String> platzhalter = new LinkedHashMap<>();
             platzhalter.put("grund", vorlage.grund());
             platzhalter.put("befehl", vorlage.befehl());
-            platzhalter.put("dauer", brauchtDauer(normiereBefehl(vorlage.befehl()))
+            platzhalter.put("dauer", VorlagenRegeln.brauchtDauer(VorlagenRegeln.normiereBefehl(vorlage.befehl()))
                     ? String.valueOf(vorlage.dauer()) : "");
             zeilen.add(messageService.komponenteOhnePraefix(MessageKeys.PUNISH_VORLAGE_EINTRAG, platzhalter));
             sichtbar++;
@@ -119,7 +120,7 @@ public final class PunishVorlageCommand extends PunishCommand {
             return null;
         }
         String gesucht = name.trim().toLowerCase(Locale.ROOT);
-        for (Konfiguration.Vorlage vorlage : configManager.vorlagen()) {
+        for (Konfiguration.Vorlage vorlage : VorlagenRegeln.eindeutigeVorlagen(configManager.vorlagen())) {
             if (vorlage.grund() != null && vorlage.grund().trim().toLowerCase(Locale.ROOT).equals(gesucht)) {
                 return vorlage;
             }
@@ -128,39 +129,8 @@ public final class PunishVorlageCommand extends PunishCommand {
     }
 
     private boolean darfVorlageSehen(BefehlsSender sender, Konfiguration.Vorlage vorlage) {
-        String ziel = normiereBefehl(vorlage.befehl());
-        return zielBefehle.containsKey(ziel)
-                && (!brauchtDauer(ziel)
-                        || (vorlage.dauer() != null && !vorlage.dauer().isBlank()))
-                && sender != null && sender.hatRecht(zielRecht(ziel));
-    }
-
-    private static String normiereBefehl(String befehl) {
-        return befehl == null ? "" : befehl.trim().toLowerCase(Locale.ROOT);
-    }
-
-    private static boolean brauchtDauer(String befehl) {
-        return switch (befehl) {
-            case "ban", "ban-ip", "mute", "mute-ip", "timeout", "timeout-ip", "freeze" -> true;
-            default -> false;
-        };
-    }
-
-    private static String zielRecht(String befehl) {
-        return switch (befehl) {
-            case "ban" -> Permissions.PUNISH_BAN.node();
-            case "ban-ip" -> Permissions.PUNISH_BANIP.node();
-            case "permabann" -> Permissions.PUNISH_PERMABANN.node();
-            case "mute" -> Permissions.PUNISH_MUTE.node();
-            case "mute-ip" -> Permissions.PUNISH_MUTEIP.node();
-            case "timeout" -> Permissions.PUNISH_TIMEOUT.node();
-            case "timeout-ip" -> Permissions.PUNISH_TIMEOUTIP.node();
-            case "freeze" -> Permissions.PUNISH_FREEZE.node();
-            case "kick" -> Permissions.PUNISH_KICK.node();
-            case "kick-ip" -> Permissions.PUNISH_KICKIP.node();
-            case "warn" -> Permissions.PUNISH_WARN.node();
-            default -> Permissions.PUNISH_TEMPLATES.node();
-        };
+        return sender != null && zielBefehle.containsKey(VorlagenRegeln.normiereBefehl(vorlage.befehl()))
+                && VorlagenRegeln.nutzbar(vorlage, sender::hatRecht);
     }
 
     @Override
@@ -183,10 +153,8 @@ public final class PunishVorlageCommand extends PunishCommand {
 
     private List<String> vorlagenNamenFuer(BefehlsSender sender) {
         List<String> namen = new ArrayList<>();
-        for (Konfiguration.Vorlage vorlage : configManager.vorlagen()) {
-            if (vorlage.grund() != null && !vorlage.grund().isBlank()
-                    && !vorlage.grund().contains(" ")
-                    && darfVorlageSehen(sender, vorlage)) {
+        for (Konfiguration.Vorlage vorlage : VorlagenRegeln.eindeutigeVorlagen(configManager.vorlagen())) {
+            if (darfVorlageSehen(sender, vorlage)) {
                 namen.add(vorlage.grund());
             }
         }
@@ -203,8 +171,8 @@ public final class PunishVorlageCommand extends PunishCommand {
         if (position == 2 && vorschlag != null) {
             Konfiguration.Vorlage vorlage = vorlageNachName(vorschlag);
             if (vorlage != null) {
-                String ziel = normiereBefehl(vorlage.befehl());
-                return brauchtDauer(ziel)
+                String ziel = VorlagenRegeln.normiereBefehl(vorlage.befehl());
+                return VorlagenRegeln.brauchtDauer(ziel)
                         ? ziel + " " + String.valueOf(vorlage.dauer())
                         : ziel;
             }

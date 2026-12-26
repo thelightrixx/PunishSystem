@@ -3,7 +3,6 @@ package de.lightrixx.punish.velocity;
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.model.CachedPlayer;
 import de.lightrixx.punish.model.FreezeRecord;
-import de.lightrixx.punish.model.HistoryEntry;
 import de.lightrixx.punish.model.MuteRecord;
 import de.lightrixx.punish.model.ServerScope;
 import de.lightrixx.punish.model.VerstossRecord;
@@ -33,6 +32,23 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class PlatzhalterDienstKonfigPunkteTest {
+
+    @Test
+    void lesefehlerErgibtKeineScheinbarSaubereAkteUndDerNaechsteAbrufErholtSich() {
+        UUID uuid = UUID.randomUUID();
+        var cache = mock(PlayerCache.class);
+        when(cache.findenNachName("Spieler"))
+                .thenReturn(Optional.of(new CachedPlayer(uuid, "Spieler", "127.0.0.1", 1000L)));
+        var banns = mock(BanRepository.class);
+        when(banns.alleFuer(uuid)).thenThrow(new IllegalStateException("Speicherfehler")).thenReturn(List.of());
+        var dienst = new PlatzhalterDienst(mock(Logger.class), mock(Konfiguration.class), cache, banns,
+                mock(MuteRepository.class), mock(TimeoutRepository.class), mock(VerstossRepository.class),
+                mock(WarnRepository.class), mock(ReportService.class));
+        var anfrage = new Protokoll.PlatzhalterAnfrage(1L, uuid, "Spieler");
+
+        assertEquals(false, dienst.beantworte(anfrage).erfolg());
+        assertEquals(true, dienst.beantworte(anfrage).erfolg());
+    }
 
     @Test
     void grossePunktsummeBleibtAnDerIntObergrenzeStattAufNullZuFallen() {
@@ -175,8 +191,7 @@ class PlatzhalterDienstKonfigPunkteTest {
         when(noteRepository.anzahl(uuid)).thenReturn(3);
 
         HistoryService historyService = mock(HistoryService.class);
-        when(historyService.findeSpielerHistory(uuid, 500)).thenReturn(List.of(
-                mock(HistoryEntry.class), mock(HistoryEntry.class)));
+        when(historyService.anzahlSpielerHistory(uuid)).thenReturn(742);
 
         PlatzhalterDienst dienst = new PlatzhalterDienst(logger, config, playerCache,
                 mock(BanRepository.class), muteRepository, mock(TimeoutRepository.class),
@@ -199,6 +214,6 @@ class PlatzhalterDienstKonfigPunkteTest {
         assertEquals("Beleidigung", antwort.warnsLetzterGrund());
         assertEquals("medium", antwort.verstossStufe());
         assertEquals(3, antwort.notizen());
-        assertEquals(2, antwort.historyAnzahl());
+        assertEquals(742, antwort.historyAnzahl());
     }
 }

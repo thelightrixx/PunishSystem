@@ -110,7 +110,7 @@ public final class UnmuteCommand extends PunishCommand {
             List<String> gemutet = muteService.findeAktiveMutesFuerTab().stream()
                     .map(de.lightrixx.punish.model.MuteRecord::spielerName)
                     .toList();
-            return filtere(aktiveStrafNamen(50, gemutet), args[0]);
+            return aktiveStrafNamen(50, filtere(new java.util.ArrayList<>(gemutet), args[0]));
         }
         return List.of();
     }

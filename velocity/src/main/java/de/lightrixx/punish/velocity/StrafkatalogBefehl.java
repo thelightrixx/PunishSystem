@@ -51,6 +51,11 @@ public final class StrafkatalogBefehl extends PunishCommand {
     }
 
     @Override
+    public boolean ergaenztStandardScope() {
+        return false;
+    }
+
+    @Override
     protected String recht() {
         return "punish.katalog";
     }

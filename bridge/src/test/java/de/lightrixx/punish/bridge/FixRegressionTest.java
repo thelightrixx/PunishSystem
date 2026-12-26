@@ -258,11 +258,23 @@ class FixRegressionTest {
     void b007_tunnelMitRechtWirdGesendet() {
         KanalClient kanal = Mockito.mock(KanalClient.class);
         var weiter = new BridgeBefehlWeiterleitung(kanal, "mute", "punish.mute", true);
+        Player sender = Mockito.mock(Player.class);
+        UUID id = UUID.randomUUID();
+        when(sender.getUniqueId()).thenReturn(id);
+        when(sender.hasPermission("punish.mute")).thenReturn(true);
+        weiter.fuehreAus(sender, new String[]{"Steve"});
+        verify(kanal).sendeBefehl(eq(id), contains("mute Steve"));
+    }
+
+    @Test
+    void konsoleMitRechtErhaeltHinweisStattAnonymerWeiterleitung() {
+        KanalClient kanal = Mockito.mock(KanalClient.class);
+        var weiter = new BridgeBefehlWeiterleitung(kanal, "mute", "punish.mute", true);
         CommandSender sender = Mockito.mock(CommandSender.class);
         when(sender.hasPermission("punish.mute")).thenReturn(true);
-        when(sender.hasPermission(anyString())).thenAnswer(a -> "punish.mute".equals(a.getArgument(0)));
         weiter.fuehreAus(sender, new String[]{"Steve"});
-        verify(kanal, times(1)).sendeBefehl(isNull(), contains("mute Steve"));
+        verify(kanal, never()).sendeBefehl(any(), anyString());
+        verify(sender).sendMessage(any(net.kyori.adventure.text.Component.class));
     }
 
     private GuiManager guiManagerMit(KanalClient kanal) {

@@ -300,6 +300,7 @@ public final class ModerationsBefehl extends PunishCommand {
             });
             if (ok[0]) {
                 dienst.korrekturVerknuepfen(p.uuid(), k.history(), ereignisse);
+                dienst.korrekturErledigt(p.id(), k.history());
             }
             hinweis(sender, ok[0] ? "Korrektur ausgeführt und im Strafverlauf dokumentiert." : "Die Aktion konnte nicht aufgehoben werden.");
             return null;

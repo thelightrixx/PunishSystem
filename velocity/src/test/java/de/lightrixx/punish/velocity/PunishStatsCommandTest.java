@@ -7,9 +7,12 @@ import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.core.SpielerVerzeichnis;
 import de.lightrixx.punish.model.HistoryEntry;
 import de.lightrixx.punish.model.HistoryType;
+import de.lightrixx.punish.model.ReportRecord;
+import de.lightrixx.punish.model.ReportStatus;
 import de.lightrixx.punish.service.HistoryService;
 import de.lightrixx.punish.service.MessageService;
 import de.lightrixx.punish.service.ProtectionService;
+import de.lightrixx.punish.service.ReportService;
 import de.lightrixx.punish.storage.PlayerCache;
 import de.lightrixx.punish.util.TimeParser;
 import net.kyori.adventure.text.Component;
@@ -21,6 +24,8 @@ import org.mockito.Mockito;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,7 +54,7 @@ class PunishStatsCommandTest {
         when(messageService.komponenteOhnePraefix(anyString(), anyMap()))
                 .thenReturn(Component.text("zeile"));
         befehl = new PunishStatsCommand(messageService, config, protection, playerCache,
-                verzeichnis, historyService, null, new TimeParser());
+                verzeichnis, historyService, Mockito.mock(ReportService.class), new TimeParser());
     }
 
     private static HistoryEntry eintrag(long id, HistoryType typ, String staff,
@@ -60,7 +65,7 @@ class PunishStatsCommandTest {
 
     @Test
     void zeitraumFiltertAlteEintraegeUndAggregiertProStaff() {
-        when(historyService.findeAlle()).thenReturn(List.of(
+        mitVerlauf(List.of(
                 eintrag(1, HistoryType.BAN, "ModA", TAG),
                 eintrag(2, HistoryType.MUTE, "ModB", TAG),
                 eintrag(3, HistoryType.BAN, "ModA", 10 * TAG)));
@@ -81,7 +86,7 @@ class PunishStatsCommandTest {
 
     @Test
     void ipBannsZaehlenWieAndereIpStrafenZurTeamstatistik() {
-        when(historyService.findeAlle()).thenReturn(List.of(
+        mitVerlauf(List.of(
                 eintrag(1, HistoryType.BAN_IP, "ModA", TAG),
                 eintrag(2, HistoryType.IP_MUTE, "ModA", TAG),
                 eintrag(3, HistoryType.IP_TIMEOUT, "ModA", TAG),
@@ -113,8 +118,7 @@ class PunishStatsCommandTest {
         var echterBefehl = new PunishStatsCommand(echteNachrichten, config,
                 Mockito.mock(ProtectionService.class), Mockito.mock(PlayerCache.class),
                 Mockito.mock(SpielerVerzeichnis.class), historyService, null, new TimeParser());
-        when(historyService.findeAlle())
-                .thenReturn(List.of(eintrag(1, HistoryType.BAN, "ModA", TAG)));
+        mitVerlauf(List.of(eintrag(1, HistoryType.BAN, "ModA", TAG)));
         BefehlsSender sender = Mockito.mock(BefehlsSender.class);
         when(sender.abstandsSchluessel()).thenReturn("test:prefix");
 
@@ -128,5 +132,39 @@ class PunishStatsCommandTest {
                 .findFirst()
                 .orElseThrow();
         assertTrue(kopf.contains("PunishSystem"), "Blockkopf ohne Prefix: " + kopf);
+    }
+
+    @Test
+    void teilstandNenntFehlendeQuelleUndZeigtVorhandeneReports() {
+        var config = Mockito.mock(Konfiguration.class);
+        when(config.praefix()).thenReturn("PS");
+        when(config.nachricht(MessageKeys.PUNISH_STATS_KOPF)).thenReturn("Übersicht %zeitraum%");
+        when(config.nachricht(MessageKeys.PUNISH_STATS_ZEILE)).thenReturn("%staff% %banns% %reports%");
+        var reports = Mockito.mock(ReportService.class);
+        when(reports.alle()).thenReturn(List.of(new ReportRecord(1, UUID.randomUUID(), "Ziel", UUID.randomUUID(),
+                "Spieler", "Grund", "lobby", 10L, ReportStatus.ERLEDIGT, "Team", 20L, "")));
+        Mockito.doThrow(new IllegalStateException("Speicherfehler"))
+                .when(historyService).fuerJedenSeit(Mockito.anyLong(), Mockito.any());
+        var befehl = new PunishStatsCommand(new MessageService(config), config,
+                Mockito.mock(ProtectionService.class), Mockito.mock(PlayerCache.class),
+                Mockito.mock(SpielerVerzeichnis.class), historyService, reports, new TimeParser());
+        var sender = Mockito.mock(BefehlsSender.class);
+        when(sender.abstandsSchluessel()).thenReturn("test:teilstand");
+
+        befehl.ausfuehren(sender, new String[]{"all"});
+
+        var nachrichten = ArgumentCaptor.forClass(Component.class);
+        verify(sender, Mockito.atLeastOnce()).nachricht(nachrichten.capture());
+        var text = MiniMessage.miniMessage().serialize(Component.empty().children(nachrichten.getAllValues()));
+        assertTrue(text.contains("Teilstand") && text.contains("Verlauf fehlt"), text);
+        assertTrue(text.contains("Team unbekannt 1"), text);
+    }
+    private void mitVerlauf(List<HistoryEntry> eintraege) {
+        Mockito.doAnswer(aufruf -> {
+            long grenze = aufruf.getArgument(0);
+            Consumer<HistoryEntry> auswertung = aufruf.getArgument(1);
+            eintraege.stream().filter(e -> e.zeitstempel() >= grenze).forEach(auswertung);
+            return null;
+        }).when(historyService).fuerJedenSeit(Mockito.anyLong(), Mockito.any());
     }
 }

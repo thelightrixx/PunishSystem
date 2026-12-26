@@ -48,6 +48,8 @@ class ChatfilterStaffelServiceTest {
         warnService = Mockito.mock(WarnService.class);
         muteService = Mockito.mock(MuteService.class);
         broadcastService = Mockito.mock(BroadcastService.class);
+        when(warnService.hinzufuegen(any(), anyString(), anyString(), anyString()))
+                .thenReturn(new de.lightrixx.punish.model.WarnRecord(1, "Notch", "Grund", "Chatfilter", 1L));
         when(muteService.muten(any(), anyString(), anyLong(), anyString(), anyString())).thenReturn(true);
         dienst = new ChatfilterStaffelService(konfiguration, warnService, muteService, broadcastService);
         uuid = UUID.randomUUID();
@@ -61,6 +63,43 @@ class ChatfilterStaffelServiceTest {
                 System.currentTimeMillis()));
     }
 
+    @Test
+    void vorDemNaechstenTrefferUnterDieSchwelleGefallen() {
+        var zeit = new java.util.concurrent.atomic.AtomicLong();
+        dienst = new ChatfilterStaffelService(konfiguration, warnService, muteService, broadcastService, zeit::get);
+        when(konfiguration.chatfilterStaffel()).thenReturn(List.of(
+                new ChatfilterStaffelService.Stufe(2, ChatfilterStaffelService.Aktion.WARN, 0, "A")));
+        melde();
+        zeit.set(10L * 60000);
+        melde();
+        zeit.set(61L * 60000);
+        melde();
+        melde();
+        verify(warnService, times(2)).hinzufuegen(eq(uuid), anyString(), eq("A"), anyString());
+        when(konfiguration.chatfilterStaffel()).thenReturn(List.of(
+                new ChatfilterStaffelService.Stufe(2, ChatfilterStaffelService.Aktion.WARN, 0, "B")));
+        melde();
+        verify(warnService, never()).hinzufuegen(eq(uuid), anyString(), eq("B"), anyString());
+        zeit.set(122L * 60000);
+        melde();
+        melde();
+        verify(warnService).hinzufuegen(eq(uuid), anyString(), eq("B"), anyString());
+    }
+
+    @Test
+    void abgelehnterMuteWirdErstNachNeuemSchwellendurchgangVersucht() {
+        var zeit = new java.util.concurrent.atomic.AtomicLong();
+        dienst = new ChatfilterStaffelService(konfiguration, warnService, muteService, broadcastService, zeit::get);
+        when(konfiguration.chatfilterStaffel()).thenReturn(List.of(
+                new ChatfilterStaffelService.Stufe(1, ChatfilterStaffelService.Aktion.MUTE, 60000, "Stufe")));
+        when(muteService.muten(any(), anyString(), anyLong(), anyString(), anyString())).thenReturn(false);
+        melde();
+        melde();
+        verify(muteService).muten(eq(uuid), anyString(), eq(60000L), anyString(), anyString());
+        zeit.set(61L * 60000);
+        melde();
+        verify(muteService, times(2)).muten(eq(uuid), anyString(), eq(60000L), anyString(), anyString());
+    }
     @Test
     void fehlgeschlageneStaffelAktionWirdBeimNaechstenTrefferErneutVersucht() {
         when(konfiguration.chatfilterStaffel()).thenReturn(List.of(

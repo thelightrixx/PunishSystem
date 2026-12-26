@@ -31,8 +31,19 @@ public final class IoExecutor {
     private static final long GESUND_FENSTER_MILLIS = 30L * 60L * 1000L;
     public static final int UEBERLAST_SCHWELLE = 2000;
 
+    private final java.nio.file.Path datenOrdner;
+
     public IoExecutor() {
+        this(null);
+    }
+
+    public IoExecutor(java.nio.file.Path datenOrdner) {
+        this.datenOrdner = datenOrdner;
         this.executor = Executors.newSingleThreadExecutor(new IoThreadFactory());
+    }
+
+    YamlJournal neuesJournal() {
+        return datenOrdner == null ? null : new YamlJournal(datenOrdner);
     }
 
     public int anzahlAusstehend() {
@@ -194,7 +205,8 @@ public final class IoExecutor {
                 fehlerZaehler.incrementAndGet();
                 letzterFehlerZeit = System.currentTimeMillis();
                 letzterFehlerText = String.valueOf(fehler.getMessage());
-                if (versuch >= 3 || !istWiederholbarerSqlFehler(fehler)
+                if (versuch >= 3 || SpeicherTransaktion.mysql() != null && SpeicherTransaktion.mysql().aktiv()
+                        || !istWiederholbarerSqlFehler(fehler)
                         || executor.isShutdown() || Thread.currentThread().isInterrupted()) {
                     throw fehler;
                 }

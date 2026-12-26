@@ -6,9 +6,9 @@ import org.slf4j.Logger;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -39,13 +39,20 @@ public final class ModellVerteilung {
     private final Versand versand;
     private final ExecutorService pool;
     private final Download download;
-    private final Set<String> laufend = ConcurrentHashMap.newKeySet();
+    private final Map<String, Sendeauftrag> laufend = new HashMap<>();
+    private final Map<String, Sendeauftrag> ausstehend = new HashMap<>();
     private final AtomicBoolean downloadLaeuft = new AtomicBoolean();
 
-    private volatile byte[] modellBytes;
-    private volatile byte[] vocabBytes;
-    private volatile String modellHash = "";
-    private volatile String vocabHash = "";
+    private record Modellpaar(byte[] modell, String modellHash, byte[] vocab, String vocabHash) {
+        boolean hatHash(String standModell, String standVocab) {
+            return modellHash.equalsIgnoreCase(standModell) && vocabHash.equalsIgnoreCase(standVocab);
+        }
+    }
+
+    private record Sendeauftrag(RegisteredServer server, Modellpaar paar) {
+    }
+
+    private volatile Modellpaar paar;
 
     public ModellVerteilung(com.velocitypowered.api.proxy.ProxyServer proxy, Logger logger,
                             VelocityKonfiguration konfiguration, File datenOrdner, Versand versand) {
@@ -77,32 +84,50 @@ public final class ModellVerteilung {
      * Liest vorhandene Modell-/Vokabular-Dateien lokal ein. Löst bewusst keinen
      * Netzwerkzugriff aus; der Auto-Download läuft über {@link #starten()}.
      */
-    public void laden() {
+    public synchronized void laden() {
+        ladePaar();
+    }
+
+    private boolean ladePaar() {
         try {
-            if (!ordner.exists()) {
-                ordner.mkdirs();
+            Files.createDirectories(ordner.toPath());
+            var modellDatei = new File(ordner, MODELL_NAME);
+            var vocabDatei = new File(ordner, VOCAB_NAME);
+            if (!dateiVorhanden(modellDatei) || !dateiVorhanden(vocabDatei)) {
+                if (paar != null) {
+                    logger.warn("Modellpaar unvollständig. Der letzte vollständige Stand bleibt verfügbar.");
+                } else {
+                    logger.info("Modell-Sync inaktiv (kein vollständiges Paar im Ordner {}).", ordner.getName());
+                }
+                return false;
             }
-            byte[] modell = leseStill(new File(ordner, MODELL_NAME));
-            byte[] vocab = leseStill(new File(ordner, VOCAB_NAME));
-            if (modell == null || vocab == null) {
-                modellBytes = null;
-                vocabBytes = null;
-                modellHash = "";
-                vocabHash = "";
-                logger.info("Modell-Sync inaktiv (kein Modell auf dem Proxy, Ordner {}).", ordner.getName());
-                return;
+            byte[] modell = Files.readAllBytes(modellDatei.toPath());
+            byte[] vocab = Files.readAllBytes(vocabDatei.toPath());
+            String modellHash = hashBytes(modell);
+            String vocabHash = hashBytes(vocab);
+            if (paar == null || !paar.hatHash(modellHash, vocabHash)) {
+                paar = new Modellpaar(modell, modellHash, vocab, vocabHash);
+                logger.info("Modell-Sync bereit (Modell {} MB, Vocab {} KB).",
+                        modell.length / 1024 / 1024, vocab.length / 1024);
             }
-            modellBytes = modell;
-            vocabBytes = vocab;
-            modellHash = hashBytes(modell);
-            vocabHash = hashBytes(vocab);
-            logger.info("Modell-Sync bereit (Modell {} MB, Vocab {} KB).",
-                    modell.length / 1024 / 1024, vocab.length / 1024);
+            return true;
         } catch (Exception e) {
-            logger.warn("Modell-Dateien konnten nicht geladen werden, Sync inaktiv.", e);
-            modellBytes = null;
-            vocabBytes = null;
+            logger.warn("Modell-Dateien konnten nicht geladen werden. Bisheriger Stand bleibt erhalten.", e);
+            return false;
         }
+    }
+
+    synchronized boolean neuVerteilen(boolean nurAenderungen) {
+        if (!konfiguration.chatfilterModellSync()) {
+            return nurAenderungen;
+        }
+        var vorher = paar;
+        if (!ladePaar()) {
+            // Der reine Wortlistenbetrieb benötigt keine Modelldateien.
+            return nurAenderungen && vorher == null && Files.notExists(ordner.toPath().resolve(MODELL_NAME))
+                    && Files.notExists(ordner.toPath().resolve(VOCAB_NAME));
+        }
+        return (nurAenderungen && vorher == paar) || syncAnAlle();
     }
 
     /**
@@ -334,20 +359,6 @@ public final class ModellVerteilung {
                 && datei.length() <= Protokoll.MAX_MODELL_DATEI_BYTES;
     }
 
-    private static byte[] leseStill(File datei) {
-        try {
-            if (datei == null || !datei.isFile()) {
-                return null;
-            }
-            if (datei.length() < 1 || datei.length() > Protokoll.MAX_MODELL_DATEI_BYTES) {
-                return null;
-            }
-            return Files.readAllBytes(datei.toPath());
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
     static String hashBytes(byte[] daten) {
         try {
             var digest = java.security.MessageDigest.getInstance("SHA-256");
@@ -358,31 +369,31 @@ public final class ModellVerteilung {
     }
 
     public boolean aktiv() {
-        try {
-            if (!konfiguration.chatfilterModellSync()) {
-                return false;
-            }
-        } catch (Exception e) {
-            return false;
-        }
-        return modellBytes != null && vocabBytes != null;
+        return aktivesPaar() != null;
     }
 
-    public void standEmpfangen(RegisteredServer server, String modellStand, String vocabStand) {
-        if (server == null) {
+    private Modellpaar aktivesPaar() {
+        try {
+            return konfiguration.chatfilterModellSync() ? paar : null;
+        } catch (Exception e) {
+            logger.debug("Modell-Sync-Einstellung konnte nicht gelesen werden.", e);
+            return null;
+        }
+    }
+
+    public synchronized void standEmpfangen(RegisteredServer server, String modellStand, String vocabStand) {
+        Modellpaar aktuell = aktivesPaar();
+        if (server == null || aktuell == null) {
             return;
         }
-        if (!aktiv()) {
-            return;
-        }
-        String standModell = modellStand == null ? "" : modellStand.trim().toLowerCase(java.util.Locale.ROOT);
-        String standVocab = vocabStand == null ? "" : vocabStand.trim().toLowerCase(java.util.Locale.ROOT);
-        if (modellHash.equals(standModell) && vocabHash.equals(standVocab)) {
+        String standModell = modellStand == null ? "" : modellStand.trim();
+        String standVocab = vocabStand == null ? "" : vocabStand.trim();
+        if (aktuell.hatHash(standModell, standVocab)) {
             logger.debug("Modell-Stand aktuell ({}).", serverName(server));
             return;
         }
         logger.info("Modell-Sync an '{}' (Proxy-Modell neuer/abweichend).", serverName(server));
-        syncAn(server);
+        planeVersand(server, aktuell);
     }
 
     public void quittungEmpfangen(RegisteredServer server, Protokoll.ModellQuittung quittung) {
@@ -390,7 +401,7 @@ public final class ModellVerteilung {
             return;
         }
         if (quittung.erfolg()) {
-            logger.info("Modell-Sync erfolgreich ('{}' auf {}).",
+            logger.info("Modell-Datei '{}' auf {} gespeichert.",
                     quittung.dateiname(), server == null ? "?" : serverName(server));
         } else {
             logger.warn("Modell-Sync abgelehnt ('{}' auf {}).",
@@ -398,48 +409,70 @@ public final class ModellVerteilung {
         }
     }
 
-    public void syncAnAlle() {
-        if (!aktiv()) {
+    public synchronized boolean syncAnAlle() {
+        Modellpaar aktuell = aktivesPaar();
+        if (aktuell == null) {
             logger.warn("Modell-Sync angefordert, aber inaktiv (modell-sync=false oder kein Modell).");
-            return;
+            return false;
         }
+        boolean geplant = false;
         for (RegisteredServer server : proxy.getAllServers()) {
-            syncAn(server);
+            geplant |= planeVersand(server, aktuell);
         }
-        logger.info("Modell-Sync an alle Bridges angestoßen.");
+        return geplant;
     }
 
-    public void syncAn(RegisteredServer server) {
-        if (server == null || !aktiv()) {
-            return;
+    public synchronized void syncAn(RegisteredServer server) {
+        Modellpaar aktuell = aktivesPaar();
+        if (server != null && aktuell != null) {
+            planeVersand(server, aktuell);
         }
-        byte[] modell = modellBytes;
-        byte[] vocab = vocabBytes;
-        if (modell == null || vocab == null) {
-            return;
+    }
+
+    private boolean planeVersand(RegisteredServer server, Modellpaar aktuell) {
+        if (pool.isShutdown()) {
+            return false;
         }
         String name = serverName(server);
-        if (!laufend.add(name)) {
-            logger.debug("Modell-Sync an '{}' läuft bereits.", name);
-            return;
+        Sendeauftrag neu = new Sendeauftrag(server, aktuell);
+        Sendeauftrag aktiv = laufend.get(name);
+        if (aktiv != null) {
+            if (aktiv.paar().hatHash(aktuell.modellHash(), aktuell.vocabHash())) {
+                ausstehend.remove(name);
+            } else {
+                ausstehend.put(name, neu);
+            }
+            return true;
         }
-        String hashModell = modellHash;
-        String hashVocab = vocabHash;
+        laufend.put(name, neu);
         try {
-            pool.submit(() -> {
-                try {
-                    sendeDatei(server, MODELL_NAME, modell, hashModell);
-                    sendeDatei(server, VOCAB_NAME, vocab, hashVocab);
-                    logger.info("Modell-Sync an '{}' gesendet (Quittung ausstehend).", name);
-                } catch (Exception e) {
-                    logger.warn("Modell-Sync an '{}' fehlgeschlagen.", name, e);
-                } finally {
-                    laufend.remove(name);
-                }
-            });
+            pool.execute(() -> sendeAuftraege(name, neu));
+            return true;
         } catch (java.util.concurrent.RejectedExecutionException e) {
             laufend.remove(name);
             logger.debug("Modell-Sync an '{}' nicht gestartet (Verteilung bereits geschlossen).", name, e);
+            return false;
+        }
+    }
+
+    private void sendeAuftraege(String name, Sendeauftrag auftrag) {
+        while (auftrag != null) {
+            try {
+                Modellpaar aktuell = auftrag.paar();
+                sendeDatei(auftrag.server(), MODELL_NAME, aktuell.modell(), aktuell.modellHash());
+                sendeDatei(auftrag.server(), VOCAB_NAME, aktuell.vocab(), aktuell.vocabHash());
+                logger.info("Modell-Sync an '{}' gesendet (Quittung ausstehend).", name);
+            } catch (Exception e) {
+                logger.warn("Modell-Sync an '{}' fehlgeschlagen.", name, e);
+            }
+            synchronized (this) {
+                auftrag = ausstehend.remove(name);
+                if (auftrag == null) {
+                    laufend.remove(name);
+                } else {
+                    laufend.put(name, auftrag);
+                }
+            }
         }
     }
 
@@ -473,8 +506,10 @@ public final class ModellVerteilung {
         }
     }
 
-    public void schliessen() {
+    public synchronized void schliessen() {
         try {
+            ausstehend.clear();
+            laufend.clear();
             pool.shutdownNow();
         } catch (Exception e) {
             logger.debug("Modell-Sync-Pool konnte nicht beendet werden.", e);

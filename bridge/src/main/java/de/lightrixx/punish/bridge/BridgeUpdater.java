@@ -3,6 +3,7 @@ package de.lightrixx.punish.bridge;
 import de.lightrixx.punish.net.Protokoll;
 import de.lightrixx.punish.update.GithubUpdateService;
 import de.lightrixx.punish.update.HangarUpdateService;
+import de.lightrixx.punish.update.UpdateJarPruefung;
 import de.lightrixx.punish.update.UpdateVergleich;
 
 import java.security.MessageDigest;
@@ -18,7 +19,6 @@ public final class BridgeUpdater {
     private final String variante;
     private final JarEmpfaenger empfaenger;
     private final HangarUpdateService.HttpAbruf http;
-    private String vorgemerkt = "";
     private String letzterFehler;
     private volatile boolean geschlossen;
 
@@ -30,6 +30,7 @@ public final class BridgeUpdater {
         }
         this.variante = variante;
         this.empfaenger = Objects.requireNonNull(empfaenger, "Der Empfänger darf nicht null sein.");
+        empfaenger.geladen(aktuelleVersion);
         this.http = Objects.requireNonNull(http, "Der HTTP-Abruf darf nicht null sein.");
     }
 
@@ -38,14 +39,13 @@ public final class BridgeUpdater {
             return Optional.empty();
         }
         var release = GithubUpdateService.pruefe(repository, false, http);
-        if (!UpdateVergleich.neuerVerfuegbar(aktuelleVersion, release.version())
-                || UpdateVergleich.neuerVerfuegbar(release.version(), vorgemerkt)) {
+        if (!UpdateVergleich.neuerVerfuegbar(aktuelleVersion, release.version())) {
             return Optional.empty();
         }
         var artefakt = release.downloads().stream()
                 .filter(a -> variante.equals(a.plattform().toLowerCase(Locale.ROOT)))
                 .findFirst().orElseThrow(() -> new IllegalStateException("Bridge-Variante fehlt im Release: " + variante));
-        if (empfaenger.istBereit(variante, release.version(), artefakt.sha256())) {
+        if (!empfaenger.downloadNoetig(variante, release.version(), artefakt.sha256())) {
             return Optional.empty();
         }
         byte[] daten = http.ladeBytes(artefakt.url(), Protokoll.MAX_UPDATE_DATEI_BYTES);
@@ -57,9 +57,12 @@ public final class BridgeUpdater {
                         .equalsIgnoreCase(artefakt.sha256())) {
             throw new IllegalStateException("SHA-256 oder Größe des Bridge-Downloads stimmt nicht (" + variante + ").");
         }
+        UpdateJarPruefung.pruefe(daten, variante, release.version());
+        if (geschlossen) {
+            return Optional.empty();
+        }
         empfaenger.stelleBereit(variante, release.version(), daten, artefakt.sha256());
-        vorgemerkt = release.version();
-        return Optional.of(vorgemerkt);
+        return Optional.of(release.version());
     }
 
     public void pruefeMitLog(String repository) {

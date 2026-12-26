@@ -26,7 +26,6 @@ public final class VerstossRepository {
 
     private static final Logger LOG = LoggerFactory.getLogger(VerstossRepository.class);
     private static final String UNTERORDNER = "verstoesse";
-    private static final String DATEI_ENDUNG = ".yml";
     private static final String SCHLUESSEL_LISTE = "verstoesse";
     private static final String SCHLUESSEL_NUMMER = "nummer";
     private static final String SCHLUESSEL_SPIELER_NAME = "spieler-name";
@@ -38,10 +37,12 @@ public final class VerstossRepository {
     private volatile Map<UUID, List<VerstossRecord>> verstoesse = new ConcurrentHashMap<>();
 
     private volatile ConcurrentHashMap<UUID, List<Object>> rohQuarantaene = new ConcurrentHashMap<>();
+    private DateiSicherung.ShardPfade shardPfade = new DateiSicherung.ShardPfade();
     private final File verstoesseOrdner;
     private final YamlSpeicher yamlSpeicher;
     private final IoExecutor ioExecutor;
     private final MysqlVerbindung mysql;
+    private final Nummernstand nummern;
 
     public VerstossRepository(File datenOrdner, YamlSpeicher yamlSpeicher, IoExecutor ioExecutor) {
         Objects.requireNonNull(datenOrdner, "Der Datenordner darf nicht null sein.");
@@ -49,6 +50,7 @@ public final class VerstossRepository {
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
         this.verstoesseOrdner = new File(datenOrdner, UNTERORDNER);
         this.mysql = null;
+        this.nummern = new Nummernstand(datenOrdner, yamlSpeicher, null, ioExecutor);
     }
 
     public VerstossRepository(MysqlVerbindung mysql, IoExecutor ioExecutor) {
@@ -56,6 +58,7 @@ public final class VerstossRepository {
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
         this.verstoesseOrdner = null;
         this.yamlSpeicher = null;
+        this.nummern = new Nummernstand(null, null, mysql, ioExecutor);
     }
 
 
@@ -98,53 +101,12 @@ public final class VerstossRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            int alteGroesse = bestand().values().stream().filter(Objects::nonNull).mapToInt(liste -> Objects.requireNonNull(liste).size()).sum();
-            File[] dateien = verstoesseOrdner.listFiles((verzeichnis, name) -> name != null && name.endsWith(DATEI_ENDUNG));
-            if (dateien == null) {
-                LOG.info("Es wurden keine Verstoß-Dateien gefunden.");
-                return;
-            }
-            ConcurrentHashMap<UUID, List<VerstossRecord>> tmp = new ConcurrentHashMap<>();
-            ConcurrentHashMap<UUID, List<Object>> tmpRoh = new ConcurrentHashMap<>();
-            int gesamtAnzahl = 0;
-            boolean ladeFehler = false;
-            for (File datei : dateien) {
-                try {
-                    String dateiName = datei.getName();
-                    String uuidText = dateiName.substring(0, dateiName.length() - DATEI_ENDUNG.length());
-                    UUID spielerUuid = UUID.fromString(uuidText);
-                    java.util.List<Object> quarListe = new java.util.ArrayList<>();
-                    List<VerstossRecord> liste = ladenDatei(datei, quarListe);
-                    if (liste == null) {
-                        ladeFehler = true;
-                        continue;
-                    }
-                    if (!quarListe.isEmpty()) {
-                        tmpRoh.put(spielerUuid, java.util.List.copyOf(quarListe));
-                    }
-                    if (!liste.isEmpty()) {
-                        tmp.put(spielerUuid, List.copyOf(liste));
-                        gesamtAnzahl += liste.size();
-                    }
-                } catch (Exception e) {
-                    ladeFehler = true;
-                    LOG.warn("Die Verstoß-Datei {} konnte nicht geladen werden.",
-                            datei.getName(), e);
-                }
-            }
-            if (ladeFehler) {
-                LOG.error("Verstöße konnten nicht vollständig gelesen werden ({} im Memory, "
-                        + "{} Dateien) – behalte alten Stand.", alteGroesse, dateien.length);
-            } else {
-                verstoesse = tmp;
-                rohQuarantaene = tmpRoh;
-                if (!tmpRoh.isEmpty()) {
-                    LOG.warn("{} Spieler mit korrupten Verstoß-Einträgen in Quarantäne (bleiben auf Disk erhalten).",
-                            tmpRoh.size());
-                }
-            }
-            LOG.info("Es wurden {} Verstöße für {} Spieler aus den Dateien geladen.",
-                    gesamtAnzahl, bestand().size());
+            var stand = DateiSicherung.ladeSpielerdateien(verstoesseOrdner, bestand(), rohQuarantaene, this::ladenDatei);
+            verstoesse = stand.eintraege();
+            rohQuarantaene = stand.rohdaten();
+            shardPfade = stand.pfade();
+            LOG.info("Spielerdateien aus {} geladen ({} mit Einträgen, {} schreibgeschützt).",
+                    verstoesseOrdner, verstoesse.size(), shardPfade.gesperrt().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -166,11 +128,14 @@ public final class VerstossRepository {
         VerstossStufe effektiveStufe = stufe == null ? VerstossStufe.standard() : stufe;
         StoreLock.LOCK.writeLock().lock();
         try {
+            shardPfade.pruefeSchreibzugriff(spielerUuid);
             List<VerstossRecord> neueListe = bestand().compute(spielerUuid, (uuid, alte) -> {
                 List<VerstossRecord> basis = (alte == null) ? List.of() : alte;
-                int neueNummer = basis.stream()
-                        .filter(eintrag -> eintrag != null)
-                        .mapToInt(eintrag -> Objects.requireNonNull(eintrag).nummer()).max().orElse(0) + 1;
+                int gueltig = basis.stream().filter(Objects::nonNull)
+                        .mapToInt(VerstossRecord::nummer).max().orElse(0);
+                long gesperrt = Nummernstand.groessteRohnummer(
+                        rohQuarantaene.getOrDefault(spielerUuid, List.of()), SCHLUESSEL_NUMMER, Integer.MAX_VALUE);
+                int neueNummer = nummern.naechste(UNTERORDNER, spielerUuid, Math.max(gueltig, gesperrt));
                 VerstossRecord neu = new VerstossRecord(neueNummer, spielerName, grund, ausfuehrer,
                         System.currentTimeMillis(), effektiveStufe);
                 List<VerstossRecord> erweitert = new ArrayList<>(basis);
@@ -197,6 +162,9 @@ public final class VerstossRepository {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
+            shardPfade.pruefeSchreibzugriff(spielerUuid);
+            this.nummern.erhalte(UNTERORDNER, spielerUuid, bestand().getOrDefault(spielerUuid, List.of()).stream()
+                    .mapToInt(VerstossRecord::nummer).max().orElse(0));
             AtomicReference<VerstossRecord> entfernt = new AtomicReference<>();
             bestand().computeIfPresent(spielerUuid, (uuid, alte) -> {
                 List<VerstossRecord> verbleibend = new ArrayList<>();
@@ -239,6 +207,7 @@ public final class VerstossRepository {
         Objects.requireNonNull(neuerGrund, "Der neue Grund darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
+            shardPfade.pruefeSchreibzugriff(spielerUuid);
             AtomicReference<VerstossRecord> bearbeitet = new AtomicReference<>();
             bestand().computeIfPresent(spielerUuid, (uuid, alte) -> {
                 List<VerstossRecord> neuListe = new ArrayList<>();
@@ -281,6 +250,9 @@ public final class VerstossRepository {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
+            shardPfade.pruefeSchreibzugriff(spielerUuid);
+            this.nummern.erhalte(UNTERORDNER, spielerUuid, bestand().getOrDefault(spielerUuid, List.of()).stream()
+                    .mapToInt(VerstossRecord::nummer).max().orElse(0));
             List<VerstossRecord> entfernt = bestand().remove(spielerUuid);
             if (entfernt != null && !entfernt.isEmpty()) {
                 persistiere(spielerUuid);
@@ -301,6 +273,9 @@ public final class VerstossRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
+            shardPfade.pruefeSchreibzugriff(spielerUuid);
+            this.nummern.erhalte(UNTERORDNER, spielerUuid, bestand().getOrDefault(spielerUuid, List.of()).stream()
+                    .mapToInt(VerstossRecord::nummer).max().orElse(0));
             List<VerstossRecord> alte = bestand().get(spielerUuid);
             if (alte == null || alte.isEmpty()) {
                 return List.of();
@@ -339,6 +314,9 @@ public final class VerstossRepository {
         Objects.requireNonNull(dauerMillisProVerstoss, "Die Dauern-Funktion darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
+            shardPfade.pruefeSchreibzugriff(spielerUuid);
+            this.nummern.erhalte(UNTERORDNER, spielerUuid, bestand().getOrDefault(spielerUuid, List.of()).stream()
+                    .mapToInt(VerstossRecord::nummer).max().orElse(0));
             List<VerstossRecord> alte = bestand().get(spielerUuid);
             if (alte == null || alte.isEmpty()) {
                 return List.of();
@@ -631,7 +609,7 @@ public final class VerstossRepository {
         final java.util.List<Object> rohSnapshot = (roh == null) ? java.util.List.of() : List.copyOf(roh);
         final File datei = dateiFuer(spielerUuid);
         if ((snapshot == null || snapshot.isEmpty()) && rohSnapshot.isEmpty()) {
-            ioExecutor.ausfuehren(() -> sichereLoeschung(datei));
+            ioExecutor.ausfuehrenMitSchluessel(datei.getPath(), () -> sichereLoeschung(datei));
         } else {
             final java.util.List<VerstossRecord> effektiv =
                     (snapshot == null) ? java.util.List.of() : snapshot;
@@ -649,41 +627,14 @@ public final class VerstossRepository {
                 datei.getName() + ".deleted-" + UUID.randomUUID() + ".bak");
         try {
             DateiSicherung.entferneMitSicherung(quelle, backup);
-            rotiereDeletedBackups(datei.getParentFile(), datei.getName());
+            DateiSicherung.begrenzeLoeschsicherungen(datei);
         } catch (java.io.IOException e) {
             throw new IllegalStateException("Verstoß-Datei konnte nicht mit Sicherung entfernt werden: " + datei, e);
         }
     }
 
     private File dateiFuer(UUID spielerUuid) {
-        return new File(verstoesseOrdner, spielerUuid + DATEI_ENDUNG);
-    }
-
-    private static void rotiereDeletedBackups(File ordner, String basisName) {
-        try {
-            if (ordner == null) {
-                return;
-            }
-            File[] backups = ordner.listFiles((dir, name) ->
-                    name.startsWith(basisName + ".deleted-") && name.endsWith(".bak"));
-            if (backups == null || backups.length <= 20) {
-                return;
-            }
-            java.util.Arrays.sort(backups,
-                    java.util.Comparator.comparingLong(File::lastModified));
-            for (int i = 0; i < backups.length - 20; i++) {
-                try {
-                    if (!backups[i].delete()) {
-                        break;
-                    }
-                } catch (Exception e) {
-                    LOG.debug("Backup-Rotation: alte Datei konnte nicht gelöscht werden.", e);
-                    break;
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("Backup-Rotation fehlgeschlagen.", e);
-        }
+        return shardPfade.dateiFuer(verstoesseOrdner, spielerUuid);
     }
 
     private List<VerstossRecord> ladenDatei(File datei, java.util.List<Object> quarantaene) {

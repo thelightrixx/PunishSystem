@@ -146,9 +146,16 @@ class PunishVorlageCommandTest {
     void completionBietetKeineNamenMitLeerzeichenAn() {
         when(config.vorlagen()).thenReturn(List.of(
                 new Konfiguration.Vorlage("ban", "Cool-down Streit", "1h"),
+                new Konfiguration.Vorlage("mute", "Spam", "perm"),
+                new Konfiguration.Vorlage("kick", "SPAM", ""),
+                new Konfiguration.Vorlage("mute", "Fake", "falsch"),
                 new Konfiguration.Vorlage("ban", "Cheating", "30d")));
         List<String> vorschlaege = befehl.vervollstaendigen(sender, new String[]{"Steve", ""});
         assertTrue(vorschlaege.contains("Cheating"));
         assertEquals(1, vorschlaege.size());
+        befehl.ausfuehren(sender, new String[0]);
+        org.mockito.ArgumentCaptor<List<Component>> captor = org.mockito.ArgumentCaptor.captor();
+        verify(messageService).sendeBlock(eq(sender), captor.capture());
+        assertEquals(2, captor.getValue().size());
     }
 }

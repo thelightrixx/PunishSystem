@@ -41,6 +41,8 @@ class GuiScopeTest {
         when(meta.displayName()).thenReturn(Component.text(flag));
         when(auswahl.getItemMeta()).thenReturn(meta);
         when(inventar.getItem(12)).thenReturn(auswahl);
+        when(inventar.getHolder()).thenReturn(new GuiMenues.GuiHolder(
+                GuiMenues.Menue.SCOPE, java.util.Map.of(12, flag)));
         when(ansicht.getTopInventory()).thenReturn(inventar);
         when(spieler.getOpenInventory()).thenReturn(ansicht);
         var daten = mock(GuiDatenDienst.class);
@@ -69,9 +71,11 @@ class GuiScopeTest {
         var inventar = mock(Inventory.class);
         var auswahl = mock(ItemStack.class);
         var meta = mock(ItemMeta.class);
-        when(meta.displayName()).thenReturn(Component.text("Spam"));
+        when(meta.displayName()).thenReturn(Component.text("Anderer Anzeigetext"));
         when(auswahl.getItemMeta()).thenReturn(meta);
         when(inventar.getItem(0)).thenReturn(auswahl);
+        when(inventar.getHolder()).thenReturn(new GuiMenues.GuiHolder(
+                GuiMenues.Menue.GRUND, java.util.Map.of(0, "Spam")));
         when(ansicht.getTopInventory()).thenReturn(inventar);
         when(spieler.getOpenInventory()).thenReturn(ansicht);
         var manager = spy(new GuiManager(mock(Plugin.class), mock(KanalClient.class),

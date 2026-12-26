@@ -24,6 +24,12 @@ import java.util.function.BooleanSupplier;
 
 public final class BroadcastService {
 
+    /** Zustellung archivierter Meldungen inklusive Absatz, mit Rückmeldung zum tatsächlichen Versand. */
+    @FunctionalInterface
+    public interface LiveZustellung {
+        boolean sende(UUID empfaenger, VerpassteNachricht ereignis, Component nachricht, boolean mitLeerzeile);
+    }
+
     private static final Logger LOG = LoggerFactory.getLogger(BroadcastService.class);
 
     private final Konfiguration configManager;
@@ -32,6 +38,7 @@ public final class BroadcastService {
     private final SpielerVerzeichnis verzeichnis;
     private final MiniMessage miniMessage = MiniMessageUtil.miniMessage();
     private volatile VerpassteBroadcastsRepository verpasstAblage;
+    private volatile LiveZustellung liveZustellung;
 
     public BroadcastService(Konfiguration configManager,
                             BooleanSupplier aktiv,
@@ -45,6 +52,10 @@ public final class BroadcastService {
 
     public void mitVerpasstAblage(VerpassteBroadcastsRepository ablage) {
         this.verpasstAblage = ablage;
+    }
+
+    public void mitLiveZustellung(LiveZustellung zustellung) {
+        this.liveZustellung = Objects.requireNonNull(zustellung, "Die Live-Zustellung darf nicht null sein.");
     }
 
     public void senden(String typ, Map<String, String> platzhalter) {
@@ -75,20 +86,21 @@ public final class BroadcastService {
         String ersetzt = MiniMessageUtil.ersetzen(vorlage, platzhalter);
         final Component nachricht = mitPraefix(deserialisierenMitFallback(typ, ersetzt));
 
+        boolean nurLive = VerpassteBroadcastsRepository.nurLive(typ);
+        String protokoll = nurLive ? "Sensible Teamnachricht" : sanierenFuerLog(ersetzt);
         if (silent) {
-            LOG.info("[Broadcast:{} (silent)] {}", typ, sanierenFuerLog(ersetzt));
+            LOG.info("[Broadcast:{} (silent)] {}", typ, protokoll);
             return;
         }
-        LOG.info("[Broadcast:{}] {}", typ, sanierenFuerLog(ersetzt));
-        if (!MessageKeys.BROADCAST_REPORT_ERINNERUNG.equals(typ)) {
-            ablegenFuerOffline(typ, ersetzt);
-        }
+        LOG.info("[Broadcast:{}] {}", typ, protokoll);
+        VerpassteNachricht ereignis = !nurLive && !MessageKeys.BROADCAST_REPORT_ERINNERUNG.equals(typ)
+                ? ablegenFuerOffline(typ, ersetzt) : null;
 
         if (verzeichnis.darfDirektAusfuehren()) {
-            sendenAnTeam(nachricht);
+            sendenAnTeam(nachricht, ereignis);
         } else {
             try {
-                taskScheduler.aufgabe(() -> sendenAnTeam(nachricht));
+                taskScheduler.aufgabe(() -> sendenAnTeam(nachricht, ereignis));
             } catch (IllegalStateException e) {
                 LOG.debug("Broadcast konnte nicht eingeplant werden; Plugin wird deaktiviert.");
             }
@@ -136,11 +148,12 @@ public final class BroadcastService {
         return bereinigt.toString();
     }
 
-    private void sendenAnTeam(Component nachricht) {
+    private void sendenAnTeam(Component nachricht, VerpassteNachricht ereignis) {
         if (!aktiv.getAsBoolean()) {
             return;
         }
         Component leerzeile = Component.empty();
+        LiveZustellung zustellung = liveZustellung;
         for (OnlineSpieler spieler : verzeichnis.onlineSpieler()) {
             if (spieler == null) {
                 continue;
@@ -148,11 +161,18 @@ public final class BroadcastService {
             // Ein gestörter Empfänger darf die Zustellung an das übrige Team nicht verhindern.
             try {
                 if (verzeichnis.hatRecht(spieler.uuid(), Permissions.BROADCAST_RECEIVE_ALL.node())) {
-                    if (ChatAbstand.brauchtFuehrendeLeerzeile(spieler)) {
+                    boolean mitLeerzeile = ChatAbstand.brauchtFuehrendeLeerzeile(spieler);
+                    if (ereignis != null && zustellung != null) {
+                        if (!zustellung.sende(spieler.uuid(), ereignis, nachricht, mitLeerzeile)) {
+                            continue;
+                        }
+                    } else {
+                        if (mitLeerzeile) {
+                            verzeichnis.mitteilen(spieler.uuid(), leerzeile);
+                        }
+                        verzeichnis.mitteilen(spieler.uuid(), nachricht);
                         verzeichnis.mitteilen(spieler.uuid(), leerzeile);
                     }
-                    verzeichnis.mitteilen(spieler.uuid(), nachricht);
-                    verzeichnis.mitteilen(spieler.uuid(), leerzeile);
                     ChatAbstand.markiere(spieler);
                 }
             } catch (Exception e) {
@@ -162,28 +182,30 @@ public final class BroadcastService {
         }
     }
 
-    private void ablegenFuerOffline(String typ, String ersetzt) {
+    private VerpassteNachricht ablegenFuerOffline(String typ, String ersetzt) {
         VerpassteBroadcastsRepository ablage = verpasstAblage;
         if (ablage == null) {
-            return;
+            return null;
         }
         try {
             if (!configManager.verpassteBroadcastsAktiv()) {
-                return;
+                return null;
             }
         } catch (Exception e) {
             LOG.debug("Verpasst-Aktiv-Lookup fehlgeschlagen, lege trotzdem ab.", e);
         }
         try {
-            ablage.ablegen(typ, ersetzt == null ? "" : ersetzt);
+            return ablage.ablegen(typ, ersetzt == null ? "" : ersetzt);
         } catch (Exception e) {
             LOG.warn("Verpasster Broadcast '{}' konnte nicht abgelegt werden.", typ, e);
+            return null;
         }
     }
 
     public void liefereVerpassteNach(UUID uuid, List<VerpassteNachricht> eintraege) {
         Objects.requireNonNull(uuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(eintraege, "Die Einträge dürfen nicht null sein.");
+        eintraege = eintraege.stream().filter(e -> !VerpassteBroadcastsRepository.nurLive(e.typ())).toList();
         if (eintraege.isEmpty() || !aktiv.getAsBoolean()) {
             return;
         }

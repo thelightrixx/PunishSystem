@@ -11,6 +11,8 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 /**
  * Cached Proxy-Strafwerte für PlaceholderAPI (TTL 30s, async Refresh).
@@ -21,58 +23,71 @@ public final class PlatzhalterCache {
 
     private static final Logger LOG = LoggerFactory.getLogger(PlatzhalterCache.class);
     private static final long TTL_MILLIS = 30L * 1000L;
+    private static final long MAX_ALTER_MILLIS = 120L * 1000L;
+    private static final long ABFRAGE_PAUSE_MILLIS = 5000L;
     private static final long TIMEOUT_MILLIS = 2500L;
     private static final int MAX_EINTRAEGE = 1000;
 
-    private record Eintrag(Protokoll.PlatzhalterAntwort antwort, long zeit) {
+    record Stand(Protokoll.PlatzhalterAntwort antwort, long alterMillis) {
+        String aktualitaet() {
+            if (antwort == null) {
+                return "unavailable";
+            }
+            return alterMillis < TTL_MILLIS ? "fresh" : "stale";
+        }
     }
 
     private record Schluessel(UUID betrachter, String ziel) {
     }
 
-    private static final class Refresh {
-        private final long beginn;
-
-        private Refresh(long beginn) {
-            this.beginn = beginn;
-        }
+    private record Eintrag(Protokoll.PlatzhalterAntwort antwort, long antwortZeit, long abfrageZeit) {
     }
 
     private final Plugin plugin;
     private final KanalClient kanal;
+    private final LongSupplier uhr;
     private final ConcurrentHashMap<Schluessel, Eintrag> cache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Schluessel, Refresh> laufendeRefreshs = new ConcurrentHashMap<>();
 
     public PlatzhalterCache(Plugin plugin, KanalClient kanal) {
+        this(plugin, kanal, () -> TimeUnit.NANOSECONDS.toMillis(System.nanoTime()));
+    }
+
+    PlatzhalterCache(Plugin plugin, KanalClient kanal, LongSupplier uhr) {
         this.plugin = Objects.requireNonNull(plugin, "Das Plugin darf nicht null sein.");
         this.kanal = Objects.requireNonNull(kanal, "Der Kanal darf nicht null sein.");
+        this.uhr = Objects.requireNonNull(uhr, "Die Uhr darf nicht null sein.");
     }
 
     public Protokoll.PlatzhalterAntwort aktuelle(Player betrachter, String zielName) {
+        return stand(betrachter, zielName).antwort();
+    }
+
+    Stand stand(Player betrachter, String zielName) {
         Schluessel schluessel = schluesselFuer(betrachter, zielName);
         if (schluessel == null) {
-            return null;
+            return new Stand(null, -1L);
         }
         Eintrag eintrag = cache.get(schluessel);
-        long jetzt = System.currentTimeMillis();
-        if (eintrag != null && jetzt - eintrag.zeit() < TTL_MILLIS) {
-            return eintrag.antwort();
+        long jetzt = uhr.getAsLong();
+        long alter = eintrag == null ? Long.MAX_VALUE : Math.max(0L, jetzt - eintrag.antwortZeit());
+        if (eintrag == null || eintrag.antwort() == null || alter >= TTL_MILLIS) {
+            aktualisierenAsync(betrachter, zielName, schluessel);
         }
-        begrenze(jetzt);
-        aktualisierenAsync(betrachter, zielName, schluessel);
-        return eintrag == null ? null : eintrag.antwort();
+        return alter < MAX_ALTER_MILLIS && eintrag.antwort() != null
+                ? new Stand(eintrag.antwort(), alter) : new Stand(null, -1L);
     }
 
     private void begrenze(long jetzt) {
         if (cache.size() <= MAX_EINTRAEGE) {
             return;
         }
-        raeumeAbgelaufene(jetzt);
+        cache.entrySet().removeIf(e -> jetzt - e.getValue().abfrageZeit() >= MAX_ALTER_MILLIS
+                && (e.getValue().antwort() == null || jetzt - e.getValue().antwortZeit() >= MAX_ALTER_MILLIS));
         while (cache.size() > MAX_EINTRAEGE) {
             Schluessel aeltester = null;
             long aelteste = Long.MAX_VALUE;
             for (var eintrag : cache.entrySet()) {
-                long zeit = eintrag.getValue() == null ? 0L : eintrag.getValue().zeit();
+                long zeit = eintrag.getValue().abfrageZeit();
                 if (zeit < aelteste) {
                     aelteste = zeit;
                     aeltester = eintrag.getKey();
@@ -82,15 +97,6 @@ public final class PlatzhalterCache {
                 return;
             }
             cache.remove(aeltester);
-        }
-    }
-
-    private void raeumeAbgelaufene(long jetzt) {
-        try {
-            cache.entrySet().removeIf(e -> e == null || e.getValue() == null
-                    || jetzt - e.getValue().zeit() >= TTL_MILLIS);
-        } catch (Exception e) {
-            LOG.debug("Platzhalter-Eviction fehlgeschlagen.", e);
         }
     }
 
@@ -104,13 +110,19 @@ public final class PlatzhalterCache {
     }
 
     private void aktualisierenAsync(Player betrachter, String zielName, Schluessel schluessel) {
-        long jetzt = System.currentTimeMillis();
-        Refresh neu = new Refresh(jetzt);
-        Refresh geplant = laufendeRefreshs.compute(schluessel, (key, vorher) ->
-                vorher != null && jetzt - vorher.beginn < 5000L ? vorher : neu);
-        if (geplant != neu) {
+        long jetzt = uhr.getAsLong();
+        Eintrag vorher = cache.get(schluessel);
+        if (vorher != null && jetzt - vorher.abfrageZeit() < ABFRAGE_PAUSE_MILLIS) {
             return;
         }
+        Eintrag geplant = new Eintrag(vorher == null ? null : vorher.antwort(),
+                vorher == null ? jetzt : vorher.antwortZeit(), jetzt);
+        boolean eingetragen = vorher == null ? cache.putIfAbsent(schluessel, geplant) == null
+                : cache.replace(schluessel, vorher, geplant);
+        if (!eingetragen) {
+            return;
+        }
+        begrenze(jetzt);
         String ziel = zielName == null || zielName.isBlank()
                 ? (betrachter == null ? "" : betrachter.getName())
                 : zielName.trim();
@@ -122,33 +134,29 @@ public final class PlatzhalterCache {
                     var antwort = kanal.fragePlatzhalterAn(
                             new Protokoll.PlatzhalterAnfrage(id, als, ziel), TIMEOUT_MILLIS);
                     if (antwort != null) {
-                        laufendeRefreshs.computeIfPresent(schluessel, (key, aktiv) -> {
-                            if (aktiv != neu) { return aktiv; }
-                            if (antwort.erfolg()) {
-                                long jetztPut = System.currentTimeMillis();
-                                begrenze(jetztPut);
-                                cache.put(schluessel, new Eintrag(antwort, jetztPut));
-                            } else {
-                                cache.remove(schluessel);
-                            }
-                            return null;
-                        });
+                        cache.computeIfPresent(schluessel, (key, aktiv) -> aktiv == geplant
+                                ? new Eintrag(gueltig(antwort, id) ? antwort : null, uhr.getAsLong(), jetzt)
+                                : aktiv);
                     }
                 } catch (Exception e) {
                     LOG.debug("Platzhalter-Refresh fehlgeschlagen.", e);
-                } finally {
-                    laufendeRefreshs.remove(schluessel, neu);
                 }
             });
         } catch (Exception e) {
-            laufendeRefreshs.remove(schluessel, neu);
             LOG.debug("Platzhalter-Refresh konnte nicht geplant werden.", e);
         }
     }
 
+    private static boolean gueltig(Protokoll.PlatzhalterAntwort antwort, long anfrage) {
+        return antwort.erfolg() && antwort.requestId() == anfrage
+                && (!antwort.muted() || antwort.muteAblauf() > 0L)
+                && (!antwort.banned() || antwort.banAblauf() > 0L)
+                && (!antwort.timeouted() || antwort.timeoutAblauf() > 0L)
+                && (!antwort.frozen() || antwort.freezeAblauf() > 0L);
+    }
+
     public void vergessen(UUID spielerUuid) {
         if (spielerUuid != null) {
-            laufendeRefreshs.keySet().removeIf(key -> key.betrachter().equals(spielerUuid));
             cache.keySet().removeIf(key -> key.betrachter().equals(spielerUuid));
         }
     }

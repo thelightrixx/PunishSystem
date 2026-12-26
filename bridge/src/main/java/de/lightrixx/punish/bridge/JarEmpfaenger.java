@@ -1,20 +1,25 @@
 package de.lightrixx.punish.bridge;
 
 import de.lightrixx.punish.net.Protokoll;
+import de.lightrixx.punish.net.UpdateTransfer;
+import de.lightrixx.punish.update.UpdateJarPruefung;
+import de.lightrixx.punish.update.UpdateVergleich;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
-import java.util.HexFormat;
+import java.nio.file.Path;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 public final class JarEmpfaenger {
 
     private static final Logger LOG = LoggerFactory.getLogger(JarEmpfaenger.class);
+    private static final long FRIST = TimeUnit.SECONDS.toNanos(90);
 
     private static final java.util.regex.Pattern VARIANTE_MUSTER =
             java.util.regex.Pattern.compile("[a-z0-9.-]{1,32}");
@@ -27,38 +32,45 @@ public final class JarEmpfaenger {
         void standMelden();
     }
 
-    private final File updateOrdner;
-    private final String jarDateiname;
-    private final String jarVariante;
-    private final Rueckmeldung rueckmeldung;
-    private String bereitVersion = "";
-    private boolean lokalerTransfer;
-    private Transfer aktiv;
-
-    private static final class Transfer {
-        final String variante;
-        final String version;
-        final long groesse;
-        final String sha256;
-        final int anzahl;
-        final File teilDatei;
-        final OutputStream ausgabe;
-        final MessageDigest digest;
-        long geschrieben;
-        int erwartet;
-
-        Transfer(String variante, String version, long groesse, String sha256, int anzahl,
-                 File teilDatei, OutputStream ausgabe, MessageDigest digest) {
-            this.variante = variante;
-            this.version = version;
-            this.groesse = groesse;
-            this.sha256 = sha256;
-            this.anzahl = anzahl;
-            this.teilDatei = teilDatei;
-            this.ausgabe = ausgabe;
-            this.digest = digest;
+    private record Auftrag(Protokoll.UpdateMeta meta, UpdateTransfer id, Object bindung, Rueckmeldung antwort) {
+        void melde(boolean erfolg) {
+            try {
+                antwort.quittung(meta.variante(), meta.version(), erfolg);
+                if (erfolg) {
+                    antwort.standMelden();
+                }
+            } catch (RuntimeException e) {
+                LOG.warn("Rückmeldung für Update {} fehlgeschlagen.", meta.version(), e);
+            }
         }
     }
+
+    private static final class Transfer {
+        final Auftrag auftrag;
+        final Path teil;
+        final OutputStream ausgabe;
+        long geschrieben;
+        int erwartet;
+        long frist;
+        Thread waechter;
+
+        Transfer(Auftrag auftrag, Path teil, OutputStream ausgabe) {
+            this.auftrag = auftrag;
+            this.teil = teil;
+            this.ausgabe = ausgabe;
+            this.frist = System.nanoTime() + FRIST;
+        }
+
+        boolean passt(String variante, UpdateTransfer id, Object bindung) {
+            return auftrag.bindung() == bindung && Objects.equals(auftrag.id(), id)
+                    && auftrag.meta().variante().equals(variante);
+        }
+    }
+
+    private final UpdateAblage ablage;
+    private final Rueckmeldung rueckmeldung;
+    private Supplier<Object> sitzung;
+    private Transfer aktiv;
 
     public JarEmpfaenger(File updateOrdner, Rueckmeldung rueckmeldung) {
         this(updateOrdner, "", rueckmeldung);
@@ -69,9 +81,14 @@ public final class JarEmpfaenger {
     }
 
     public JarEmpfaenger(File updateOrdner, String jarDateiname, String jarVariante, Rueckmeldung rueckmeldung) {
-        this.updateOrdner = Objects.requireNonNull(updateOrdner, "Der Update-Ordner darf nicht null sein.");
-        this.jarDateiname = Objects.requireNonNull(jarDateiname, "Der JAR-Dateiname darf nicht null sein.");
-        this.jarVariante = Objects.requireNonNull(jarVariante, "Die JAR-Variante darf nicht null sein.");
+        this(updateOrdner, jarDateiname, jarVariante, null, null, rueckmeldung);
+    }
+
+    JarEmpfaenger(File updateOrdner, String jarDateiname, String jarVariante,
+                  Path aktiveDatei, Path pluginOrdner, Rueckmeldung rueckmeldung) {
+        Objects.requireNonNull(updateOrdner, "Der Update-Ordner darf nicht null sein.");
+        Objects.requireNonNull(jarDateiname, "Der JAR-Dateiname darf nicht null sein.");
+        Objects.requireNonNull(jarVariante, "Die JAR-Variante darf nicht null sein.");
         if (!jarVariante.isEmpty() && !Protokoll.UPDATE_VARIANTEN.contains(jarVariante)) {
             throw new IllegalArgumentException("Unbekannte Bridge-Variante.");
         }
@@ -80,192 +97,279 @@ public final class JarEmpfaenger {
                 || !jarDateiname.toLowerCase(java.util.Locale.ROOT).endsWith(".jar"))) {
             throw new IllegalArgumentException("Der JAR-Dateiname muss eine einzelne JAR-Datei bezeichnen.");
         }
+        this.ablage = new UpdateAblage(updateOrdner.toPath(), jarDateiname, jarVariante, aktiveDatei, pluginOrdner);
         this.rueckmeldung = Objects.requireNonNull(rueckmeldung, "Die Rückmeldung darf nicht null sein.");
     }
 
-    public synchronized void empfangeMeta(Protokoll.UpdateMeta meta) {
-        Objects.requireNonNull(meta, "Die Meta darf nicht null sein.");
-        if (!istEmpfangsZulaessig(meta.variante(), meta.version())
-                || (!jarVariante.isEmpty() && !jarVariante.equals(meta.variante()))) {
-            LOG.warn("Update-Meta mit unzulässigem Dateinamen abgewiesen (Variante '{}', Version '{}').",
-                    meta.variante(), meta.version());
-            meldeQuittung(meta.variante(), meta.version(), false);
-            return;
-        }
-        if (de.lightrixx.punish.update.UpdateVergleich.neuerVerfuegbar(meta.version(), bereitVersion)
-                && Files.isRegularFile(new File(updateOrdner, zielDateiname(meta.variante(), bereitVersion)).toPath())) {
-            LOG.warn("Älteres Bridge-Update {} verworfen; {} ist bereits vorgemerkt.", meta.version(), bereitVersion);
-            meldeQuittung(meta.variante(), meta.version(), false);
-            return;
-        }
-        abbrechen();
+    private volatile UpdateAblage.Vormerkung vormerkung = new UpdateAblage.Vormerkung("unbekannt", "unbekannt");
+
+    Protokoll.UpdateStand stand(String version, String variante) {
+        var stand = vormerkung;
+        return new Protokoll.UpdateStand(version, variante, stand.version(), stand.quelle());
+    }
+
+    synchronized void pruefeVormerkung() {
         try {
-            // Paper 1.21 durchsucht auch Dateien ohne .jar-Endung. Ungeprüfte Transfers
-            // gehören deshalb in ein Unterverzeichnis außerhalb seiner Update-Suche.
-            var staging = updateOrdner.toPath().resolve(".punishsystem");
-            Files.createDirectories(staging);
-            File teil = staging.resolve(zielDateiname(meta.variante(), meta.version()) + ".part").toFile();
-            try {
-                Files.deleteIfExists(teil.toPath());
-            } catch (Exception e) {
-                LOG.debug("Alte Update-Part-Datei konnte nicht gelöscht werden.", e);
-            }
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            OutputStream ausgabe = Files.newOutputStream(teil.toPath());
-            aktiv = new Transfer(meta.variante(), meta.version(), meta.groesse(), meta.sha256(),
-                    meta.anzahl(), teil, ausgabe, digest);
-            LOG.info("Update-Transfer gestartet (Variante '{}', Version '{}', {} Bytes in {} Blöcken).",
-                    meta.variante(), meta.version(), meta.groesse(), meta.anzahl());
-        } catch (Exception e) {
-            LOG.warn("Update-Transfer konnte nicht gestartet werden.", e);
-            abbrechen();
-            meldeQuittung(meta.variante(), meta.version(), false);
+            vormerkung = ablage.vormerkung();
+        } catch (IOException | RuntimeException e) {
+            vormerkung = new UpdateAblage.Vormerkung("unklar", "unbekannt");
+            LOG.warn("Bridge-Vormerkung nicht eindeutig lesbar. Update-Ordner prüfen.", e);
         }
     }
 
-    public synchronized void empfangeBlock(Protokoll.UpdateBlock block) {
-        Objects.requireNonNull(block, "Der Block darf nicht null sein.");
-        Transfer laufend = aktiv;
-        if (laufend == null || !laufend.variante.equals(block.variante())) {
-            LOG.debug("Update-Block ohne Transfer verworfen.");
-            return;
-        }
-        if (block.index() != laufend.erwartet) {
-            LOG.warn("Update-Transfer abgebrochen (Block {} statt {} erwartet).",
-                    block.index(), laufend.erwartet);
-            abbrechen();
-            meldeQuittung(laufend.variante, laufend.version, false);
-            return;
-        }
-        if (laufend.geschrieben + block.daten().length > laufend.groesse) {
-            LOG.warn("Update-Transfer abgebrochen (zu viele Bytes).");
-            abbrechen();
-            meldeQuittung(laufend.variante, laufend.version, false);
-            return;
-        }
-        try {
-            laufend.ausgabe.write(block.daten());
-            laufend.digest.update(block.daten());
-            laufend.geschrieben += block.daten().length;
-            laufend.erwartet++;
-        } catch (Exception e) {
-            LOG.warn("Update-Block konnte nicht geschrieben werden.", e);
-            abbrechen();
-            meldeQuittung(laufend.variante, laufend.version, false);
-        }
+    synchronized void geladen(String version) {
+        ablage.geladen(Objects.requireNonNull(version));
     }
 
-    public synchronized void empfangeFertig(Protokoll.UpdateFertig fertig) {
-        Objects.requireNonNull(fertig, "Das Fertig darf nicht null sein.");
-        Transfer laufend = aktiv;
-        if (laufend == null || !laufend.variante.equals(fertig.variante())) {
-            LOG.debug("Update-Fertig ohne Transfer verworfen.");
-            return;
-        }
-        String variante = laufend.variante;
-        String version = laufend.version;
-        try {
-            laufend.ausgabe.close();
-        } catch (Exception e) {
-            LOG.warn("Update-Part-Datei konnte nicht abgeschlossen werden.", e);
-            aktiv = null;
-            loescheStill(laufend.teilDatei);
-            meldeQuittung(variante, version, false);
-            return;
-        }
-        aktiv = null;
-        try {
-            if (laufend.erwartet != laufend.anzahl || laufend.geschrieben != laufend.groesse
-                    || laufend.groesse != fertig.groesse()
-                    || !laufend.sha256.equalsIgnoreCase(fertig.sha256())
-                    || !version.equals(fertig.version())) {
-                LOG.warn("Update-Transfer unvollständig, verworfen.");
-                loescheStill(laufend.teilDatei);
-                meldeQuittung(variante, version, false);
+    synchronized void mitSitzung(Supplier<Object> sitzung) {
+        this.sitzung = Objects.requireNonNull(sitzung);
+    }
+
+    private boolean aktuell(Object bindung) {
+        return sitzung == null || bindung != null && sitzung.get() == bindung;
+    }
+
+    public void empfangeMeta(Protokoll.UpdateMeta meta) {
+        empfangeMeta(meta, null, null, rueckmeldung);
+    }
+
+    void empfangeMeta(Protokoll.UpdateMeta meta, UpdateTransfer id, Object bindung, Rueckmeldung antwort) {
+        var neu = new Auftrag(Objects.requireNonNull(meta), id, bindung, antwort);
+        Auftrag alt = null;
+        Boolean ergebnis = null;
+        synchronized (this) {
+            if (!aktuell(bindung)) {
                 return;
             }
-            String hash = HexFormat.of().formatHex(laufend.digest.digest());
-            if (!hash.equalsIgnoreCase(laufend.sha256)) {
-                LOG.warn("Update-Transfer Hash-Fehler, verworfen.");
-                loescheStill(laufend.teilDatei);
-                meldeQuittung(variante, version, false);
-                return;
-            }
-            File ziel = new File(updateOrdner, zielDateiname(variante, version));
             try {
-                Files.move(laufend.teilDatei.toPath(), ziel.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(laufend.teilDatei.toPath(), ziel.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-            bereitVersion = version;
-            LOG.info("Update-Datei bereitgestellt ('{}', {} Bytes). Der Server übernimmt die JAR "
-                    + "beim nächsten Start aus seinem Update-Ordner.", ziel.getAbsolutePath(), laufend.groesse);
-            meldeQuittung(variante, version, true);
-            try {
-                if (!lokalerTransfer) {
-                    rueckmeldung.standMelden();
+                if (id != null && !id.sha256().equalsIgnoreCase(meta.sha256())) {
+                    throw new IOException("Hash und Versuch stimmen nicht überein.");
                 }
-            } catch (Exception e) {
-                LOG.debug("Update-Stand-Meldung fehlgeschlagen.", e);
+                if (aktiv != null && aktuell(aktiv.auftrag.bindung())) {
+                    if (id != null && aktiv.passt(meta.variante(), id, bindung)) {
+                        return;
+                    }
+                    pruefeVorrang(meta.variante(), meta.version(), meta.sha256());
+                }
+                var stand = pruefeBestand(meta.variante(), meta.version(), meta.sha256());
+                if (stand == UpdateAblage.Stand.NEUER) {
+                    throw new IOException("Neuere Bridge bereits vorgemerkt.");
+                }
+                if (stand == UpdateAblage.Stand.IDENTISCH) {
+                    alt = verwerfe();
+                    ergebnis = true;
+                } else {
+                    Path teil = ablage.temporaer();
+                    try {
+                        var transfer = new Transfer(neu, teil, Files.newOutputStream(teil));
+                        alt = verwerfe();
+                        aktiv = transfer;
+                        transfer.waechter = Thread.ofVirtual().name("punish-update-empfang")
+                                .start(() -> ueberwache(transfer));
+                    } catch (IOException e) {
+                        loesche(teil);
+                        throw e;
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                LOG.warn("Bridge-Update {} abgewiesen: {}", meta.version(), e.getMessage());
+                ergebnis = false;
             }
-        } catch (Exception e) {
-            LOG.warn("Update-Datei konnte nicht übernommen werden.", e);
-            loescheStill(laufend.teilDatei);
-            meldeQuittung(variante, version, false);
+        }
+        // Rückrufe können beim Plugin-Kanal auf den Serverthread warten.
+        if (alt != null) {
+            alt.melde(false);
+        }
+        if (ergebnis != null) {
+            neu.melde(ergebnis);
         }
     }
 
-    public synchronized void abbrechen() {
-        Transfer laufend = aktiv;
+    private void pruefeVorrang(String variante, String version, String hash) throws IOException {
+        var bisher = aktiv.auftrag.meta();
+        if (!bisher.variante().equals(variante)
+                || !UpdateVergleich.neuerVerfuegbar(bisher.version(), version)
+                && !(UpdateJarPruefung.gleicheVersion(bisher.version(), version)
+                && bisher.sha256().equalsIgnoreCase(hash))) {
+            throw new IOException("Laufender Push hat Vorrang oder einen anderen Hash: " + bisher.version());
+        }
+    }
+
+    public void empfangeBlock(Protokoll.UpdateBlock block) {
+        empfangeBlock(block, null, null);
+    }
+
+    void empfangeBlock(Protokoll.UpdateBlock block, UpdateTransfer id, Object bindung) {
+        Auftrag fehler;
+        synchronized (this) {
+            if (aktiv == null || !aktiv.passt(block.variante(), id, bindung)) {
+                return;
+            }
+            var meta = aktiv.auftrag.meta();
+            try {
+                if (!aktuell(bindung) || block.index() != aktiv.erwartet || aktiv.erwartet >= meta.anzahl()
+                        || block.daten().length != Math.min(meta.chunkGroesse(), meta.groesse() - aktiv.geschrieben)) {
+                    throw new IOException("Sitzung, Blockfolge oder Blocklänge stimmt nicht.");
+                }
+                aktiv.ausgabe.write(block.daten());
+                aktiv.geschrieben += block.daten().length;
+                aktiv.erwartet++;
+                aktiv.frist = System.nanoTime() + FRIST;
+                return;
+            } catch (IOException e) {
+                LOG.warn("Update {} bei Block {} abgebrochen.", meta.version(), block.index(), e);
+                fehler = verwerfe();
+            }
+        }
+        fehler.melde(false);
+    }
+
+    public void empfangeFertig(Protokoll.UpdateFertig fertig) {
+        empfangeFertig(fertig, null, null);
+    }
+
+    void empfangeFertig(Protokoll.UpdateFertig fertig, UpdateTransfer id, Object bindung) {
+        Transfer transfer;
+        boolean erfolg = false;
+        synchronized (this) {
+            if (aktiv == null || !aktiv.passt(fertig.variante(), id, bindung)) {
+                return;
+            }
+            transfer = abkoppeln();
+            var meta = transfer.auftrag.meta();
+            try {
+                transfer.ausgabe.close();
+                if (!aktuell(bindung) || transfer.erwartet != meta.anzahl()
+                        || transfer.geschrieben != meta.groesse() || meta.groesse() != fertig.groesse()
+                        || !meta.sha256().equalsIgnoreCase(fertig.sha256())
+                        || !meta.version().equals(fertig.version())) {
+                    throw new IOException("Sitzung gewechselt oder Transfer unvollständig.");
+                }
+                ablage.uebernehme(transfer.teil, meta.variante(), meta.version(), meta.sha256(), "Proxy");
+                pruefeVormerkung();
+                erfolg = true;
+            } catch (IOException | RuntimeException e) {
+                LOG.warn("Bridge-Update {} konnte nicht übernommen werden.", meta.version(), e);
+            } finally {
+                loesche(transfer.teil);
+            }
+        }
+        transfer.auftrag.melde(erfolg);
+    }
+
+    private void ueberwache(Transfer transfer) {
+        try {
+            while (true) {
+                Thread.sleep(1000);
+                synchronized (this) {
+                    if (aktiv != transfer) {
+                        return;
+                    }
+                }
+                pruefeFrist(System.nanoTime());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    void pruefeFrist(long jetzt) {
+        Auftrag abgelaufen;
+        synchronized (this) {
+            if (aktiv == null || aktuell(aktiv.auftrag.bindung()) && jetzt - aktiv.frist < 0) {
+                return;
+            }
+            abgelaufen = verwerfe();
+        }
+        LOG.warn("Update {} nach Sitzungsende oder wegen Inaktivität abgebrochen.", abgelaufen.meta().version());
+        abgelaufen.melde(false);
+    }
+
+    public void abbrechen() {
+        Auftrag alt;
+        synchronized (this) {
+            alt = verwerfe();
+        }
+        if (alt != null) {
+            alt.melde(false);
+        }
+    }
+
+    private Transfer abkoppeln() {
+        Transfer transfer = aktiv;
         aktiv = null;
-        if (laufend == null) {
-            return;
+        if (transfer.waechter != Thread.currentThread()) {
+            transfer.waechter.interrupt();
         }
-        try {
-            laufend.ausgabe.close();
-        } catch (Exception e) {
-            LOG.debug("Update-Part-Datei konnte nicht geschlossen werden.", e);
-        }
-        loescheStill(laufend.teilDatei);
+        return transfer;
     }
 
-    public synchronized boolean istBereit(String variante, String version, String hash) throws java.io.IOException {
-        var ziel = new File(updateOrdner, zielDateiname(variante, version)).toPath();
-        if (!version.equals(bereitVersion) || !Files.isRegularFile(ziel)) {
-            return false;
+    private Auftrag verwerfe() {
+        if (aktiv == null) {
+            return null;
         }
+        Transfer transfer = abkoppeln();
         try {
-            var digest = MessageDigest.getInstance("SHA-256");
-            try (var in = new java.security.DigestInputStream(Files.newInputStream(ziel), digest)) {
-                in.transferTo(OutputStream.nullOutputStream());
-            }
-            return hash.equalsIgnoreCase(HexFormat.of().formatHex(digest.digest()));
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 fehlt.", e);
+            transfer.ausgabe.close();
+        } catch (IOException e) {
+            LOG.warn("Update-Teildatei konnte nicht geschlossen werden.", e);
         }
+        loesche(transfer.teil);
+        return transfer.auftrag;
     }
 
-    public synchronized void stelleBereit(String variante, String version, byte[] daten, String hash)
-            throws java.io.IOException {
+    private UpdateAblage.Stand pruefeBestand(String variante, String version, String hash) throws IOException {
+        var stand = ablage.pruefe(variante, version, hash);
+        if (stand != UpdateAblage.Stand.OFFEN) {
+            // Die Datei kann seit dem letzten HELLO auch von Hand abgelegt worden sein.
+            pruefeVormerkung();
+        }
+        return stand;
+    }
+
+    public synchronized boolean istBereit(String variante, String version, String hash) throws IOException {
+        return pruefeBestand(variante, version, hash) == UpdateAblage.Stand.IDENTISCH;
+    }
+
+    synchronized boolean downloadNoetig(String variante, String version, String hash) throws IOException {
+        return pruefeBestand(variante, version, hash) == UpdateAblage.Stand.OFFEN
+                && (aktiv == null || !UpdateVergleich.neuerVerfuegbar(version, aktiv.auftrag.meta().version()));
+    }
+
+    public void stelleBereit(String variante, String version, byte[] daten, String hash) throws IOException {
         Objects.requireNonNull(daten, "Die Update-Daten dürfen nicht null sein.");
-        // Ein HTTPS-Download ist kein Proxy-Transfer. Unter der Empfängersperre
-        // darf insbesondere kein Rückruf auf den Serverthread warten.
-        lokalerTransfer = true;
+        if (daten.length == 0 || daten.length > Protokoll.MAX_UPDATE_DATEI_BYTES) {
+            throw new IOException("Unzulässige Update-Größe.");
+        }
+        Auftrag abschluss;
+        synchronized (this) {
+            if (aktiv != null) {
+                pruefeVorrang(variante, version, hash);
+            }
+            // Ein fehlgeschlagener HTTPS-Import darf weder den Push schließen noch
+            // dessen Stream, Blockfolge oder Rückmeldeweg verändern.
+            var teil = ablage.temporaer();
+            try {
+                Files.write(teil, daten);
+                ablage.uebernehme(teil, variante, version, hash, "HTTPS");
+                pruefeVormerkung();
+            } finally {
+                loesche(teil);
+            }
+            abschluss = verwerfe();
+        }
+        if (abschluss != null) {
+            var meta = abschluss.meta();
+            abschluss.melde(UpdateJarPruefung.gleicheVersion(meta.version(), version)
+                    && meta.sha256().equalsIgnoreCase(hash));
+        }
+    }
+
+    private void loesche(Path datei) {
         try {
-            int chunk = 30000;
-            empfangeMeta(new Protokoll.UpdateMeta(variante, version, daten.length, hash, chunk,
-                    (daten.length + chunk - 1) / chunk));
-            for (int von = 0, index = 0; von < daten.length; von += chunk, index++) {
-                empfangeBlock(new Protokoll.UpdateBlock(variante, index,
-                        java.util.Arrays.copyOfRange(daten, von, Math.min(daten.length, von + chunk))));
-            }
-            empfangeFertig(new Protokoll.UpdateFertig(variante, version, hash, daten.length));
-            if (!istBereit(variante, version, hash)) {
-                throw new java.io.IOException("Bridge-Update " + version + " konnte nicht bereitgestellt werden.");
-            }
-        } finally {
-            lokalerTransfer = false;
+            Files.deleteIfExists(datei);
+        } catch (IOException e) {
+            LOG.warn("Update-Teildatei konnte nicht gelöscht werden: {}", datei, e);
         }
     }
 
@@ -280,30 +384,5 @@ public final class JarEmpfaenger {
         String v = variante == null || variante.isBlank() ? "bridge" : variante.trim().toLowerCase(java.util.Locale.ROOT);
         String ver = version == null || version.isBlank() ? "unbekannt" : version.trim();
         return "PunishSystem-" + ver + "-" + v + ".jar";
-    }
-
-    private String zielDateiname(String variante, String version) {
-        return jarDateiname.isEmpty() ? dateinameFuer(variante, version) : jarDateiname;
-    }
-
-    private void loescheStill(File datei) {
-        try {
-            if (datei != null) {
-                Files.deleteIfExists(datei.toPath());
-            }
-        } catch (Exception e) {
-            LOG.debug("Update-Part-Datei konnte nicht gelöscht werden.", e);
-        }
-    }
-
-    private void meldeQuittung(String variante, String version, boolean erfolg) {
-        if (lokalerTransfer) {
-            return;
-        }
-        try {
-            rueckmeldung.quittung(variante, version, erfolg);
-        } catch (Exception e) {
-            LOG.debug("Update-Quittung fehlgeschlagen.", e);
-        }
     }
 }

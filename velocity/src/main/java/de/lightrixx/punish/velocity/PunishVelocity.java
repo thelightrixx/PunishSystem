@@ -46,11 +46,11 @@ import de.lightrixx.punish.storage.TimeoutRepository;
 import de.lightrixx.punish.storage.VerpassteBroadcastsRepository;
 import de.lightrixx.punish.storage.VerstossRepository;
 import de.lightrixx.punish.storage.WarnRepository;
+import de.lightrixx.punish.storage.YamlJournal;
 import de.lightrixx.punish.storage.mysql.MysqlSchema;
 import de.lightrixx.punish.storage.mysql.MysqlVerbindung;
 import de.lightrixx.punish.storage.mysql.SpeicherTyp;
-import de.lightrixx.punish.storage.mysql.YamlNachMysqlMigrator;
-import de.lightrixx.punish.update.HangarUpdateService;
+import de.lightrixx.punish.update.UpdateZeitplan;
 import de.lightrixx.punish.update.GithubUpdateService;
 import de.lightrixx.punish.update.UpdateVergleich;
 import de.lightrixx.punish.util.MiniMessageUtil;
@@ -61,14 +61,11 @@ import net.kyori.adventure.text.Component;
 import org.slf4j.Logger;
 
 import java.io.File;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Stream;
 
-@Plugin(id = "punishsystem", name = "PunishSystemVelocity", version = "v4.6.4",
+@Plugin(id = "punishsystem", name = "PunishSystemVelocity", version = "v4.7.0",
         description = "Zentrales Bestrafungssystem mit Server-Scopes (by lightrixx).",
         authors = {"lightrixx"})
 public final class PunishVelocity {
@@ -90,6 +87,7 @@ public final class PunishVelocity {
     private IoExecutor ioExecutor;
     private volatile boolean persistenzWarnungAktiv;
     private VelocityAuftragsPlaner planer;
+    private final AtomicBoolean heruntergefahren = new AtomicBoolean();
     private LogWriter logWriter;
     private ModerationsDienst moderationsDienst;
     private ChatfilterStaffelService chatfilterStaffelService;
@@ -107,7 +105,13 @@ public final class PunishVelocity {
     private MysqlVerbindung mysqlVerbindung;
     private ModellVerteilung modellVerteilung;
     private TextVerteilung textVerteilung;
+    private final GuiBefehle guiBefehle = new GuiBefehle();
+
+    GuiBefehle guiBefehle() {
+        return guiBefehle;
+    }
     private UpdateVerteilung updateVerteilung;
+    private final UpdateZeitplan updateHinweise = new UpdateZeitplan();
     private LuckPermsKontextRechner luckPermsKontext;
     private VpnBlocklistenDienst vpnBlocklistenDienst;
 
@@ -143,7 +147,7 @@ public final class PunishVelocity {
         VelocityKonfiguration config = konfigurationLaden(ordner);
         VelocityUpdateBefehl.richteStartHookEin();
 
-        this.ioExecutor = new IoExecutor();
+        this.ioExecutor = new IoExecutor(ordner.toPath());
         this.planer = new VelocityAuftragsPlaner(proxy, this);
         SnakeYamlSpeicher speicher = new SnakeYamlSpeicher();
         VelocityVerzeichnis verzeichnis = new VelocityVerzeichnis(proxy);
@@ -182,6 +186,7 @@ public final class PunishVelocity {
                 ? new VerpassteBroadcastsRepository(mysql, ioExecutor)
                 : new VerpassteBroadcastsRepository(datenUnterOrdner, speicher, ioExecutor);
         verpasstRepo.laden();
+        verpasstRepo.entferneSensibleNachsendungen();
 
         MessageService messageService = new MessageService(config);
         ProtectionService protectionService = new ProtectionService(
@@ -252,7 +257,7 @@ public final class PunishVelocity {
         ModerationsDienst moderation = this.moderationsDienst;
         if (moderation != null) {
             historyService.aktionsSammlerHinzufuegen(moderation::historyNeu);
-            reportService.beobachterHinzufuegen(moderation::report);
+            reportService.verbindeFaelle(moderation::report, moderation.reportRevisionen());
             chatfilterStaffelService.mitPruefung(moderation);
             planer.intervallAsync(moderation::wartung, 1200L, 1200L);
             try {
@@ -265,6 +270,7 @@ public final class PunishVelocity {
         }
 
         this.kanal = new BrueckenKanal(this, proxy, logger, muteRepository, ipMuteRepository);
+        this.kanal.setPlaner(planer);
         kanal.setBanRepository(banRepository);
         kanal.setTimeoutRepository(timeoutRepository);
         kanal.setFreezeRepository(freezeRepository);
@@ -291,8 +297,7 @@ public final class PunishVelocity {
         kanal.registrieren();
         starteMuteSyncPush();
 
-        UpdateVerteilung updateVerteilung = new UpdateVerteilung(proxy, logger,
-                kanal::sendeAn);
+        UpdateVerteilung updateVerteilung = new UpdateVerteilung(proxy, logger, kanal);
         this.updateVerteilung = updateVerteilung;
 
         this.vpnBlocklistenDienst = new VpnBlocklistenDienst(config, logger, ordner.toPath());
@@ -309,12 +314,13 @@ public final class PunishVelocity {
                 timeParser, planer, verzeichnis, banRepository, ipBanRepository, muteRepository,
                 timeoutRepository, freezeRepository, verstossRepository, noteRepository, warnRepository, reportRepository, historyRepository,
                  ipMuteRepository, ipTimeoutRepository, kanal, ioExecutor, updateVerteilung, ordner);
-        starteUpdateAutoCheck(config);
+        planeUpdateHinweise(config, true);
 
         GuiBrueckenDienst guiDienst = new GuiBrueckenDienst(proxy, logger, config, playerCache,
                 banRepository, muteRepository, timeoutRepository, ipBanRepository,
                 ipMuteRepository, ipTimeoutRepository, verstossRepository, warnRepository,
                 historyService, reportService, protectionService);
+        guiDienst.mitBefehlen(guiBefehle);
         guiDienst.mitModeration(moderationsDienst);
         try {
             guiDienst.setFreezeRepository(freezeRepository);
@@ -417,25 +423,21 @@ public final class PunishVelocity {
         }
         try {
             planer.intervallAsync(() -> {
-                try {
-                    long jetzt = System.currentTimeMillis();
-                    autoBann.bereinigeAbgelaufeneMitZeremonie(jetzt);
-                    banService.bereinigeAbgelaufeneMitHistory("System");
-                    muteService.bereinigeAbgelaufeneMitHistory("System");
-                    timeoutService.bereinigeAbgelaufeneMitHistory("System");
-                    freezeService.bereinigeAbgelaufeneMitHistory("System");
-                    ipBanService.bereinigeAbgelaufeneMitHistory("System");
-                    ipMuteService.bereinigeAbgelaufeneMitHistory("System");
-                    ipTimeoutService.bereinigeAbgelaufeneMitHistory("System");
-                    historyRepository.anonymisiereAbgelaufeneIps(jetzt,
-                            config.ipAufbewahrungTage() * 86_400_000L);
-                    playerCache.sweepAbgelaufeneIps();
-                    strafListener.bereinigeAltWacheCooldowns(jetzt);
-                    verstossService.bereinigeAlleVerfallenen();
-                    verpasstRepo.beschneidenAelterAls(jetzt - VERPASST_RETENTION_MILLIS);
-                } catch (Exception e) {
-                    logger.warn("Fehler beim periodischen Expiry-Cleanup.", e);
-                }
+                long jetzt = System.currentTimeMillis();
+                warteBestand("Auto-Banns", () -> autoBann.bereinigeAbgelaufeneMitZeremonie(jetzt));
+                warteBestand("Banns", () -> banService.bereinigeAbgelaufeneMitHistory("System"));
+                warteBestand("Mutes", () -> muteService.bereinigeAbgelaufeneMitHistory("System"));
+                warteBestand("Timeouts", () -> timeoutService.bereinigeAbgelaufeneMitHistory("System"));
+                warteBestand("Freezes", () -> freezeService.bereinigeAbgelaufeneMitHistory("System"));
+                warteBestand("IP-Banns", () -> ipBanService.bereinigeAbgelaufeneMitHistory("System"));
+                warteBestand("IP-Mutes", () -> ipMuteService.bereinigeAbgelaufeneMitHistory("System"));
+                warteBestand("IP-Timeouts", () -> ipTimeoutService.bereinigeAbgelaufeneMitHistory("System"));
+                warteBestand("History-IP-Frist", () -> historyRepository.anonymisiereAbgelaufeneIps(jetzt,
+                        config.ipAufbewahrungTage() * 86_400_000L));
+                warteBestand("Spieler-IP-Frist", () -> playerCache.sweepAbgelaufeneIps());
+                warteBestand("Alt-Wache", () -> strafListener.bereinigeAltWacheCooldowns(jetzt));
+                warteBestand("Verstöße", () -> verstossService.bereinigeAlleVerfallenen());
+                warteBestand("Verpasste Nachrichten", () -> verpasstRepo.beschneidenAelterAls(jetzt - VERPASST_RETENTION_MILLIS));
             }, CLEANUP_PERIODE_TICKS, CLEANUP_PERIODE_TICKS);
         } catch (IllegalStateException e) {
             logger.warn("Expiry-Cleanup konnte nicht geplant werden.", e);
@@ -448,6 +450,14 @@ public final class PunishVelocity {
                 + (config.serverName().equals(ServerScope.UNBEKANNT_WERT)
                         ? "aktueller Server (Auto)"
                         : config.serverName()));
+    }
+
+    private void warteBestand(String bereich, Runnable aufgabe) {
+        try {
+            aufgabe.run();
+        } catch (Exception e) {
+            logger.warn("Regelmäßige Bereinigung für {} fehlgeschlagen.", bereich, e);
+        }
     }
 
     private void startePersistenzWaechter(VelocityVerzeichnis verzeichnis) {
@@ -541,6 +551,9 @@ public final class PunishVelocity {
 
     @Subscribe
     public void onProxyShutdown(ProxyShutdownEvent event) {
+        if (!heruntergefahren.compareAndSet(false, true)) { return; }
+        updateHinweise.schliessen();
+        if (planer != null) { planer.alleAbbrechen(); }
         try {
             proxy.getEventManager().unregisterListeners(this);
             var manager = proxy.getCommandManager();
@@ -552,6 +565,11 @@ public final class PunishVelocity {
             logger.warn("Eigene Listener/Befehle konnten nicht vollständig abgemeldet werden.", e);
         }
         if (kanal != null) {
+            try {
+                proxy.getChannelRegistrar().unregister(kanal.kanalId());
+            } catch (RuntimeException e) {
+                logger.warn("Bridge-Kanal konnte nicht abgemeldet werden.", e);
+            }
             try {
                 kanal.schliesseDirekt();
             } catch (Exception e) {
@@ -588,8 +606,29 @@ public final class PunishVelocity {
                 logger.warn("Fehler beim Herunterfahren des AutoBannService.", e);
             }
         }
-        if (planer != null) {
-            planer.alleAbbrechen();
+        if (modellVerteilung != null) {
+            try {
+                modellVerteilung.schliessen();
+            } catch (Exception e) {
+                logger.warn("Modell-Sync-Pool konnte nicht geschlossen werden.", e);
+            }
+            modellVerteilung = null;
+        }
+        if (updateVerteilung != null) {
+            try {
+                updateVerteilung.schliessen();
+            } catch (Exception e) {
+                logger.warn("Update-Push-Pool konnte nicht geschlossen werden.", e);
+            }
+            updateVerteilung = null;
+        }
+        if (textVerteilung != null) {
+            try {
+                textVerteilung.schliessen();
+            } catch (Exception e) {
+                logger.warn("Text-Sync-Pool konnte nicht geschlossen werden.", e);
+            }
+            textVerteilung = null;
         }
         if (logWriter != null) {
             try {
@@ -617,30 +656,7 @@ public final class PunishVelocity {
             }
             mysqlVerbindung = null;
         }
-        if (modellVerteilung != null) {
-            try {
-                modellVerteilung.schliessen();
-            } catch (Exception e) {
-                logger.warn("Modell-Sync-Pool konnte nicht geschlossen werden.", e);
-            }
-            modellVerteilung = null;
-        }
-        if (updateVerteilung != null) {
-            try {
-                updateVerteilung.schliessen();
-            } catch (Exception e) {
-                logger.warn("Update-Push-Pool konnte nicht geschlossen werden.", e);
-            }
-            updateVerteilung = null;
-        }
-        if (textVerteilung != null) {
-            try {
-                textVerteilung.schliessen();
-            } catch (Exception e) {
-                logger.warn("Text-Sync-Pool konnte nicht geschlossen werden.", e);
-            }
-            textVerteilung = null;
-        }
+
     }
 
     private void muteSyncAnstossen() {
@@ -659,54 +675,27 @@ public final class PunishVelocity {
         }, 20L, 20L);
     }
 
-    private void starteUpdateAutoCheck(VelocityKonfiguration config) {
-        try {
-            if (config == null || !config.updateAutoCheckBeimStart()) {
-                return;
-            }
-            if (config.updateGithubRepository().isBlank()) {
-                logger.debug("Update-Auto-Check übersprungen (update.github-repository leer).");
-                return;
-            }
-            VelocityAuftragsPlaner lokal = planer;
-            if (lokal == null) {
-                return;
-            }
-            lokal.aufgabeAsync(() -> {
-                try {
-                    var info = VelocityUpdateBefehl.pruefeGithub(config, GithubUpdateService.standardAbruf());
-                    String aktuell = liesPluginVersion();
-                    if (UpdateVergleich.neuerVerfuegbar(aktuell, info.version())) {
-                        logger.warn("PunishSystem-Update verfügbar: {} (installiert: {}, Channel: {}). /punish-update check",
-                                info.version(), aktuell, info.channel());
-                    } else {
-                        logger.info("PunishSystem aktuell ({}).", aktuell);
-                    }
-                } catch (Exception e) {
-                    logger.debug("Update-Auto-Check fehlgeschlagen.", e);
-                }
-            });
+    void planeUpdateHinweise(VelocityKonfiguration config, boolean start) {
+        String repository = config.updateGithubRepository();
+        String kanal = config.updateChannel();
+        String quelle = repository.isBlank() ? "" : repository + "#" + kanal;
+        long minuten = config.updateIntervallMinuten();
+        updateHinweise.plane(planer, quelle, minuten, start && config.updateAutoCheckBeimStart(), () -> {
             try {
-                HangarUpdateService.planeHinweisIntervall(
-                        lokal, config::updateIntervallMinuten,
-                        () -> {
-                            try {
-                                var info = VelocityUpdateBefehl.pruefeGithub(config, GithubUpdateService.standardAbruf());
-                                String aktuell = liesPluginVersion();
-                                if (UpdateVergleich.neuerVerfuegbar(aktuell, info.version())) {
-                                    logger.warn("PunishSystem-Update verfügbar (Intervall-Check): {} (installiert: {}). Nur Hinweis, kein Download.",
-                                            info.version(), aktuell);
-                                }
-                            } catch (Exception e) {
-                                logger.debug("Periodischer Update-Hinweis fehlgeschlagen (nur Hinweis).", e);
-                            }
-                        });
+                var info = GithubUpdateService.pruefe(repository, !"Release".equalsIgnoreCase(kanal),
+                        GithubUpdateService.standardAbruf());
+                if (heruntergefahren.get() || !updateHinweise.passt(quelle, minuten)) return;
+                String aktuell = liesPluginVersion();
+                if (UpdateVergleich.neuerVerfuegbar(aktuell, info.version())) {
+                    logger.warn("PunishSystem-Update verfügbar: {} (Proxy: {}, Kanal: {}). /punish-update check",
+                            info.version(), aktuell, info.channel());
+                } else {
+                    logger.debug("Keine neuere Proxy-Version gefunden ({}).", aktuell);
+                }
             } catch (Exception e) {
-                logger.debug("Update-Intervall-Planung übersprungen.", e);
+                logger.debug("Update-Hinweis fehlgeschlagen.", e);
             }
-        } catch (Exception e) {
-            logger.debug("Update-Auto-Check konnte nicht gestartet werden.", e);
-        }
+        });
     }
 
     private File ordnerVorbereiten() {
@@ -725,6 +714,7 @@ public final class PunishVelocity {
         if (!ordner.exists() && !ordner.mkdirs()) {
             logger.warn("Der Datenordner konnte nicht angelegt werden.");
         }
+        YamlJournal.wiederherstellen(ordner.toPath());
         try {
             File datenUnterOrdner = new File(ordner, "data");
             int snapshots = DateiSicherung.snapshotOrdnerFuerBoot(datenUnterOrdner);
@@ -846,80 +836,23 @@ public final class PunishVelocity {
                     + "der Proxy läuft ohne Strafverwaltung.", e);
             throw new IllegalStateException("MySQL-Schema fehlerhaft.", e);
         }
-        boolean migrationLaeuftNoch = MysqlSchema.migrationOffen(mysql);
-        if (config.speicherMigration() && (MysqlSchema.istLeer(mysql) || migrationLaeuftNoch)) {
-            try {
-                MysqlSchema.markiereMigration(mysql, MysqlSchema.MIGRATION_LAEUFT);
-                if (migrationLaeuftNoch) {
-                    logger.info("Unterbrochene YAML→MySQL-Migration wird fortgesetzt "
-                            + "(Migrationsstatus 'running' aus vorherigem Lauf).");
-                } else {
-                    logger.info("MySQL ist leer – importiere einmalig YAML nach MySQL ...");
-                }
-                int anzahl = YamlNachMysqlMigrator.migrieren(datenUnterOrdner, ordner, speicher,
-                        ioExecutor, verzeichnis, mysql, config.ipAufbewahrungTage());
-                logger.info("Migration: {} Einträge nach MySQL übernommen und verifiziert.", anzahl);
-                MysqlSchema.markiereMigration(mysql, MysqlSchema.MIGRATION_FERTIG);
-            } catch (Exception e) {
-                try {
-                    mysql.schliessen();
-                } catch (Exception closeFehler) {
-                    logger.debug("MySQL-Cleanup nach Migrations-Fehler fehlgeschlagen.", closeFehler);
-                }
-                logger.error("YAML→MySQL-Migration fehlgeschlagen – PunishSystem wird deaktiviert "
-                        + "(Migrationsstatus bleibt 'running', nächster Start versucht es erneut); "
-                        + "der Proxy läuft ohne Strafverwaltung.", e);
-                throw new IllegalStateException("MySQL-Migration fehlgeschlagen.", e);
-            }
+        try {
+            MysqlStartMigration.ausfuehren(config.speicherMigration(), datenUnterOrdner, ordner, speicher,
+                    ioExecutor, verzeichnis, mysql, config.ipAufbewahrungTage());
+        } catch (RuntimeException e) {
+            logger.error("MySQL-Start angehalten. YAML-Quellen, Migrationsstatus und Sicherung prüfen. "
+                    + "Der Proxy läuft ohne Strafverwaltung.", e);
+            throw e;
         }
         return mysql;
     }
 
     private void migriereLegacyOrdner(Path injiziert, Path effektiv) {
         try {
-            if (injiziert == null || effektiv == null || injiziert.equals(effektiv)) {
-                return;
-            }
-            File neu = effektiv.toFile();
-            if (neu.exists() && neu.isDirectory() && neu.list() != null && neu.list().length > 0) {
-                return;
-            }
-            File alt = injiziert.toFile();
-            if (!alt.isDirectory()) {
-                return;
-            }
-            try {
-                Files.move(alt.toPath(), effektiv, StandardCopyOption.ATOMIC_MOVE);
-                logger.info("Datenordner '{}' nach '{}' migriert.", alt.getName(), neu.getName());
-            } catch (Exception moveFehler) {
-                logger.debug("Atomarer Move fehlgeschlagen, versuche Kopie.", moveFehler);
-                try {
-                    kopiereOrdnerRekursiv(alt.toPath(), effektiv);
-                    logger.info("Datenordner '{}' nach '{}' kopiert (alt bleibt als Backup).",
-                            alt.getName(), neu.getName());
-                } catch (Exception kopierFehler) {
-                    logger.warn("Legacy-Datenordner '{}' konnte nicht migriert werden.", alt.getName(), kopierFehler);
-                }
-            }
-        } catch (Exception e) {
-            logger.debug("Legacy-Migration übersprungen.", e);
-        }
-    }
-
-    private static void kopiereOrdnerRekursiv(Path quelle, Path ziel) throws java.io.IOException {
-        try (Stream<Path> stream = Files.walk(quelle)) {
-            for (Path pfad : (Iterable<Path>) stream::iterator) {
-                Path relativ = quelle.relativize(pfad);
-                Path zielPfad = ziel.resolve(relativ);
-                if (Files.isDirectory(pfad)) {
-                    Files.createDirectories(zielPfad);
-                } else {
-                    if (zielPfad.getParent() != null) {
-                        Files.createDirectories(zielPfad.getParent());
-                    }
-                    Files.copy(pfad, zielPfad, StandardCopyOption.REPLACE_EXISTING);
-                }
-            }
+            DateiSicherung.uebernehmeLegacyOrdner(injiziert, effektiv);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Datenordner konnte nicht vollständig übernommen werden. "
+                    + "Bitte Altordner und Ziel prüfen.", e);
         }
     }
 

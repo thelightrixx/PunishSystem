@@ -12,14 +12,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
 
 public final class ChatfilterStaffelService {
 
@@ -52,13 +56,19 @@ public final class ChatfilterStaffelService {
     private record ZaehlTreffer(long id, long zeit) {
     }
 
-    private record Fenster(Deque<ZaehlTreffer> zeiten, Set<Integer> angewendet) {
+    private record Fenster(Deque<ZaehlTreffer> zeiten, Set<Stufe> regeln, Map<Stufe, Long> ausgeloest) {
+        void setzeUnterschritteneStufenZurueck() {
+            ausgeloest.keySet().removeIf(stufe -> stufe.anzahl() > zeiten.size());
+        }
     }
+
+    private enum Ergebnis { ERFOLG, ABGELEHNT, FEHLER }
 
     private final VelocityKonfiguration konfiguration;
     private final WarnService warnService;
     private final MuteService muteService;
     private final BroadcastService broadcastService;
+    private final LongSupplier uhr;
     private final ConcurrentHashMap<UUID, Fenster> fenster = new ConcurrentHashMap<>();
     private volatile ModerationsDienst moderation;
     private final java.util.concurrent.atomic.AtomicLong lokalerZaehler = new java.util.concurrent.atomic.AtomicLong();
@@ -72,19 +82,23 @@ public final class ChatfilterStaffelService {
         if (aktuell != null) {
             synchronized (aktuell) {
                 aktuell.zeiten.removeIf(t -> t.id() == id);
-                var stufen = konfiguration.chatfilterStaffel();
-                aktuell.angewendet.removeIf(index -> index >= stufen.size()
-                        || stufen.get(index).anzahl() > aktuell.zeiten.size());
+                aktuell.setzeUnterschritteneStufenZurueck();
             }
         }
     }
 
     public ChatfilterStaffelService(VelocityKonfiguration konfiguration, WarnService warnService,
                                     MuteService muteService, BroadcastService broadcastService) {
+        this(konfiguration, warnService, muteService, broadcastService, System::currentTimeMillis);
+    }
+
+    ChatfilterStaffelService(VelocityKonfiguration konfiguration, WarnService warnService,
+                             MuteService muteService, BroadcastService broadcastService, LongSupplier uhr) {
         this.konfiguration = Objects.requireNonNull(konfiguration, "Die Konfiguration darf nicht null sein.");
         this.warnService = Objects.requireNonNull(warnService, "Der WarnService darf nicht null sein.");
         this.muteService = Objects.requireNonNull(muteService, "Der MuteService darf nicht null sein.");
         this.broadcastService = Objects.requireNonNull(broadcastService, "Der BroadcastService darf nicht null sein.");
+        this.uhr = Objects.requireNonNull(uhr, "Die Uhr darf nicht null sein.");
     }
 
     public void melde(UUID uuid, String name, Protokoll.ChatfilterTreffer treffer) {
@@ -111,49 +125,59 @@ public final class ChatfilterStaffelService {
         if (konfiguration.chatfilterTeamInfo()) {
             sendeTeamInfo(spielerName, treffer);
         }
-        long jetzt = System.currentTimeMillis();
         if (konfiguration.chatfilterBeobachten() || treffer.beobachtung()) {
             return;
         }
-        long fensterMillis = konfiguration.chatfilterFensterMillis();
-        var stufen = konfiguration.chatfilterStaffel();
-        if (stufen.isEmpty()) {
-            return;
+        long fensterMillis;
+        List<Stufe> stufen;
+        synchronized (konfiguration) {
+            fensterMillis = konfiguration.chatfilterFensterMillis();
+            stufen = konfiguration.chatfilterStaffel();
         }
+        long jetzt = uhr.getAsLong();
         if (fenster.get(uuid) == null) {
+            if (stufen.isEmpty()) {
+                return;
+            }
             raeumeFenster(jetzt, fensterMillis);
         }
-        int[] anzahl = {0};
-        java.util.List<Integer> neu = new java.util.ArrayList<>();
-        Fenster angewendetesFenster = fenster.compute(uuid, (id, vorhanden) -> {
-            Fenster aktuell = vorhanden != null
-                    ? vorhanden
-                    : new Fenster(new ArrayDeque<>(), new HashSet<>());
-            synchronized (aktuell) {
-                while (!aktuell.zeiten.isEmpty()
-                        && jetzt - aktuell.zeiten.peekFirst().zeit() > fensterMillis) {
-                    aktuell.zeiten.pollFirst();
-                }
-                aktuell.zeiten.addLast(new ZaehlTreffer(trefferId, jetzt));
-                anzahl[0] = aktuell.zeiten.size();
-                aktuell.angewendet.removeIf(index -> index >= stufen.size()
-                        || stufen.get(index).anzahl() > anzahl[0]);
-                for (int i = 0; i < stufen.size(); i++) {
-                    if (anzahl[0] >= stufen.get(i).anzahl() && aktuell.angewendet.add(i)) {
-                        neu.add(i);
-                    }
+        Fenster aktuell = fenster.computeIfAbsent(uuid,
+                id -> new Fenster(new ArrayDeque<>(), new HashSet<>(), new HashMap<>()));
+        List<Stufe> neu = new ArrayList<>();
+        List<Long> belege;
+        int anzahl;
+        synchronized (aktuell) {
+            while (!aktuell.zeiten.isEmpty()
+                    && jetzt - aktuell.zeiten.peekFirst().zeit() > fensterMillis) {
+                aktuell.zeiten.pollFirst();
+            }
+            aktuell.setzeUnterschritteneStufenZurueck();
+            aktuell.ausgeloest.keySet().retainAll(stufen);
+            for (Stufe stufe : stufen) {
+                // Regeländerungen dürfen alte Treffer bei bereits überschrittener Schwelle nicht nachbestrafen.
+                if (!aktuell.regeln.contains(stufe) && aktuell.zeiten.size() >= stufe.anzahl()) {
+                    aktuell.ausgeloest.put(stufe, trefferId);
                 }
             }
-            return aktuell;
-        });
-        for (int index : neu) {
-            java.util.List<Long> belege;
-            synchronized (angewendetesFenster) {
-                belege = angewendetesFenster.zeiten.stream().map(ZaehlTreffer::id).toList();
+            aktuell.regeln.clear();
+            aktuell.regeln.addAll(stufen);
+            if (stufen.isEmpty()) {
+                aktuell.zeiten.clear();
+                return;
             }
-            if (!wendeAn(uuid, spielerName, anzahl[0], stufen.get(index), trefferId, belege)) {
-                synchronized (angewendetesFenster) {
-                    angewendetesFenster.angewendet.remove(index);
+            aktuell.zeiten.addLast(new ZaehlTreffer(trefferId, jetzt));
+            anzahl = aktuell.zeiten.size();
+            for (Stufe stufe : stufen) {
+                if (anzahl >= stufe.anzahl() && aktuell.ausgeloest.putIfAbsent(stufe, trefferId) == null) {
+                    neu.add(stufe);
+                }
+            }
+            belege = neu.isEmpty() ? List.of() : aktuell.zeiten.stream().map(ZaehlTreffer::id).toList();
+        }
+        for (Stufe stufe : neu) {
+            if (wendeAn(uuid, spielerName, anzahl, stufe, trefferId, fensterMillis, belege) == Ergebnis.FEHLER) {
+                synchronized (aktuell) {
+                    aktuell.ausgeloest.remove(stufe, trefferId);
                 }
             }
         }
@@ -239,37 +263,22 @@ public final class ChatfilterStaffelService {
         return getrimmt.length() <= 12 ? getrimmt : getrimmt.substring(0, 12);
     }
 
-    private boolean wendeAn(UUID uuid, String name, int anzahl, Stufe stufe, long trefferId, java.util.List<Long> belege) {
+    private Ergebnis wendeAn(UUID uuid, String name, int anzahl, Stufe stufe, long trefferId,
+                              long fensterMillis, List<Long> belege) {
         String grund = stufe.grund().replace("%anzahl%", String.valueOf(anzahl));
         try {
             Map<String, Object> zielDaten = new java.util.LinkedHashMap<>();
-            Runnable auftrag = () -> {
-                switch (stufe.aktion()) {
-                    case WARN -> {
-                        var warn = warnService.hinzufuegen(uuid, name, grund, AUSFUEHRER);
-                        if (warn != null) {
-                            zielDaten.put("warn-nummer", warn.nummer());
-                            zielDaten.put("erstellt", warn.erstelltAm());
-                        }
-                    }
-                    case MUTE -> {
-                        boolean ok = muteService.muten(uuid, name, stufe.dauerMillis(), grund, AUSFUEHRER);
-                        if (!ok) {
-                            LOG.debug("Chatfilter-Mute für {} nicht wirksam (bereits gemutet?).", name);
-                        } else {
-                            muteService.finden(uuid, de.lightrixx.punish.model.ServerScope.unbekannt())
-                                    .ifPresent(m -> zielDaten.put("erstellt", m.erstelltAm()));
-                        }
-                    }
-                }
-            };
+            Ergebnis[] ergebnis = {Ergebnis.FEHLER};
+            Runnable auftrag = () -> ergebnis[0] = vollziehe(uuid, name, stufe, grund, zielDaten);
             ModerationsDienst pruefung = moderation;
             if (pruefung == null) {
                 auftrag.run();
             } else {
                 pruefung.bestaetigt(() -> {
                     var ereignisse = pruefung.erfasse(auftrag);
-                    pruefung.aktion(trefferId, stufe.anzahl(), konfiguration.chatfilterFensterMillis(), belege, zielDaten, ereignisse);
+                    if (ergebnis[0] == Ergebnis.ERFOLG) {
+                        pruefung.aktion(trefferId, stufe.anzahl(), fensterMillis, belege, zielDaten, ereignisse);
+                    }
                     if (!ereignisse.isEmpty()) {
                         var fall = pruefung.erstellen(uuid, name, "Chatfilter-Aktion", AUSFUEHRER);
                         pruefung.eintrag(fall.id(), AUSFUEHRER, "PRUEFUNG", trefferId, "Chatfilter-Treffer #" + trefferId);
@@ -282,15 +291,39 @@ public final class ChatfilterStaffelService {
                     return null;
                 });
             }
-            LOG.info("Chatfilter-Staffel: {} Treffer für {} -> {} ({}).", anzahl, name,
-                    stufe.aktion(), grund);
-            return true;
-        } catch (IllegalStateException e) {
-            LOG.debug("Chatfilter-Staffel für {} abgewiesen (Schutz?).", name, e);
+            if (ergebnis[0] == Ergebnis.ERFOLG) {
+                LOG.info("Chatfilter-Staffel: {} Treffer für {} -> {} ({}).", anzahl, name, stufe.aktion(), grund);
+            }
+            return ergebnis[0];
         } catch (Exception e) {
-            LOG.warn("Chatfilter-Staffel für {} fehlgeschlagen.", name, e);
+            LOG.warn("Chatfilter-Staffel für {} konnte nicht abgeschlossen werden.", name, e);
+            return Ergebnis.FEHLER;
         }
-        return false;
+    }
+
+    private Ergebnis vollziehe(UUID uuid, String name, Stufe stufe, String grund, Map<String, Object> zielDaten) {
+        if (stufe.aktion() == Aktion.WARN) {
+            var warn = warnService.hinzufuegen(uuid, name, grund, AUSFUEHRER);
+            if (warn == null) {
+                return Ergebnis.FEHLER;
+            }
+            zielDaten.put("warn-nummer", warn.nummer());
+            zielDaten.put("erstellt", warn.erstelltAm());
+            return Ergebnis.ERFOLG;
+        }
+        boolean gemutet = muteService.muten(uuid, name, stufe.dauerMillis(), grund, AUSFUEHRER);
+        try {
+            var aktiv = muteService.finden(uuid, de.lightrixx.punish.model.ServerScope.unbekannt());
+            if (gemutet) {
+                aktiv.ifPresent(mute -> zielDaten.put("erstellt", mute.erstelltAm()));
+            } else {
+                LOG.debug("Chatfilter-Mute für {} {}.", name, aktiv.isPresent() ? "bereits aktiv" : "abgelehnt");
+            }
+        } catch (Exception e) {
+            LOG.warn("Chatfilter-Mute-Stand für {} konnte nicht gelesen werden (ausgeführt={}).", name, gemutet, e);
+        }
+        // Der Mute-Dienst meldet auch Schutzablehnungen über false. Erneut erst bei neuer Schwellenüberschreitung.
+        return gemutet ? Ergebnis.ERFOLG : Ergebnis.ABGELEHNT;
     }
 
     public static long parseDauerMillis(String roh, long fallback) {

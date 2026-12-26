@@ -4,6 +4,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.Socket;
+import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -15,7 +16,10 @@ import java.util.function.Consumer;
 final class DirektVerbindung implements AutoCloseable {
     private final Socket socket;
     private final TunnelSitzung sitzung;
-    private final ArrayBlockingQueue<byte[]> ausgang = new ArrayBlockingQueue<>(64);
+    private record Sendung(List<byte[]> pakete, boolean roh, int bytes, boolean snapshot) { }
+
+    private final ArrayBlockingQueue<Sendung> ausgang = new ArrayBlockingQueue<>(64);
+    private final AtomicBoolean snapshotLaeuft = new AtomicBoolean();
     private final AtomicInteger wartendeBytes = new AtomicInteger();
     private final AtomicBoolean geschlossen = new AtomicBoolean();
     private volatile long schreibBeginn;
@@ -33,7 +37,11 @@ final class DirektVerbindung implements AutoCloseable {
     synchronized boolean senden(byte[] paket) {
         if (!bereit()) { return false; }
         try {
-            einreihen(sitzung.senden(paket));
+            if (paket.length > Protokoll.MAX_NUTZDATEN + 64) {
+                throw new IOException("Tunnel-Paket zu groß.");
+            }
+            einreihen(new Sendung(List.of(paket.clone()), false,
+                    paket.length + TunnelSitzung.DATEN_RAHMEN_BYTES, false));
             return true;
         } catch (IOException e) {
             close();
@@ -41,10 +49,33 @@ final class DirektVerbindung implements AutoCloseable {
         }
     }
 
+    synchronized boolean sendeSnapshot(List<byte[]> pakete) {
+        if (!bereit() || !snapshotLaeuft.compareAndSet(false, true)) { return false; }
+        long bytes = 0;
+        for (byte[] paket : pakete) {
+            bytes += (long) paket.length + TunnelSitzung.DATEN_RAHMEN_BYTES;
+            if (paket.length > Protokoll.MAX_NUTZDATEN + 64 || bytes > StrafSyncProtokoll.MAX_SNAPSHOT_BYTES) {
+                snapshotLaeuft.set(false);
+                return false;
+            }
+        }
+        // Der Schreiber übernimmt die geordnete Serie als einen Auftrag. Die Regelqueue
+        // bleibt für Deltas verfügbar und wartet ausschließlich auf dem Schreiber.
+        if (!ausgang.offer(new Sendung(pakete.stream().map(byte[]::clone).toList(), false, 0, true))) {
+            snapshotLaeuft.set(false);
+            return false;
+        }
+        return true;
+    }
+
     private void einreihen(byte[] roh) throws IOException {
-        int bytes = wartendeBytes.addAndGet(roh.length);
-        if (geschlossen.get() || bytes > 8 * 1024 * 1024 || !ausgang.offer(roh)) {
-            wartendeBytes.addAndGet(-roh.length);
+        einreihen(new Sendung(List.of(roh), true, roh.length, false));
+    }
+
+    private void einreihen(Sendung sendung) throws IOException {
+        int bytes = wartendeBytes.addAndGet(sendung.bytes());
+        if (geschlossen.get() || bytes > 8 * 1024 * 1024 || !ausgang.offer(sendung)) {
+            wartendeBytes.addAndGet(-sendung.bytes());
             close();
             throw new IOException("Direkttunnel-Schreibqueue voll oder Verbindung geschlossen.");
         }
@@ -53,13 +84,18 @@ final class DirektVerbindung implements AutoCloseable {
     void laufen(byte[] ersterRahmen, boolean client, Runnable verbunden, Consumer<byte[]> empfang) throws IOException {
         socket.setTcpNoDelay(true);
         socket.setSoTimeout(5000);
-        Thread schreiber = Thread.ofVirtual().name("punish-tunnel-schreiben").start(this::schreiben);
+        // Unter Windows kann der virtuelle Socket-Schreiber bei großen Serien trotz lesender
+        // Gegenstelle bis zur Frist hängen. Pro zugelassener Verbindung gibt es genau einen Schreiber.
+        Thread.Builder schreibThread = java.io.File.separatorChar == '\\'
+                ? Thread.ofPlatform().daemon() : Thread.ofVirtual();
+        Thread schreiber = schreibThread.name("punish-tunnel-schreiben").start(this::schreiben);
         long handshakeBeginn = System.nanoTime();
         waechter.scheduleAtFixedRate(() -> {
             long jetzt = System.nanoTime();
             long beginn = schreibBeginn;
+            long lesenSeit = leseBeginn;
             if ((beginn != 0 && jetzt - beginn > TimeUnit.SECONDS.toNanos(5))
-                    || (leseBeginn != 0 && jetzt - leseBeginn > TimeUnit.SECONDS.toNanos(30))
+                    || (lesenSeit != 0 && jetzt - lesenSeit > TimeUnit.SECONDS.toNanos(30))
                     || (!sitzung.istBereit() && jetzt - handshakeBeginn > TimeUnit.SECONDS.toNanos(10))) {
                 close();
             }
@@ -102,21 +138,29 @@ final class DirektVerbindung implements AutoCloseable {
     private void schreiben() {
         try (var out = new DataOutputStream(socket.getOutputStream())) {
             while (!geschlossen.get()) {
-                byte[] roh = ausgang.poll(10, TimeUnit.SECONDS);
-                if (roh == null) {
+                Sendung sendung = ausgang.poll(10, TimeUnit.SECONDS);
+                if (sendung == null) {
                     if (!sitzung.istBereit()) { continue; }
                     // Keepalive erhält auch eine leere Verbindung und erkennt stille Abbrüche.
                     senden(new byte[0]);
                     continue;
                 }
-                wartendeBytes.addAndGet(-roh.length);
-                schreibBeginn = System.nanoTime();
+                wartendeBytes.addAndGet(-sendung.bytes());
                 try {
-                    out.writeInt(roh.length);
-                    out.write(roh);
-                    out.flush();
+                    for (byte[] paket : sendung.pakete()) {
+                        if (geschlossen.get()) { return; }
+                        byte[] roh = sendung.roh() ? paket : sitzung.senden(paket);
+                        schreibBeginn = System.nanoTime();
+                        try {
+                            out.writeInt(roh.length);
+                            out.write(roh);
+                            out.flush();
+                        } finally {
+                            schreibBeginn = 0;
+                        }
+                    }
                 } finally {
-                    schreibBeginn = 0;
+                    if (sendung.snapshot()) { snapshotLaeuft.set(false); }
                 }
             }
         } catch (IOException e) {

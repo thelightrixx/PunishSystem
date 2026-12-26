@@ -201,6 +201,18 @@ public final class RangBuendel {
         return STANDARD_GEWICHTE.getOrDefault(normiert, 0);
     }
 
+    /** Gleicher Satz von Rollen für Live-Rechte und die Offline-Sammelabfrage. */
+    public static Map<String, Integer> rangRechte() {
+        Map<String, Integer> konfiguriert = gewichte;
+        var rechte = new LinkedHashMap<String, Integer>();
+        (konfiguriert.isEmpty() ? STANDARD_GEWICHTE : konfiguriert).forEach((gruppe, gewicht) -> {
+            if (gewicht > 0) { rechte.put(PREFIX + gruppe, gewicht); }
+        });
+        rechte.merge("punish.*", 100, Math::max);
+        rechte.merge("punish.all", 100, Math::max);
+        return Map.copyOf(rechte);
+    }
+
     public static int maxGewichtFuer(Predicate<String> hat) {
         if (hat == null) {
             return 0;

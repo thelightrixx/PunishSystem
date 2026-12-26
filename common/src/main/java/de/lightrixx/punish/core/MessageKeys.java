@@ -43,6 +43,7 @@ public final class MessageKeys {
     public static final String VPN_QUELLENHINWEIS = "vpn-quellenhinweis";
     public static final String VPN_TEAM_GESPERRT = "vpn-team-gesperrt";
     public static final String VPN_TEAM_HINWEIS = "vpn-team-hinweis";
+    public static final String BESTAETIGUNG_NEU = "bestaetigung-neu";
     public static final String BESTAETIGUNG_NOETIG = "bestaetigung-noetig";
     public static final String BESTAETIGUNG_ERFOLGREICH = "bestaetigung-erfolgreich";
     public static final String MASSEN_LIMIT_GEKUERZT = "massen-limit-gekuerzt";
@@ -53,6 +54,7 @@ public final class MessageKeys {
     public static final String AKTION_FEHLGESCHLAGEN = "aktion-fehlgeschlagen";
     public static final String STRAFE_BESTAETIGT = "strafe-bestaetigt";
     public static final String RELOAD_LAEUFT_BEREITS = "reload-laeuft-bereits";
+    public static final String UPDATE_UNVOLLSTAENDIG = "update-unvollstaendig";
     public static final String UPDATE_AKTUELL = "update-aktuell";
     public static final String UPDATE_VERFUEGBAR = "update-verfuegbar";
     public static final String UPDATE_SERVER_ABWEICHEND = "update-server-abweichend";
@@ -133,6 +135,7 @@ public final class MessageKeys {
     public static final String REPORTS_EINTRAG = "reports-eintrag";
     public static final String REPORTS_MEHR = "reports-mehr";
     public static final String REPORT_INFO = "report-info";
+    public static final String REPORT_FALL_OFFEN = "report-fall-offen";
     public static final String REPORT_CLOSE_ERFOLG = "report-close-erfolg";
     public static final String REPORT_ACCEPT_ERFOLG = "report-accept-erfolg";
     public static final String REPORT_DELETE_ERFOLG = "report-delete-erfolg";
@@ -246,6 +249,11 @@ public final class MessageKeys {
     public static final String CHATFILTER_AUS = "chatfilter-aus";
     public static final String CHATFILTER_AI_AN = "chatfilter-ai-an";
     public static final String CHATFILTER_AI_AUS = "chatfilter-ai-aus";
+    public static final String CHATFILTER_SYNC_STAND = "chatfilter-sync-stand";
+    public static final String CHATFILTER_SYNC_FEHLT = "chatfilter-sync-fehlt";
+    public static final String CHATFILTER_WORT_GESPEICHERT = "chatfilter-wort-gespeichert";
+    public static final String CHATFILTER_WORT_VORHANDEN = "chatfilter-wort-vorhanden";
+    public static final String CHATFILTER_WORTLISTE_VOLL = "chatfilter-wortliste-voll";
     public static final String CHATFILTER_ADD_ERFOLG = "chatfilter-add-erfolg";
     public static final String CHATFILTER_WORT_UNGUELTIG = "chatfilter-wort-ungueltig";
     public static final String CHATFILTER_SYNC_START = "chatfilter-sync-start";

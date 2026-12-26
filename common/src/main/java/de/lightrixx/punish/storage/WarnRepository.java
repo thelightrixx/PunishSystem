@@ -1,5 +1,6 @@
 package de.lightrixx.punish.storage;
 
+import de.lightrixx.punish.model.VerstossStufe;
 import de.lightrixx.punish.model.WarnRecord;
 import de.lightrixx.punish.storage.mysql.MysqlSchema;
 import de.lightrixx.punish.storage.mysql.MysqlVerbindung;
@@ -25,7 +26,6 @@ public final class WarnRepository {
 
     private static final Logger LOG = LoggerFactory.getLogger(WarnRepository.class);
     private static final String UNTERORDNER = "warns";
-    private static final String DATEI_ENDUNG = ".yml";
     private static final String SCHLUESSEL_LISTE = "warns";
     private static final String SCHLUESSEL_NUMMER = "nummer";
     private static final String SCHLUESSEL_SPIELER_NAME = "spieler-name";
@@ -33,13 +33,75 @@ public final class WarnRepository {
     private static final String SCHLUESSEL_AUSFUEHRER = "ausfuehrer";
     private static final String SCHLUESSEL_ERSTELLT_AM = "erstellt-am";
 
+    private record WarnId(UUID uuid, int nummer) { }
+    private final Map<WarnId, Long> fristen = new LinkedHashMap<>();
+    private static final long FRIST = 60L * 60L * 1000L;
+    private static final int MAX_VORMERKUNGEN = 1000;
+
+    private void ladeFristen() {
+        fristen.clear();
+        long jetzt = System.currentTimeMillis();
+        warns.forEach((uuid, liste) -> liste.forEach(warn -> {
+            if (warn.vormerkung() != null && warn.istAktiv(jetzt, FRIST)) {
+                fristen.put(new WarnId(uuid, warn.nummer()), warn.erstelltAm());
+            }
+        }));
+    }
+
+    private void sichereFristen() {
+        SpeicherTransaktion.sichereKarte(fristen, fristen, (vorher, geaendert) -> { });
+    }
+
+    public boolean vormerken(UUID uuid, WarnRecord warn, WarnRecord.Vormerkung vormerkung) {
+        return dauerhaft(() -> {
+            sichereFristen();
+            long jetzt = System.currentTimeMillis();
+            fristen.values().removeIf(erstellt -> erstellt <= jetzt - FRIST);
+            if (fristen.size() >= MAX_VORMERKUNGEN || !warn.istAktiv(jetzt, FRIST)) {
+                return false;
+            }
+            aktualisieren(uuid, warn.nummer(), alt -> alt.mitVormerkung(vormerkung)).orElseThrow();
+            fristen.put(new WarnId(uuid, warn.nummer()), warn.erstelltAm());
+            return true;
+        });
+    }
+
+    public void erledigen(UUID uuid, WarnRecord warn) {
+        dauerhaft(() -> {
+            sichereFristen();
+            fristen.remove(new WarnId(uuid, warn.nummer()));
+            return aktualisieren(uuid, warn.nummer(), alt -> alt.mitVormerkung(null)).orElseThrow();
+        });
+    }
+
+    public boolean fristAktiv(WarnRecord warn, long jetzt) {
+        return warn.istAktiv(jetzt, FRIST);
+    }
+
+    private static String kodiere(WarnRecord warn) {
+        var offen = warn.vormerkung();
+        if (offen == null) { return null; }
+        return offen.schwelle() + ":" + offen.stufe().name() + ":" + offen.silent() + ":" + offen.ausloeser();
+    }
+
+    private static WarnRecord.Vormerkung dekodiere(Object wert) {
+        if (wert == null) { return null; }
+        String[] teile = wert.toString().split(":", 4);
+        if (teile.length != 4 || !(teile[2].equals("true") || teile[2].equals("false"))) {
+            throw new IllegalArgumentException("Ungültige Warn-Vormerkung.");
+        }
+        return new WarnRecord.Vormerkung(Integer.parseInt(teile[0]), VerstossStufe.valueOf(teile[1]),
+                Boolean.parseBoolean(teile[2]), teile[3]);
+    }
     private volatile Map<UUID, List<WarnRecord>> warns = new ConcurrentHashMap<>();
 
     private volatile ConcurrentHashMap<UUID, List<Object>> rohQuarantaene = new ConcurrentHashMap<>();
+    private DateiSicherung.ShardPfade shardPfade = new DateiSicherung.ShardPfade();
     private final File warnsOrdner;
     private final YamlSpeicher yamlSpeicher;
     private final IoExecutor ioExecutor;
     private final MysqlVerbindung mysql;
+    private final Nummernstand nummern;
 
     public WarnRepository(File datenOrdner, YamlSpeicher yamlSpeicher, IoExecutor ioExecutor) {
         Objects.requireNonNull(datenOrdner, "Der Datenordner darf nicht null sein.");
@@ -47,6 +109,7 @@ public final class WarnRepository {
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
         this.warnsOrdner = new File(datenOrdner, UNTERORDNER);
         this.mysql = null;
+        this.nummern = new Nummernstand(datenOrdner, yamlSpeicher, null, ioExecutor);
     }
 
     public WarnRepository(MysqlVerbindung mysql, IoExecutor ioExecutor) {
@@ -54,6 +117,7 @@ public final class WarnRepository {
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
         this.warnsOrdner = null;
         this.yamlSpeicher = null;
+        this.nummern = new Nummernstand(null, null, mysql, ioExecutor);
     }
 
 
@@ -96,53 +160,13 @@ public final class WarnRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            int alteGroesse = bestand().values().stream().filter(Objects::nonNull).mapToInt(liste -> Objects.requireNonNull(liste).size()).sum();
-            File[] dateien = warnsOrdner.listFiles((verzeichnis, name) -> name != null && name.endsWith(DATEI_ENDUNG));
-            if (dateien == null) {
-                LOG.info("Es wurden keine Warn-Dateien gefunden.");
-                return;
-            }
-            ConcurrentHashMap<UUID, List<WarnRecord>> tmp = new ConcurrentHashMap<>();
-            ConcurrentHashMap<UUID, List<Object>> tmpRoh = new ConcurrentHashMap<>();
-            int gesamtAnzahl = 0;
-            boolean ladeFehler = false;
-            for (File datei : dateien) {
-                try {
-                    String dateiName = datei.getName();
-                    String uuidText = dateiName.substring(0, dateiName.length() - DATEI_ENDUNG.length());
-                    UUID spielerUuid = UUID.fromString(uuidText);
-                    java.util.List<Object> quarListe = new java.util.ArrayList<>();
-                    List<WarnRecord> liste = ladenDatei(datei, quarListe);
-                    if (liste == null) {
-                        ladeFehler = true;
-                        continue;
-                    }
-                    if (!quarListe.isEmpty()) {
-                        tmpRoh.put(spielerUuid, java.util.List.copyOf(quarListe));
-                    }
-                    if (!liste.isEmpty()) {
-                        tmp.put(spielerUuid, List.copyOf(liste));
-                        gesamtAnzahl += liste.size();
-                    }
-                } catch (Exception e) {
-                    ladeFehler = true;
-                    LOG.warn("Die Warn-Datei {} konnte nicht geladen werden.",
-                            datei.getName(), e);
-                }
-            }
-            if (ladeFehler) {
-                LOG.error("Warns konnten nicht vollständig gelesen werden ({} im Memory, "
-                        + "{} Dateien) – behalte alten Stand.", alteGroesse, dateien.length);
-            } else {
-                warns = tmp;
-                rohQuarantaene = tmpRoh;
-                if (!tmpRoh.isEmpty()) {
-                    LOG.warn("{} Spieler mit korrupten Warn-Einträgen in Quarantäne (bleiben auf Disk erhalten).",
-                            tmpRoh.size());
-                }
-            }
-            LOG.info("Es wurden {} Warns für {} Spieler aus den Dateien geladen.",
-                    gesamtAnzahl, bestand().size());
+            var stand = DateiSicherung.ladeSpielerdateien(warnsOrdner, bestand(), rohQuarantaene, this::ladenDatei);
+            warns = stand.eintraege();
+            ladeFristen();
+            rohQuarantaene = stand.rohdaten();
+            shardPfade = stand.pfade();
+            LOG.info("Spielerdateien aus {} geladen ({} mit Einträgen, {} schreibgeschützt).",
+                    warnsOrdner, warns.size(), shardPfade.gesperrt().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -165,11 +189,14 @@ public final class WarnRepository {
         Objects.requireNonNull(ausfuehrer, "Der Ausführende darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
+            shardPfade.pruefeSchreibzugriff(spielerUuid);
             List<WarnRecord> neueListe = bestand().compute(spielerUuid, (uuid, alte) -> {
                 List<WarnRecord> basis = (alte == null) ? List.of() : alte;
-                int neueNummer = basis.stream()
-                        .filter(eintrag -> eintrag != null)
-                        .mapToInt(eintrag -> Objects.requireNonNull(eintrag).nummer()).max().orElse(0) + 1;
+                int gueltig = basis.stream().filter(Objects::nonNull)
+                        .mapToInt(WarnRecord::nummer).max().orElse(0);
+                long gesperrt = Nummernstand.groessteRohnummer(
+                        rohQuarantaene.getOrDefault(spielerUuid, List.of()), SCHLUESSEL_NUMMER, Integer.MAX_VALUE);
+                int neueNummer = nummern.naechste(UNTERORDNER, spielerUuid, Math.max(gueltig, gesperrt));
                 WarnRecord neu = new WarnRecord(neueNummer, spielerName, grund, ausfuehrer,
                         System.currentTimeMillis());
                 List<WarnRecord> erweitert = new ArrayList<>(basis);
@@ -196,6 +223,9 @@ public final class WarnRepository {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
+            shardPfade.pruefeSchreibzugriff(spielerUuid);
+            nummern.erhalte(UNTERORDNER, spielerUuid, bestand().getOrDefault(spielerUuid, List.of()).stream()
+                    .mapToInt(WarnRecord::nummer).max().orElse(0));
             AtomicReference<WarnRecord> entfernt = new AtomicReference<>();
             bestand().computeIfPresent(spielerUuid, (uuid, alte) -> {
                 List<WarnRecord> verbleibend = new ArrayList<>();
@@ -213,6 +243,10 @@ public final class WarnRepository {
             });
             WarnRecord entfernter = entfernt.get();
             if (entfernter != null) {
+                if (entfernter.vormerkung() != null) {
+                    sichereFristen();
+                    fristen.remove(new WarnId(spielerUuid, nummer));
+                }
                 if (mysql != null) {
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(spielerUuid, nummer));
                 } else {
@@ -226,13 +260,16 @@ public final class WarnRepository {
     }
 
     public Optional<WarnRecord> bearbeiten(UUID spielerUuid, int nummer, String neuerGrund) {
-        if (!SpeicherTransaktion.istGesichert(this)) {
-            return dauerhaft(() -> bearbeiten(spielerUuid, nummer, neuerGrund));
-        }
-        Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(neuerGrund, "Der neue Grund darf nicht null sein.");
+        return dauerhaft(() -> aktualisieren(spielerUuid, nummer, warn -> warn.mitGrund(neuerGrund)));
+    }
+
+    private Optional<WarnRecord> aktualisieren(UUID spielerUuid, int nummer,
+                                               java.util.function.UnaryOperator<WarnRecord> aenderung) {
+        Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         StoreLock.LOCK.writeLock().lock();
         try {
+            shardPfade.pruefeSchreibzugriff(spielerUuid);
             AtomicReference<WarnRecord> bearbeitet = new AtomicReference<>();
             bestand().computeIfPresent(spielerUuid, (uuid, alte) -> {
                 List<WarnRecord> neuListe = new ArrayList<>();
@@ -241,7 +278,7 @@ public final class WarnRepository {
                         continue;
                     }
                     if (warn.nummer() == nummer) {
-                        WarnRecord aktualisiert = warn.mitGrund(neuerGrund);
+                        WarnRecord aktualisiert = aenderung.apply(warn);
                         bearbeitet.set(aktualisiert);
                         neuListe.add(aktualisiert);
                     } else {
@@ -325,7 +362,7 @@ public final class WarnRepository {
             try (Connection verbindung = mysql.verbindung();
                  Statement statement = verbindung.createStatement();
                  ResultSet ergebnis = statement.executeQuery(
-                         "SELECT uuid, nummer, spieler_name, grund, ausfuehrer, erstellt_am"
+                         "SELECT uuid, nummer, spieler_name, grund, ausfuehrer, erstellt_am, eskalation"
                                  + " FROM " + MysqlSchema.T_WARNS + " ORDER BY uuid, nummer")) {
                 while (ergebnis.next()) {
                     try {
@@ -334,10 +371,10 @@ public final class WarnRepository {
                                 ergebnis.getString("spieler_name"),
                                 ergebnis.getString("grund"),
                                 ergebnis.getString("ausfuehrer"),
-                                ergebnis.getLong("erstellt_am"));
+                                ergebnis.getLong("erstellt_am"), dekodiere(ergebnis.getString("eskalation")));
                         tmp.computeIfAbsent(uuid, k -> new ArrayList<>()).add(warn);
                     } catch (Exception e) {
-                        LOG.error("Eine Warn-Zeile ist ungültig und wird übersprungen.", e);
+                        throw new IllegalStateException("Ungültige Warn-Zeile in MySQL.", e);
                     }
                 }
             } catch (Exception e) {
@@ -352,6 +389,7 @@ public final class WarnRepository {
                 }
             }
             warns = fertig;
+            ladeFristen();
             LOG.info("Es wurden {} Warns für {} Spieler aus MySQL geladen.", gesamt, bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
@@ -369,17 +407,18 @@ public final class WarnRepository {
             verbindung.setAutoCommit(false);
             try (java.sql.PreparedStatement upsert = verbindung.prepareStatement(
                     "INSERT INTO " + MysqlSchema.T_WARNS
-                            + " (uuid, nummer, spieler_name, grund, ausfuehrer, erstellt_am)"
-                            + " VALUES (?, ?, ?, ?, ?, ?)"
+                            + " (uuid, nummer, spieler_name, grund, ausfuehrer, erstellt_am, eskalation)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?)"
                             + " ON DUPLICATE KEY UPDATE spieler_name = VALUES(spieler_name),"
                             + " grund = VALUES(grund), ausfuehrer = VALUES(ausfuehrer),"
-                            + " erstellt_am = VALUES(erstellt_am)")) {
+                            + " erstellt_am = VALUES(erstellt_am), eskalation = VALUES(eskalation)")) {
                 upsert.setString(1, spielerUuid.toString());
                 upsert.setInt(2, warn.nummer());
                 upsert.setString(3, warn.spielerName());
                 upsert.setString(4, warn.grund());
                 upsert.setString(5, warn.ausfuehrer());
                 upsert.setLong(6, warn.erstelltAm());
+                upsert.setString(7, kodiere(warn));
                 upsert.executeUpdate();
             }
             verbindung.commit();
@@ -438,8 +477,8 @@ public final class WarnRepository {
             if (snapshot != null && !snapshot.isEmpty()) {
                 try (PreparedStatement einfuegen = verbindung.prepareStatement(
                         "INSERT INTO " + MysqlSchema.T_WARNS
-                                + " (uuid, nummer, spieler_name, grund, ausfuehrer, erstellt_am)"
-                                + " VALUES (?, ?, ?, ?, ?, ?)")) {
+                                + " (uuid, nummer, spieler_name, grund, ausfuehrer, erstellt_am, eskalation)"
+                                + " VALUES (?, ?, ?, ?, ?, ?, ?)")) {
                     for (WarnRecord warn : snapshot) {
                         if (warn == null) {
                             continue;
@@ -450,6 +489,7 @@ public final class WarnRepository {
                         einfuegen.setString(4, warn.grund());
                         einfuegen.setString(5, warn.ausfuehrer());
                         einfuegen.setLong(6, warn.erstelltAm());
+                        einfuegen.setString(7, kodiere(warn));
                         einfuegen.addBatch();
                     }
                     einfuegen.executeBatch();
@@ -494,7 +534,7 @@ public final class WarnRepository {
         final java.util.List<Object> rohSnapshot = (roh == null) ? java.util.List.of() : List.copyOf(roh);
         final File datei = dateiFuer(spielerUuid);
         if ((snapshot == null || snapshot.isEmpty()) && rohSnapshot.isEmpty()) {
-            ioExecutor.ausfuehren(() -> sichereLoeschung(datei));
+            ioExecutor.ausfuehrenMitSchluessel(datei.getPath(), () -> sichereLoeschung(datei));
         } else {
             final java.util.List<WarnRecord> effektiv =
                     (snapshot == null) ? java.util.List.of() : snapshot;
@@ -512,41 +552,14 @@ public final class WarnRepository {
                 datei.getName() + ".deleted-" + UUID.randomUUID() + ".bak");
         try {
             DateiSicherung.entferneMitSicherung(quelle, backup);
-            rotiereDeletedBackups(datei.getParentFile(), datei.getName());
+            DateiSicherung.begrenzeLoeschsicherungen(datei);
         } catch (java.io.IOException e) {
             throw new IllegalStateException("Warn-Datei konnte nicht mit Sicherung entfernt werden: " + datei, e);
         }
     }
 
     private File dateiFuer(UUID spielerUuid) {
-        return new File(warnsOrdner, spielerUuid + DATEI_ENDUNG);
-    }
-
-    private static void rotiereDeletedBackups(File ordner, String basisName) {
-        try {
-            if (ordner == null) {
-                return;
-            }
-            File[] backups = ordner.listFiles((dir, name) ->
-                    name.startsWith(basisName + ".deleted-") && name.endsWith(".bak"));
-            if (backups == null || backups.length <= 20) {
-                return;
-            }
-            java.util.Arrays.sort(backups,
-                    java.util.Comparator.comparingLong(File::lastModified));
-            for (int i = 0; i < backups.length - 20; i++) {
-                try {
-                    if (!backups[i].delete()) {
-                        break;
-                    }
-                } catch (Exception e) {
-                    LOG.debug("Backup-Rotation: alte Datei konnte nicht gelöscht werden.", e);
-                    break;
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("Backup-Rotation fehlgeschlagen.", e);
-        }
+        return shardPfade.dateiFuer(warnsOrdner, spielerUuid);
     }
 
     private List<WarnRecord> ladenDatei(File datei, java.util.List<Object> quarantaene) {
@@ -582,7 +595,8 @@ public final class WarnRepository {
                 String grund = grundRoh instanceof String wert ? wert : "";
                 String ausfuehrer = Karten.text(eintrag, SCHLUESSEL_AUSFUEHRER, "Konsole");
                 long erstelltAm = Karten.zahl(eintrag, SCHLUESSEL_ERSTELLT_AM, 0L);
-                ergebnis.add(new WarnRecord(nummer, spielerName, grund, ausfuehrer, erstelltAm));
+                ergebnis.add(new WarnRecord(nummer, spielerName, grund, ausfuehrer, erstelltAm,
+                        dekodiere(eintrag.get("eskalation"))));
             } catch (Exception e) {
                 LOG.error("Ein Warn-Eintrag in {} ist korrupt und wird QUARANTIERT (nicht gelöscht). "
                                 + "Bitte YAML prüfen/fixen – Eintrag wird bei jedem Save unverändert "
@@ -604,6 +618,9 @@ public final class WarnRepository {
             eintrag.put(SCHLUESSEL_GRUND, warn.grund());
             eintrag.put(SCHLUESSEL_AUSFUEHRER, warn.ausfuehrer());
             eintrag.put(SCHLUESSEL_ERSTELLT_AM, warn.erstelltAm());
+            if (warn.vormerkung() != null) {
+                eintrag.put("eskalation", kodiere(warn));
+            }
             eintraege.add(eintrag);
         }
         if (rohQuarantaeneListe != null) {

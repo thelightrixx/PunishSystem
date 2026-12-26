@@ -76,7 +76,6 @@ public final class WarnService {
         if (!SpeicherTransaktion.istAktiv()) {
             return SpeicherTransaktion.ausfuehren(warnRepository.ioExecutor(), () -> hinzufuegen(zielUuid, zielName, grund, ausfuehrer, silent, sender));
         }
-        SpeicherTransaktion.sichereKarte(ausstehende, ausstehende, (vorher, geaendert) -> { });
         Objects.requireNonNull(zielUuid, "Die Ziel-UUID darf nicht null sein.");
         Objects.requireNonNull(zielName, "Der Zielname darf nicht null sein.");
         Objects.requireNonNull(grund, "Der Grund darf nicht null sein.");
@@ -128,7 +127,7 @@ public final class WarnService {
             logWriter.schreiben(HistoryType.WARN_ADD, ausfuehrer, zielName,
                     "Grund: " + grund + ", Nummer: " + record.nummer());
         }
-        loeseWarnEskalationAus(zielUuid, zielName, grund, ausfuehrer, silent, neueAnzahl);
+        loeseWarnEskalationAus(zielUuid, record, silent, neueAnzahl);
         return record;
     }
 
@@ -141,120 +140,60 @@ public final class WarnService {
         this.protectionService = protectionService;
     }
 
-    private void loeseWarnEskalationAus(UUID zielUuid, String zielName, String warnGrund,
-                                        String ausfuehrer, boolean silent, int anzahl) {
-        Konfiguration config = this.configManager;
-        VerstossService verstoesse = this.verstossService;
-        if (config == null || verstoesse == null) {
-            return;
-        }
-        try {
-            if (!config.warnEskalationAktiv()) {
-                return;
-            }
-            Optional<VerstossStufe> stufe = config.warnEskalationsStufeFuer(anzahl);
-            if (stufe.isEmpty()) {
-                holeAusstehendeEskalationNach(zielUuid, zielName, warnGrund, ausfuehrer, silent);
-                return;
-            }
-            VerstossStufe effektiveStufe = stufe.get();
-            try {
-                feuereEskalation(config, verstoesse, zielUuid, zielName, warnGrund, ausfuehrer,
-                        silent, anzahl, effektiveStufe);
-                AusstehendeEskalation ausstehend = ausstehende.get(zielUuid);
-                if (ausstehend != null && ausstehend.schwelle() <= anzahl) {
-                    ausstehende.remove(zielUuid);
-                }
-            } catch (IllegalStateException e) {
-                merkeAusstehende(zielUuid, anzahl, effektiveStufe);
-                SpeicherTransaktion.protokolliereErfolg(LOG, "Warn-Eskalation für {} vorgemerkt (Warn bleibt bestehen): {}",
-                        zielUuid, e.getMessage());
-            }
-        } catch (Exception e) {
-            LOG.warn("Warn-Eskalation für {} fehlgeschlagen (Warn bleibt bestehen).",
-                    zielUuid, e);
-        }
-    }
-
-    private record AusstehendeEskalation(int schwelle, VerstossStufe stufe, long gemerktAm) {
-    }
-
-    private final java.util.concurrent.ConcurrentHashMap<UUID, AusstehendeEskalation> ausstehende =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    private static final int MAX_AUSSTEHENDE = 1000;
-    // Vormerkungen verfallen: Sie halten Stufen- und Schwellenwerte aus der damaligen
-    // Konfiguration und dürfen nach einem Reload nicht mehr mit alter Stufe feuern.
-    private static final long AUSSTEHENDE_TTL_MILLIS = 60L * 60L * 1000L;
     private final java.util.concurrent.atomic.AtomicLong verworfeneEskalationen = new java.util.concurrent.atomic.AtomicLong();
 
     public long anzahlVerworfenerEskalationen() {
         return verworfeneEskalationen.get();
     }
 
-    private void merkeAusstehende(UUID zielUuid, int anzahl, VerstossStufe stufe) {
-        try {
-            if (ausstehende.size() >= MAX_AUSSTEHENDE) {
-                long verworfen = verworfeneEskalationen.incrementAndGet();
-                LOG.warn("Ausstehende Warn-Eskalationen voll ({}), Eskalation für {} verworfen (gesamt verworfen: {}).",
-                        MAX_AUSSTEHENDE, zielUuid, verworfen);
-                return;
-            }
-            AusstehendeEskalation bisher = ausstehende.get(zielUuid);
-            if (bisher == null || anzahl < bisher.schwelle()) {
-                ausstehende.put(zielUuid, new AusstehendeEskalation(anzahl, stufe,
-                        System.currentTimeMillis()));
-            }
-        } catch (Exception e) {
-            LOG.debug("Ausstehende Eskalation konnte nicht gemerkt werden.", e);
-        }
-    }
-
-    private void holeAusstehendeEskalationNach(UUID zielUuid, String zielName, String warnGrund,
-                                              String ausfuehrer, boolean silent) {
-        AusstehendeEskalation ausstehend;
-        try {
-            ausstehend = ausstehende.get(zielUuid);
-        } catch (Exception e) {
-            LOG.warn("Ausstehende Warn-Eskalation für {} konnte nicht gelesen werden.", zielUuid, e);
-            return;
-        }
-        if (ausstehend == null) {
-            return;
-        }
-        if (System.currentTimeMillis() - ausstehend.gemerktAm() > AUSSTEHENDE_TTL_MILLIS) {
-            ausstehende.remove(zielUuid, ausstehend);
-            LOG.debug("Ausstehende Warn-Eskalation für {} ist veraltet und wurde verworfen.", zielUuid);
-            return;
-        }
-        Konfiguration config = this.configManager;
-        VerstossService verstoesse = this.verstossService;
+    private void loeseWarnEskalationAus(UUID uuid, WarnRecord neu, boolean silent, int anzahl) {
+        Konfiguration config = configManager;
+        VerstossService verstoesse = verstossService;
         if (config == null || verstoesse == null) {
             return;
         }
+        long jetzt = System.currentTimeMillis();
+        long dauer = warnAblaufMillis();
+        boolean aktiv = config.warnEskalationAktiv();
+        // Zuerst frühere Schwellen in ihrer ursprünglichen Reihenfolge nachholen.
+        for (WarnRecord warn : warnRepository.finden(uuid)) {
+            var offen = warn.vormerkung();
+            if (offen == null) {
+                continue;
+            }
+            if (!aktiv || !warnRepository.fristAktiv(warn, jetzt) || !warn.istAktiv(jetzt, dauer)
+                    || anzahl <= offen.schwelle()
+                    || config.warnEskalationsStufeFuer(offen.schwelle()).filter(offen.stufe()::equals).isEmpty()) {
+                warnRepository.erledigen(uuid, warn);
+                continue;
+            }
+            if (eskaliere(config, verstoesse, uuid, warn, offen)) {
+                warnRepository.erledigen(uuid, warn);
+            }
+        }
+        if (!aktiv) {
+            return;
+        }
+        config.warnEskalationsStufeFuer(anzahl).ifPresent(stufe -> {
+            var einstufung = new WarnRecord.Vormerkung(anzahl, stufe, silent, neu.grund());
+            if (!eskaliere(config, verstoesse, uuid, neu, einstufung)
+                    && !warnRepository.vormerken(uuid, neu, einstufung)) {
+                SpeicherTransaktion.verzoegere(() -> LOG.warn(
+                        "Kein freier Platz für Warn-Eskalation von {} (gesamt verworfen: {}).",
+                        uuid, verworfeneEskalationen.incrementAndGet()));
+            }
+        });
+    }
+
+    private boolean eskaliere(Konfiguration config, VerstossService verstoesse, UUID uuid,
+                              WarnRecord warn, WarnRecord.Vormerkung offen) {
         try {
-            if (!config.warnEskalationAktiv()) {
-                return;
-            }
-            if (aktiveAnzahl(zielUuid) < ausstehend.schwelle()
-                    || config.warnEskalationsStufeFuer(ausstehend.schwelle())
-                            .filter(ausstehend.stufe()::equals).isEmpty()) {
-                ausstehende.remove(zielUuid, ausstehend);
-                return;
-            }
-            if (!ausstehende.remove(zielUuid, ausstehend)) {
-                return;
-            }
-            feuereEskalation(config, verstoesse, zielUuid, zielName, warnGrund, ausfuehrer,
-                    silent, ausstehend.schwelle(), ausstehend.stufe());
-            SpeicherTransaktion.protokolliereErfolg(LOG, "Ausstehende Warn-Eskalation für {} nachgeholt (Schwelle {}).",
-                    zielName, ausstehend.schwelle());
-        } catch (IllegalStateException e) {
-            ausstehende.putIfAbsent(zielUuid, ausstehend);
-            LOG.debug("Ausstehende Warn-Eskalation für {} weiter blockiert: {}",
-                    zielUuid, e.getMessage());
-        } catch (Exception e) {
-            ausstehende.putIfAbsent(zielUuid, ausstehend);
-            LOG.warn("Ausstehende Warn-Eskalation für {} fehlgeschlagen.", zielUuid, e);
+            feuereEskalation(config, verstoesse, uuid, warn.spielerName(), offen.ausloeser(),
+                    warn.ausfuehrer(), offen.silent(), offen.schwelle(), offen.stufe());
+            return true;
+        } catch (VerstossService.AutoBannAktivException | VerstossService.ZielGeschuetztException e) {
+            LOG.debug("Eskalation für {} bei {} Warnungen blockiert: {}", uuid, offen.schwelle(), e.getMessage());
+            return false;
         }
     }
 
@@ -262,8 +201,8 @@ public final class WarnService {
                                  String zielName, String warnGrund, String ausfuehrer,
                                  boolean silent, int anzahl, VerstossStufe effektiveStufe) {
         String grund = eskalationsGrund(config, warnGrund, anzahl, effektiveStufe);
-        VerstossRecord verstoss = verstoesse.hinzufuegen(
-                zielUuid, zielName, grund, ausfuehrer, effektiveStufe, true);
+        var ergebnis = verstoesse.ausWarn(zielUuid, zielName, grund, ausfuehrer, effektiveStufe, silent);
+        VerstossRecord verstoss = ergebnis.record();
         Map<String, String> eskalationsPlatzhalter = new HashMap<>();
         eskalationsPlatzhalter.put("spieler", zielName);
         eskalationsPlatzhalter.put("ausfuehrer", ausfuehrer);
@@ -272,6 +211,8 @@ public final class WarnService {
         eskalationsPlatzhalter.put("anzahl", String.valueOf(anzahl));
         eskalationsPlatzhalter.put("stufe", effektiveStufe.schluessel());
         eskalationsPlatzhalter.put("id", String.valueOf(verstoss.nummer()));
+        eskalationsPlatzhalter.put("punkte", ergebnis.punkte() < 0 ? "?" : String.valueOf(ergebnis.punkte()));
+        eskalationsPlatzhalter.put("max", String.valueOf(ergebnis.maximum()));
         if (istEskalationsBroadcastAktiv(config)) {
             broadcasten(MessageKeys.BROADCAST_WARN_ESKALATION, eskalationsPlatzhalter, silent);
         } else {

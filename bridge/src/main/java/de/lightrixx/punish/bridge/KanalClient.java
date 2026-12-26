@@ -1,13 +1,14 @@
 package de.lightrixx.punish.bridge;
 
 import de.lightrixx.punish.net.Protokoll;
+import de.lightrixx.punish.net.StrafSyncProtokoll;
+import de.lightrixx.punish.net.UpdateTransfer;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -16,11 +17,11 @@ public final class KanalClient implements PluginMessageListener {
     private static final Logger LOG = LoggerFactory.getLogger(KanalClient.class);
 
     private final Plugin plugin;
-    private final MuteCache muteCache;
-    private final IpMuteCache ipMuteCache;
-    private final BanCache banCache;
-    private final TimeoutCache timeoutCache;
-    private final FreezeCache freezeCache;
+    private final StrafAbgleich strafAbgleich;
+    private volatile String akzeptierterTextStand = "";
+    private long anmeldungBis;
+    private long helloFrist;
+    private static final long ANMELDEZEIT = java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
     private final java.util.concurrent.ConcurrentHashMap<Long,
             java.util.concurrent.CompletableFuture<Protokoll.GuiAntwort>> guiWarter =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -41,6 +42,8 @@ public final class KanalClient implements PluginMessageListener {
     private volatile de.lightrixx.punish.bridge.chatfilter.ModellEmpfaenger modellEmpfaenger;
     private volatile String modellStandModell = "";
     private volatile String modellStandVocab = "";
+    private final Object dateiEmpfang = new Object();
+    private Object dateiSitzung;
     private volatile de.lightrixx.punish.bridge.TextEmpfaenger textEmpfaenger;
     private volatile String textStand = "";
     private volatile String variante = BridgePlattform.VARIANTE;
@@ -78,11 +81,8 @@ public final class KanalClient implements PluginMessageListener {
     public KanalClient(Plugin plugin, MuteCache muteCache, IpMuteCache ipMuteCache,
                        BanCache banCache, TimeoutCache timeoutCache, FreezeCache freezeCache) {
         this.plugin = Objects.requireNonNull(plugin, "Das Plugin darf nicht null sein.");
-        this.muteCache = Objects.requireNonNull(muteCache, "Der Mute-Cache darf nicht null sein.");
-        this.ipMuteCache = ipMuteCache;
-        this.banCache = banCache;
-        this.timeoutCache = timeoutCache;
-        this.freezeCache = freezeCache;
+        strafAbgleich = new StrafAbgleich(Objects.requireNonNull(muteCache, "Der Mute-Cache darf nicht null sein."),
+                ipMuteCache, banCache, timeoutCache, freezeCache);
     }
 
     public void registrieren() {
@@ -97,7 +97,10 @@ public final class KanalClient implements PluginMessageListener {
 
     public void abmelden() {
         schliesseDirekt();
-        pluginSitzung = null;
+        synchronized (versandSperre) {
+            pluginSitzung = null;
+            neueSitzung();
+        }
         try {
             alleWarterAbbrechen();
         } catch (Exception e) {
@@ -171,11 +174,11 @@ public final class KanalClient implements PluginMessageListener {
         }
         if (!java.util.Arrays.equals(vorher, bridgeZuProxySchluessel)) {
             schliesseDirekt();
-            pluginSitzung = tunnelSigniert() ? new de.lightrixx.punish.net.TunnelSitzung(false, "plugin",
-                    proxyZuBridgeSchluessel, bridgeZuProxySchluessel) : null;
-            proxyVersion = -1;
-            offeneHelloSession = "";
-            empfangsPruefer.zuruecksetzen();
+            synchronized (versandSperre) {
+                pluginSitzung = tunnelSigniert() ? new de.lightrixx.punish.net.TunnelSitzung(false, "plugin",
+                        proxyZuBridgeSchluessel, bridgeZuProxySchluessel) : null;
+                neueSitzung();
+            }
         }
     }
 
@@ -192,16 +195,26 @@ public final class KanalClient implements PluginMessageListener {
         letzterServerName = serverName;
         byte[] hin = proxyZuBridgeSchluessel.clone(), zurueck = bridgeZuProxySchluessel.clone();
         var gestartet = new java.util.concurrent.CountDownLatch(1);
+        var quelle = new java.util.concurrent.atomic.AtomicReference<de.lightrixx.punish.net.DirektClient>();
         direkt = new de.lightrixx.punish.net.DirektClient(host, port,
                 () -> new de.lightrixx.punish.net.TunnelSitzung(false, serverName, hin, zurueck),
-                innen -> verarbeiteSignierteNachricht(null, innen), () -> {
+                innen -> {
+                    var client = quelle.get();
+                    if (client != null && client == direkt) {
+                        verarbeiteSignierteNachricht(null, innen, client.bindung());
+                    }
+                }, () -> {
                     try {
                         gestartet.await();
-                        pluginSitzung = new de.lightrixx.punish.net.TunnelSitzung(false, "plugin", hin, zurueck);
-                        empfangsPruefer.zuruecksetzen();
+                        synchronized (versandSperre) {
+                            if (direkt != quelle.get() || !quelle.get().istVerbunden()) { return; }
+                            pluginSitzung = new de.lightrixx.punish.net.TunnelSitzung(false, "plugin", hin, zurueck);
+                            neueSitzung();
+                        }
                         sendeHello(serverName);
                     } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
                 });
+        quelle.set(direkt);
         direktAdresse = adresse;
         gestartet.countDown();
     }
@@ -218,43 +231,38 @@ public final class KanalClient implements PluginMessageListener {
     }
 
     boolean vollSyncNoetig() {
-        return !muteCache.istJeSynchronisiert() || muteCache.syncLaeuft();
+        return strafAbgleich.noetig();
     }
 
-    private void syncStagingVerwerfen() {
-        try {
-            muteCache.syncVerwerfen();
-        } catch (Exception e) {
-            LOG.debug("Mute-Sync-Staging konnte nicht verworfen werden.", e);
+    boolean textStandAkzeptiert() {
+        return !akzeptierterTextStand.isBlank() && akzeptierterTextStand.equalsIgnoreCase(textStand);
+    }
+
+    private void neueSitzung() {
+        proxyVersion = -1;
+        proxyPluginVersion = "";
+        letzteProxyBestaetigungMillis = 0;
+        offeneHelloSession = "";
+        anmeldungBis = 0;
+        helloFrist = 0;
+        empfangsPruefer.zuruecksetzen();
+        strafAbgleich.neueSitzung();
+        var empfaenger = updateEmpfaenger;
+        if (empfaenger != null) {
+            empfaenger.pruefeFrist(System.nanoTime());
         }
-        if (ipMuteCache != null) {
-            try {
-                ipMuteCache.syncVerwerfen();
-            } catch (Exception e) {
-                LOG.debug("IP-Mute-Sync-Staging konnte nicht verworfen werden.", e);
-            }
-        }
-        if (banCache != null) {
-            try {
-                banCache.syncVerwerfen();
-            } catch (Exception e) {
-                LOG.debug("Ban-Sync-Staging konnte nicht verworfen werden.", e);
-            }
-        }
-        if (timeoutCache != null) {
-            try {
-                timeoutCache.syncVerwerfen();
-            } catch (Exception e) {
-                LOG.debug("Timeout-Sync-Staging konnte nicht verworfen werden.", e);
-            }
-        }
-        if (freezeCache != null) {
-            try {
-                freezeCache.syncVerwerfen();
-            } catch (Exception e) {
-                LOG.debug("Freeze-Sync-Staging konnte nicht verworfen werden.", e);
-            }
-        }
+    }
+
+    /** Lokale Bindung für die gesamte Laufzeit eines Transfers, auch bei erneutem HELLO stabil. */
+    public Object transportSitzung() {
+        var client = direkt;
+        Object bindung = client == null ? null : client.bindung();
+        var sitzung = pluginSitzung;
+        return bindung != null || sitzung == null ? bindung : sitzung.bindung();
+    }
+
+    public boolean sendeAnProxyInSitzung(Object bindung, byte[] paket) {
+        return sendeAnProxy(paket, Objects.requireNonNull(bindung), 5000L);
     }
 
     public void sendeHello(String serverName) {
@@ -262,7 +270,7 @@ public final class KanalClient implements PluginMessageListener {
         // Der innere Sendezähler läuft weiter. Der äußere Sitzungszähler wird
         // ausschließlich nach beidseitiger Challenge-Bestätigung neu begonnen.
         try {
-            if (!sendeAnProxy(Protokoll.hello(serverName, pluginVersion, variante, vollSyncNoetig()))) {
+            if (!sendeAnProxy(Protokoll.hello(serverName, pluginVersion, variante, vollSyncNoetig(), true))) {
                 return;
             }
             LOG.debug("Bridge-HELLO als '{}' gesendet.", serverName);
@@ -284,7 +292,7 @@ public final class KanalClient implements PluginMessageListener {
         }
         try {
             sendeAnProxy(Protokoll.updateStand(
-                    new Protokoll.UpdateStand(updateStandVersion, variante)));
+                    aktuellerUpdateStand()));
             LOG.debug("Update-Stand gesendet.");
         } catch (Exception e) {
             LOG.debug("Update-Stand konnte nicht gesendet werden.", e);
@@ -309,17 +317,35 @@ public final class KanalClient implements PluginMessageListener {
     }
 
     public void mitUpdateHandler(de.lightrixx.punish.bridge.JarEmpfaenger empfaenger) {
+        var bisher = updateEmpfaenger;
+        if (empfaenger != null) {
+            empfaenger.geladen(updateStandVersion);
+            empfaenger.mitSitzung(this::transportSitzung);
+        }
         this.updateEmpfaenger = empfaenger;
+        if (bisher != null && bisher != empfaenger) {
+            bisher.abbrechen();
+        }
     }
 
     public void setUpdateStand(String version) {
         this.updateStandVersion = version == null ? "" : version.trim();
+        var empfaenger = updateEmpfaenger;
+        if (empfaenger != null) {
+            empfaenger.geladen(updateStandVersion);
+        }
+    }
+
+    private Protokoll.UpdateStand aktuellerUpdateStand() {
+        var empfaenger = updateEmpfaenger;
+        return empfaenger == null ? new Protokoll.UpdateStand(updateStandVersion, variante)
+                : empfaenger.stand(updateStandVersion, variante);
     }
 
     public void sendeUpdateStand() {
         try {
             sendeAnProxy(Protokoll.updateStand(
-                    new Protokoll.UpdateStand(updateStandVersion, variante)));
+                    aktuellerUpdateStand()));
         } catch (Exception e) {
             LOG.debug("Update-Stand konnte nicht gesendet werden.", e);
         }
@@ -345,6 +371,7 @@ public final class KanalClient implements PluginMessageListener {
     }
 
     public void sendeTextQuittung(String paketHash, boolean erfolg) {
+        akzeptierterTextStand = erfolg && paketHash != null ? paketHash : "";
         try {
             sendeAnProxy(Protokoll.textQuittung(
                     new Protokoll.TextQuittung(paketHash == null ? "" : paketHash, erfolg)));
@@ -443,7 +470,10 @@ public final class KanalClient implements PluginMessageListener {
                 new java.util.concurrent.CompletableFuture<>();
         guiWarter.put(anfrage.requestId(), zukunft);
         try {
-            sendeAnProxy(Protokoll.guiAnfrage(anfrage));
+            if (!sendeAnProxy(Protokoll.guiAnfrage(anfrage), null, Math.clamp(timeoutMillis, 500L, 5000L))) {
+                guiWarter.remove(anfrage.requestId());
+                return null;
+            }
         } catch (Exception e) {
             guiWarter.remove(anfrage.requestId());
             LOG.debug("GUI-Anfrage konnte nicht gesendet werden.", e);
@@ -470,7 +500,10 @@ public final class KanalClient implements PluginMessageListener {
                 new java.util.concurrent.CompletableFuture<>();
         platzhalterWarter.put(anfrage.requestId(), zukunft);
         try {
-            sendeAnProxy(Protokoll.platzhalterAnfrage(anfrage));
+            if (!sendeAnProxy(Protokoll.platzhalterAnfrage(anfrage), null, Math.clamp(timeoutMillis, 500L, 5000L))) {
+                platzhalterWarter.remove(anfrage.requestId());
+                return null;
+            }
         } catch (Exception e) {
             platzhalterWarter.remove(anfrage.requestId());
             LOG.debug("Platzhalter-Anfrage konnte nicht gesendet werden.", e);
@@ -513,68 +546,30 @@ public final class KanalClient implements PluginMessageListener {
     }
 
     private boolean sendeAnProxy(byte[] paket) {
+        return sendeAnProxy(paket, null, 5000L);
+    }
+
+    private boolean sendeAnProxy(byte[] paket, Object bindung, long fristMillis) {
         if (bridgeZuProxySchluessel == null && (paket[0] & 0xFF) != Protokoll.HELLO) {
             throw new IllegalStateException("Tunnel-Versand ohne Secret blockiert "
                     + "(netzwerk.tunnel-secret fehlt).");
         }
-        var verbindung = direkt;
         synchronized (versandSperre) {
-            if (verbindung != null && verbindung.istVerbunden() && verbindung.senden(signierePaket(paket))) {
-                return true;
+            var verbindung = direkt;
+            Object aktiv = verbindung == null ? null : verbindung.bindung();
+            if (aktiv != null) {
+                if (bindung != null && aktiv != bindung) { return false; }
+                return verbindung.sendeGebunden(aktiv, signierePaket(paket));
             }
         }
-        try {
-            if (!plugin.getServer().isPrimaryThread()) {
-                final byte[] versandFinal = paket;
-                final java.util.concurrent.CountDownLatch latch =
-                        new java.util.concurrent.CountDownLatch(1);
-                final java.util.concurrent.atomic.AtomicReference<Throwable> fehler =
-                        new java.util.concurrent.atomic.AtomicReference<>();
-                final java.util.concurrent.atomic.AtomicBoolean gesendet =
-                        new java.util.concurrent.atomic.AtomicBoolean();
-                try {
-                    plugin.getServer().getScheduler().runTask(plugin, () -> {
-                        try {
-                            gesendet.set(sendeAnProxySync(versandFinal));
-                        } catch (Throwable t) {
-                            fehler.set(t);
-                        } finally {
-                            latch.countDown();
-                        }
-                    });
-                } catch (Exception e) {
-                    throw new IllegalStateException("Kanal-Versand konnte nicht auf Main geparkt werden.", e);
-                }
-                try {
-                    boolean fertig = latch.await(5L, java.util.concurrent.TimeUnit.SECONDS);
-                    if (!fertig) {
-                        throw new IllegalStateException("Kanal-Versand auf Main timed out.");
-                    }
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException("Kanal-Versand unterbrochen.", e);
-                }
-                Throwable t = fehler.get();
-                if (t instanceof RuntimeException re) {
-                    throw re;
-                }
-                if (t instanceof Error err) {
-                    throw err;
-                }
-                if (t != null) {
-                    throw new IllegalStateException("Kanal-Versand fehlgeschlagen.", t);
-                }
-                return gesendet.get();
-            }
-        } catch (IllegalStateException e) {
-            throw e;
-        } catch (Exception e) {
-            LOG.debug("Main-Thread-Check fehlgeschlagen, versuche Direktversand.", e);
+        if (!plugin.getServer().isPrimaryThread()) {
+            Object erwartet = bindung != null ? bindung : transportSitzung();
+            return KanalVersand.aufServerthread(plugin, fristMillis, () -> sendeAnProxySync(paket, erwartet));
         }
-        return sendeAnProxySync(paket);
+        return sendeAnProxySync(paket, bindung);
     }
 
-    private boolean sendeAnProxySync(byte[] paket) {
+    private boolean sendeAnProxySync(byte[] paket, Object bindung) {
         Player traeger = null;
         try {
             for (Player online : plugin.getServer().getOnlinePlayers()) {
@@ -599,17 +594,61 @@ public final class KanalClient implements PluginMessageListener {
         }
         synchronized (versandSperre) {
             var sitzung = pluginSitzung;
-            byte[] versand;
+            if (sitzung == null || direkt != null && direkt.istVerbunden()
+                    || bindung != null && sitzung.bindung() != bindung) {
+                return false;
+            }
+            boolean hello = (paket[0] & 0xFF) == Protokoll.HELLO;
+            long jetzt = System.nanoTime();
             try {
-                if (sitzung == null) { throw new java.io.IOException("Tunnel-Secret fehlt."); }
+                if (hello && helloFrist != 0 && jetzt - helloFrist >= 0) {
+                    sitzung = ersetzePluginSitzung();
+                }
                 if (!sitzung.istBereit()) {
-                    traeger.sendPluginMessage(plugin, Protokoll.KANAL, sitzung.beginnen());
+                    if (anmeldungBis == 0 || jetzt - anmeldungBis >= 0) {
+                        anmeldungBis = jetzt + ANMELDEZEIT;
+                        traeger.sendPluginMessage(plugin, Protokoll.KANAL, sitzung.beginnen());
+                    }
                     return false;
                 }
-                versand = sitzung.senden(signierePaket(paket));
-            } catch (java.io.IOException e) { throw new IllegalStateException("Tunnel-Versand fehlgeschlagen.", e); }
-            traeger.sendPluginMessage(plugin, Protokoll.KANAL, versand);
-            return true;
+                if (paket.length > Protokoll.MAX_PLUGIN_NUTZPAKET) {
+                    throw new java.io.IOException("Paket zu groß für den Plugin-Kanal.");
+                }
+                byte[] versand = sitzung.senden(signierePaket(paket));
+                if (hello && helloFrist == 0) {
+                    helloFrist = jetzt + ANMELDEZEIT;
+                    planeNeuanmeldung(sitzung, helloFrist);
+                }
+                traeger.sendPluginMessage(plugin, Protokoll.KANAL, versand);
+                return true;
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("Tunnel-Versand fehlgeschlagen.", e);
+            }
+        }
+    }
+
+    private de.lightrixx.punish.net.TunnelSitzung ersetzePluginSitzung() {
+        pluginSitzung = new de.lightrixx.punish.net.TunnelSitzung(false, "plugin",
+                proxyZuBridgeSchluessel, bridgeZuProxySchluessel);
+        neueSitzung();
+        return pluginSitzung;
+    }
+
+    private void planeNeuanmeldung(de.lightrixx.punish.net.TunnelSitzung sitzung, long frist) {
+        try {
+            plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                synchronized (versandSperre) {
+                    if (sitzung != pluginSitzung || helloFrist != frist || offeneHelloSession.isEmpty()
+                            || direkt != null && direkt.istVerbunden()
+                            || plugin.getServer().getOnlinePlayers().isEmpty()) {
+                        return;
+                    }
+                    ersetzePluginSitzung();
+                }
+                sendeHello(letzterServerName);
+            }, 200L);
+        } catch (RuntimeException e) {
+            LOG.debug("Neuanmeldung wird beim nächsten HELLO geprüft.", e);
         }
     }
 
@@ -645,17 +684,23 @@ public final class KanalClient implements PluginMessageListener {
                 spieler.sendPluginMessage(plugin, Protokoll.KANAL, ergebnis.antwort());
             }
             if (ergebnis.verbunden()) {
-                empfangsPruefer.zuruecksetzen();
+                synchronized (versandSperre) {
+                    if (sitzung != pluginSitzung) { return; }
+                    neueSitzung();
+                }
                 sendeHello(letzterServerName);
             }
-            if (ergebnis.paket() != null) { verarbeiteSignierteNachricht(spieler, ergebnis.paket()); }
+            if (ergebnis.paket() != null) { verarbeiteSignierteNachricht(spieler, ergebnis.paket(), sitzung.bindung()); }
         } catch (java.io.IOException e) {
             if (spieler != null) { authBremse.fehlschlag(spieler.getUniqueId(), jetzt); }
             LOG.debug("Ungültiger oder veralteter Proxy-Sitzungsrahmen verworfen.", e);
         }
     }
 
-    private void verarbeiteSignierteNachricht(Player spieler, byte[] nachricht) {
+    private void verarbeiteSignierteNachricht(Player spieler, byte[] nachricht, Object eingang) {
+        if (eingang == null || eingang != transportSitzung()) {
+            return;
+        }
         long jetztMillis = System.currentTimeMillis();
         if (spieler != null && (authBremse.gesperrt(spieler.getUniqueId(), jetztMillis)
                 || authBremse.globalGesperrt(jetztMillis))) {
@@ -696,7 +741,10 @@ public final class KanalClient implements PluginMessageListener {
             return;
         }
         try {
-            klar = sequenzGeprueft(klar);
+            synchronized (versandSperre) {
+                if (eingang != transportSitzung()) { return; }
+                klar = sequenzGeprueft(klar);
+            }
         } catch (Exception e) {
             LOG.debug("Tunnel-Sequenz verworfen.", e);
             return;
@@ -722,9 +770,13 @@ public final class KanalClient implements PluginMessageListener {
                                 version, Protokoll.MIN_VERSION, Protokoll.VERSION);
                         return;
                     }
-                    proxyVersion = version;
-                    letzteProxyBestaetigungMillis = System.currentTimeMillis();
-                    proxyPluginVersion = ack.proxyPluginVersion() == null ? "" : ack.proxyPluginVersion().trim();
+                    synchronized (versandSperre) {
+                        if (eingang != transportSitzung()) { return; }
+                        strafAbgleich.bestaetige(ack.strafSnapshot());
+                        proxyVersion = version;
+                        letzteProxyBestaetigungMillis = System.currentTimeMillis();
+                        proxyPluginVersion = ack.proxyPluginVersion() == null ? "" : ack.proxyPluginVersion().trim();
+                    }
                     vergleichePluginVersion();
                     LOG.debug("Proxy-Protokoll v{} bestätigt.", version);
                     String kanonisch = ack.kanonischerServerName();
@@ -739,128 +791,21 @@ public final class KanalClient implements PluginMessageListener {
                         }
                     }
                 }
-                case Protokoll.SYNC_BEGIN -> {
-                    long generation = Protokoll.leseSyncGeneration(paket.nutzdaten());
-                    muteCache.syncBeginn(generation);
-                    if (ipMuteCache != null) {
-                        ipMuteCache.syncBeginn(generation);
+                case StrafSyncProtokoll.BEGINN, StrafSyncProtokoll.TEIL, StrafSyncProtokoll.ENDE,
+                        Protokoll.SYNC_BEGIN, Protokoll.SYNC_END,
+                        Protokoll.MUTE_SYNC, Protokoll.MUTE_SETZEN, Protokoll.MUTE_ENTFERNEN,
+                        Protokoll.IP_MUTE_SYNC, Protokoll.IP_MUTE_SETZEN, Protokoll.IP_MUTE_ENTFERNEN,
+                        Protokoll.BAN_SYNC, Protokoll.BAN_SETZEN, Protokoll.BAN_ENTFERNEN,
+                        Protokoll.TIMEOUT_SYNC, Protokoll.TIMEOUT_SETZEN, Protokoll.TIMEOUT_ENTFERNEN,
+                        Protokoll.FREEZE_SYNC, Protokoll.FREEZE_SETZEN, Protokoll.FREEZE_ENTFERNEN -> {
+                    long generation;
+                    synchronized (versandSperre) {
+                        if (eingang != transportSitzung()) { return; }
+                        generation = strafAbgleich.empfange(paket, empfangsPruefer.letzte());
                     }
-                    if (banCache != null) {
-                        banCache.syncBeginn(generation);
-                    }
-                    if (timeoutCache != null) {
-                        timeoutCache.syncBeginn(generation);
-                    }
-                    if (freezeCache != null) {
-                        freezeCache.syncBeginn(generation);
-                    }
-                    LOG.debug("Sync-Beginn erhalten (generation={}).", generation);
-                }
-                case Protokoll.SYNC_END -> {
-                    long generation = Protokoll.leseSyncGeneration(paket.nutzdaten());
-                    muteCache.syncEnde(generation);
-                    if (ipMuteCache != null) {
-                        ipMuteCache.syncEnde(generation);
-                    }
-                    if (banCache != null) {
-                        banCache.syncEnde(generation);
-                    }
-                    if (timeoutCache != null) {
-                        timeoutCache.syncEnde(generation);
-                    }
-                    if (freezeCache != null) {
-                        freezeCache.syncEnde(generation);
-                    }
-                    LOG.debug("Sync-Ende erhalten (generation={}).", generation);
-                }
-                case Protokoll.MUTE_SYNC -> {
-                    List<Protokoll.MuteEintrag> eintraege = Protokoll.leseMuteSync(paket.nutzdaten());
-                    if (muteCache.syncLaeuft()) {
-                        // Der Proxy beginnt einen Sammelabgleich außerhalb eines Sync-Rahmens mit MUTE_SYNC.
-                        syncStagingVerwerfen();
-                    }
-                    muteCache.ersetzeAlle(eintraege);
-                    LOG.debug("Mute-Sync erhalten ({} Einträge).", eintraege.size());
-                }
-                case Protokoll.MUTE_SETZEN -> muteCache.setze(Protokoll.leseMute(paket.nutzdaten()));
-                case Protokoll.MUTE_ENTFERNEN ->
-                        muteCache.entferne(Protokoll.leseUuidListe(paket.nutzdaten()));
-                case Protokoll.IP_MUTE_SYNC -> {
-                    List<Protokoll.IpMuteEintrag> eintraege = Protokoll.leseIpMuteSync(paket.nutzdaten());
-                    if (ipMuteCache != null) {
-                        ipMuteCache.ersetzeAlle(eintraege);
-                    }
-                    LOG.debug("IP-Mute-Sync erhalten ({} Einträge).", eintraege.size());
-                }
-                case Protokoll.IP_MUTE_SETZEN -> {
-                    if (ipMuteCache != null) {
-                        ipMuteCache.setze(Protokoll.leseIpMute(paket.nutzdaten()));
-                    } else {
-                        Protokoll.leseIpMute(paket.nutzdaten());
-                    }
-                }
-                case Protokoll.IP_MUTE_ENTFERNEN -> {
-                    if (ipMuteCache != null) {
-                        ipMuteCache.entferne(Protokoll.leseIpListe(paket.nutzdaten()));
-                    } else {
-                        Protokoll.leseIpListe(paket.nutzdaten());
-                    }
-                }
-                case Protokoll.BAN_SYNC -> {
-                    List<Protokoll.BanEintrag> eintraege = Protokoll.leseBanSync(paket.nutzdaten());
-                    if (banCache != null) {
-                        banCache.ersetzeAlle(eintraege);
-                    }
-                    LOG.debug("Ban-Sync erhalten ({} Einträge).", eintraege.size());
-                }
-                case Protokoll.BAN_SETZEN -> {
-                    Protokoll.BanEintrag eintrag = Protokoll.leseBan(paket.nutzdaten());
-                    if (banCache != null) {
-                        banCache.setze(eintrag);
-                    }
-                }
-                case Protokoll.BAN_ENTFERNEN -> {
-                    List<UUID> uuids = Protokoll.leseUuidListe(paket.nutzdaten());
-                    if (banCache != null) {
-                        banCache.entferne(uuids);
-                    }
-                }
-                case Protokoll.TIMEOUT_SYNC -> {
-                    List<Protokoll.TimeoutEintrag> eintraege = Protokoll.leseTimeoutSync(paket.nutzdaten());
-                    if (timeoutCache != null) {
-                        timeoutCache.ersetzeAlle(eintraege);
-                    }
-                    LOG.debug("Timeout-Sync erhalten ({} Einträge).", eintraege.size());
-                }
-                case Protokoll.TIMEOUT_SETZEN -> {
-                    Protokoll.TimeoutEintrag eintrag = Protokoll.leseTimeout(paket.nutzdaten());
-                    if (timeoutCache != null) {
-                        timeoutCache.setze(eintrag);
-                    }
-                }
-                case Protokoll.TIMEOUT_ENTFERNEN -> {
-                    List<UUID> uuids = Protokoll.leseUuidListe(paket.nutzdaten());
-                    if (timeoutCache != null) {
-                        timeoutCache.entferne(uuids);
-                    }
-                }
-                case Protokoll.FREEZE_SYNC -> {
-                    List<Protokoll.FreezeEintrag> eintraege = Protokoll.leseFreezeSync(paket.nutzdaten());
-                    if (freezeCache != null) {
-                        freezeCache.ersetzeAlle(eintraege);
-                    }
-                    LOG.debug("Freeze-Sync erhalten ({} Einträge).", eintraege.size());
-                }
-                case Protokoll.FREEZE_SETZEN -> {
-                    Protokoll.FreezeEintrag eintrag = Protokoll.leseFreeze(paket.nutzdaten());
-                    if (freezeCache != null) {
-                        freezeCache.setze(eintrag);
-                    }
-                }
-                case Protokoll.FREEZE_ENTFERNEN -> {
-                    List<UUID> uuids = Protokoll.leseUuidListe(paket.nutzdaten());
-                    if (freezeCache != null) {
-                        freezeCache.entferne(uuids);
+                    if (generation > 0) {
+                        sendeAnProxyInSitzung(eingang,
+                                StrafSyncProtokoll.markierung(StrafSyncProtokoll.QUITTUNG, generation));
                     }
                 }
                 case Protokoll.GUI_ANTWORT -> {
@@ -918,119 +863,105 @@ public final class KanalClient implements PluginMessageListener {
                         }
                     }
                 }
-                case Protokoll.MODELL_META -> {
-                    var empfaenger = modellEmpfaenger;
-                    if (empfaenger == null) {
-                        LOG.debug("Modell-Meta ohne Empfänger verworfen.");
-                    } else {
-                        try {
-                            empfaenger.empfangeMeta(Protokoll.leseModellMeta(paket.nutzdaten()));
-                        } catch (Exception e) {
-                            LOG.debug("Modell-Meta fehlgeschlagen.", e);
-                        }
-                    }
-                }
-                case Protokoll.MODELL_BLOCK -> {
-                    var empfaenger = modellEmpfaenger;
-                    if (empfaenger == null) {
-                        LOG.debug("Modell-Block ohne Empfänger verworfen.");
-                    } else {
-                        try {
-                            empfaenger.empfangeBlock(Protokoll.leseModellBlock(paket.nutzdaten()));
-                        } catch (Exception e) {
-                            LOG.debug("Modell-Block fehlgeschlagen.", e);
-                        }
-                    }
-                }
-                case Protokoll.MODELL_FERTIG -> {
-                    var empfaenger = modellEmpfaenger;
-                    if (empfaenger == null) {
-                        LOG.debug("Modell-Fertig ohne Empfänger verworfen.");
-                    } else {
-                        try {
-                            empfaenger.empfangeFertig(Protokoll.leseModellFertig(paket.nutzdaten()));
-                        } catch (Exception e) {
-                            LOG.debug("Modell-Fertig fehlgeschlagen.", e);
-                        }
-                    }
-                }
-                case Protokoll.TEXT_META -> {
-                    var empfaenger = textEmpfaenger;
-                    if (empfaenger == null) {
-                        LOG.debug("Text-Meta ohne Empfänger verworfen.");
-                    } else {
-                        try {
-                            empfaenger.empfangeMeta(Protokoll.leseTextMeta(paket.nutzdaten()));
-                        } catch (Exception e) {
-                            LOG.debug("Text-Meta fehlgeschlagen.", e);
-                        }
-                    }
-                }
-                case Protokoll.TEXT_BLOCK -> {
-                    var empfaenger = textEmpfaenger;
-                    if (empfaenger == null) {
-                        LOG.debug("Text-Block ohne Empfänger verworfen.");
-                    } else {
-                        try {
-                            empfaenger.empfangeBlock(Protokoll.leseTextBlock(paket.nutzdaten()));
-                        } catch (Exception e) {
-                            LOG.debug("Text-Block fehlgeschlagen.", e);
-                        }
-                    }
-                }
-                case Protokoll.TEXT_FERTIG -> {
-                    var empfaenger = textEmpfaenger;
-                    if (empfaenger == null) {
-                        LOG.debug("Text-Fertig ohne Empfänger verworfen.");
-                    } else {
-                        try {
-                            empfaenger.empfangeFertig(Protokoll.leseTextFertig(paket.nutzdaten()));
-                        } catch (Exception e) {
-                            LOG.debug("Text-Fertig fehlgeschlagen.", e);
-                        }
-                    }
-                }
-                case Protokoll.UPDATE_META -> {
-                    var empfaenger = updateEmpfaenger;
-                    if (empfaenger == null) {
-                        LOG.debug("Update-Meta ohne Empfänger verworfen.");
-                    } else {
-                        try {
-                            empfaenger.empfangeMeta(Protokoll.leseUpdateMeta(paket.nutzdaten()));
-                        } catch (Exception e) {
-                            LOG.debug("Update-Meta fehlgeschlagen.", e);
-                        }
-                    }
-                }
-                case Protokoll.UPDATE_BLOCK -> {
-                    var empfaenger = updateEmpfaenger;
-                    if (empfaenger == null) {
-                        LOG.debug("Update-Block ohne Empfänger verworfen.");
-                    } else {
-                        try {
-                            empfaenger.empfangeBlock(Protokoll.leseUpdateBlock(paket.nutzdaten()));
-                        } catch (Exception e) {
-                            LOG.debug("Update-Block fehlgeschlagen.", e);
-                        }
-                    }
-                }
-                case Protokoll.UPDATE_FERTIG -> {
-                    var empfaenger = updateEmpfaenger;
-                    if (empfaenger == null) {
-                        LOG.debug("Update-Fertig ohne Empfänger verworfen.");
-                    } else {
-                        try {
-                            empfaenger.empfangeFertig(Protokoll.leseUpdateFertig(paket.nutzdaten()));
-                        } catch (Exception e) {
-                            LOG.debug("Update-Fertig fehlgeschlagen.", e);
-                        }
-                    }
-                }
+                case Protokoll.MODELL_META, Protokoll.MODELL_BLOCK, Protokoll.MODELL_FERTIG,
+                        Protokoll.TEXT_META, Protokoll.TEXT_BLOCK, Protokoll.TEXT_FERTIG ->
+                        empfangeDatei(paket, eingang);
+                case Protokoll.UPDATE_META, Protokoll.UPDATE_BLOCK, Protokoll.UPDATE_FERTIG ->
+                        empfangeUpdate(paket, eingang);
                 default -> LOG.debug("Unbekannter Proxy-Typ {} ignoriert.", paket.typ());
             }
         } catch (Exception e) {
             LOG.debug("Proxy-Nachricht konnte nicht verarbeitet werden.", e);
         }
+    }
+
+    private void empfangeDatei(Protokoll.Paket paket, Object bindung) throws java.io.IOException {
+        synchronized (dateiEmpfang) {
+            if (bindung == null || bindung != transportSitzung()) { return; }
+            var modell = modellEmpfaenger;
+            var text = textEmpfaenger;
+            if (dateiSitzung != bindung) {
+                if (modell != null) { modell.abbrechen(); }
+                if (text != null) { text.abbrechen(); }
+                dateiSitzung = bindung;
+            }
+            var in = paket.nutzdaten();
+            switch (paket.typ()) {
+                case Protokoll.MODELL_META -> {
+                    if (modell != null) { modell.empfangeMeta(Protokoll.leseModellMeta(in)); }
+                }
+                case Protokoll.MODELL_BLOCK -> {
+                    if (modell != null) { modell.empfangeBlock(Protokoll.leseModellBlock(in)); }
+                }
+                case Protokoll.MODELL_FERTIG -> {
+                    if (modell != null) { modell.empfangeFertig(Protokoll.leseModellFertig(in)); }
+                }
+                case Protokoll.TEXT_META -> {
+                    if (text != null) { text.empfangeMeta(Protokoll.leseTextMeta(in)); }
+                }
+                case Protokoll.TEXT_BLOCK -> {
+                    if (text != null) { text.empfangeBlock(Protokoll.leseTextBlock(in)); }
+                }
+                case Protokoll.TEXT_FERTIG -> {
+                    if (text != null) { text.empfangeFertig(Protokoll.leseTextFertig(in)); }
+                }
+                default -> throw new java.io.IOException("Unbekannter Dateityp.");
+            }
+        }
+    }
+    private void empfangeUpdate(Protokoll.Paket paket, Object bindung) throws java.io.IOException {
+        if (bindung != transportSitzung()) {
+            return;
+        }
+        var empfaenger = updateEmpfaenger;
+        var in = paket.nutzdaten();
+        if (paket.typ() == Protokoll.UPDATE_META) {
+            var meta = Protokoll.leseUpdateMeta(in);
+            var id = UpdateTransfer.liesAnhang(in);
+            var antwort = updateAntwort(bindung, id);
+            if (empfaenger == null) {
+                antwort.quittung(meta.variante(), meta.version(), false);
+            } else {
+                empfaenger.empfangeMeta(meta, id, bindung, antwort);
+            }
+        } else if (empfaenger != null) {
+            if (paket.typ() == Protokoll.UPDATE_BLOCK) {
+                var block = Protokoll.leseUpdateBlock(in);
+                empfaenger.empfangeBlock(block, UpdateTransfer.liesAnhang(in), bindung);
+            } else {
+                var fertig = Protokoll.leseUpdateFertig(in);
+                empfaenger.empfangeFertig(fertig, UpdateTransfer.liesAnhang(in), bindung);
+            }
+        }
+    }
+
+    private JarEmpfaenger.Rueckmeldung updateAntwort(Object bindung, UpdateTransfer id) {
+        return new JarEmpfaenger.Rueckmeldung() {
+            @Override
+            public void quittung(String v, String version, boolean erfolg) {
+                if (bindung != transportSitzung()) {
+                    return;
+                }
+                try {
+                    byte[] paket = Protokoll.updateQuittung(new Protokoll.UpdateQuittung(v, version, erfolg));
+                    if (!sendeAnProxyInSitzung(bindung, id == null ? paket : id.ergaenze(paket))) {
+                        LOG.warn("Update-Quittung für {} konnte nicht gesendet werden.", version);
+                    }
+                } catch (java.io.IOException | RuntimeException e) {
+                    LOG.warn("Update-Quittung für {} fehlgeschlagen.", version, e);
+                }
+            }
+
+            @Override
+            public void standMelden() {
+                try {
+                    sendeAnProxyInSitzung(bindung, Protokoll.updateStand(
+                            aktuellerUpdateStand()));
+                } catch (java.io.IOException | RuntimeException e) {
+                    LOG.debug("Update-Stand konnte nicht gesendet werden.", e);
+                }
+            }
+        };
     }
 
     byte[] sequenzGeprueft(byte[] klar) throws java.io.IOException {
@@ -1043,9 +974,13 @@ public final class KanalClient implements PluginMessageListener {
         if (rahmen.sequenz() > 0 && rahmen.paket().length > 0
                 && (rahmen.paket()[0] & 0xFF) == Protokoll.HELLO_ACK) {
             var ack = Protokoll.leseHelloAckMitName(Protokoll.paket(rahmen.paket()).nutzdaten());
-            if (!offeneHelloSession.isEmpty() && offeneHelloSession.equals(ack.sessionId())
-                    && ack.proxyVersion() >= Protokoll.MIN_VERSION && ack.proxyVersion() <= Protokoll.VERSION) {
+            if (!offeneHelloSession.equals(ack.sessionId())) {
+                return null;
+            }
+            if (!offeneHelloSession.isEmpty() && ack.proxyVersion() >= Protokoll.MIN_VERSION
+                    && ack.proxyVersion() <= Protokoll.VERSION) {
                 offeneHelloSession = "";
+                helloFrist = 0;
                 empfangsPruefer.zuruecksetzen();
             }
         }

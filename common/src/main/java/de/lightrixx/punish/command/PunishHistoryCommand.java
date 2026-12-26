@@ -137,7 +137,8 @@ public final class PunishHistoryCommand extends PunishCommand {
         if (filter == null) {
             return true;
         }
-        return ServerScope.ausSpeicherwert(eintragScope).speicherwert().equals(filter);
+        return !HistoryEntry.OHNE_GELTUNGSBEREICH.equals(eintragScope)
+                && ServerScope.ausSpeicherwert(eintragScope).speicherwert().equals(filter);
     }
 
     private void spielerAnsicht(BefehlsSender sender, PunishmentsQuery query, UUID zielUuid, String zielName,
@@ -161,6 +162,12 @@ public final class PunishHistoryCommand extends PunishCommand {
     private void serverUebersicht(BefehlsSender sender, PunishmentsQuery query, String scopeFilter) {
         int seitenGroesse = Math.max(1, configManager.historyEintraegeProSeite());
         PunishmentsFilter filter = query.filter();
+        if (filter == PunishmentsFilter.ALL && scopeFilter == null) {
+            var seite = historyService.findeServerHistorySeite(query.seite(), seitenGroesse, HISTORY_FETCH_LIMIT);
+            sendeSeite(sender, query, "Server", "server", null, seite.eintraege(),
+                    seite.anzahl(), seite.seite(), seite.seiten());
+            return;
+        }
 
         List<HistoryEntry> verlauf = historyService.findeServerHistory(HISTORY_FETCH_LIMIT).stream()
                 .filter(e -> e != null && filter.passt(e.typ()))
@@ -180,7 +187,11 @@ public final class PunishHistoryCommand extends PunishCommand {
         int von = (seite - 1) * sichereGroesse;
         int bis = Math.min(von + sichereGroesse, verlauf.size());
         List<HistoryEntry> seitenEintraege = von < bis ? verlauf.subList(von, bis) : List.of();
+        sendeSeite(sender, query, zielName, spielerToken, scopeFilter, seitenEintraege, verlauf.size(), seite, seiten);
+    }
 
+    private void sendeSeite(BefehlsSender sender, PunishmentsQuery query, String zielName, String spielerToken,
+                             String scopeFilter, List<HistoryEntry> seitenEintraege, int anzahl, int seite, int seiten) {
         List<Component> zeilen = new ArrayList<>();
         zeilen.add(messageService.komponente(MessageKeys.PUNISH_HISTORY_KOPF, Map.of(
                 "ziel", zielName,
@@ -189,7 +200,7 @@ public final class PunishHistoryCommand extends PunishCommand {
                 "seiten", String.valueOf(seiten))));
 
         zeilen.add(messageService.komponenteOhnePraefix(MessageKeys.PUNISH_HISTORY_VERLAUF_KOPF, Map.of(
-                "anzahl", String.valueOf(verlauf.size()),
+                "anzahl", String.valueOf(anzahl),
                 "seite", String.valueOf(seite),
                 "seiten", String.valueOf(seiten))));
         if (seitenEintraege.isEmpty()) {
@@ -231,13 +242,13 @@ public final class PunishHistoryCommand extends PunishCommand {
     private Component baueVerlaufZeile(BefehlsSender sender, HistoryEntry eintrag, long jetzt) {
         Map<String, String> ph = new HashMap<>();
         ph.put("id", String.valueOf(eintrag.id()));
-        ph.put("typ", eintrag.typ().anzeigename() + " [" + eintrag.scope() + "]");
+        ph.put("typ", eintrag.typ().anzeigename() + " [" + eintrag.scopeAnzeige() + "]");
         ph.put("ziel", eintrag.ziel());
         ph.put("ausfuehrer", eintrag.ausfuehrer());
         ph.put("grund", ScopeParser.saeubereGrund(eintrag.grund(), bekannteServer()));
         ph.put("datum", ZeitFormat.formatZeitpunkt(eintrag.zeitstempel()));
         ph.put("ablauf", eintrag.ablauf() != null ? ZeitFormat.formatZeitpunkt(eintrag.ablauf()) : "");
-        ph.put("scope", eintrag.scope());
+        ph.put("scope", eintrag.scopeAnzeige());
         ph.put("herkunft", eintrag.herkunft());
         Component zeile = messageService.komponenteOhnePraefix(MessageKeys.HISTORY_EINTRAG, ph);
         Component hover = messageService.komponenteOhnePraefix(MessageKeys.HISTORY_HOVER, ph);

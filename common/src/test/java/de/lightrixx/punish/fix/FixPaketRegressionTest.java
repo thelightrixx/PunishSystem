@@ -12,7 +12,6 @@ import de.lightrixx.punish.hook.LuckPermsZugang;
 import de.lightrixx.punish.model.CachedPlayer;
 import de.lightrixx.punish.service.IpSchutzHelper;
 import de.lightrixx.punish.service.ProtectionService;
-import de.lightrixx.punish.service.WarnService;
 import de.lightrixx.punish.storage.IoExecutor;
 import de.lightrixx.punish.storage.PlayerCache;
 import de.lightrixx.punish.storage.WarnRepository;
@@ -115,6 +114,31 @@ class FixPaketRegressionTest {
     }
 
     @Test
+    void rangvergleichBeachtetOfflineBuendelUndUnbekannteGewichte() {
+        var team = UUID.randomUUID();
+        var ziel = UUID.randomUUID();
+        RangBuendel.ladenGewichte(Map.of("leitung", 90, "team", 10));
+        var online = mock(SpielerVerzeichnis.class);
+        when(online.onlineSpieler(team)).thenReturn(Optional.of(new OnlineSpieler(team, "Team", "unbekannt", false)));
+        when(online.hatRecht(team, "punish.team")).thenReturn(true);
+        var offline = mock(OfflineVerzeichnis.class);
+        when(offline.findeNachUuid(ziel)).thenReturn(Optional.of(
+                new OfflineVerzeichnis.ExternSpieler(ziel, "Leitung", true, false, 1L, true, false)));
+        var lp = mock(LuckPermsZugang.class);
+        when(lp.isAvailable()).thenReturn(true);
+        when(lp.offlineStatusFuerMehrere(eq(ziel), any())).thenAnswer(a ->
+                a.<List<String>>getArgument(1).stream().map(k -> k.equals("punish.leitung")
+                        ? LuckPermsZugang.OfflineStatus.GESCHUETZT : LuckPermsZugang.OfflineStatus.NICHT_GESCHUETZT).toList());
+        var schutz = new ProtectionService(online, offline, lp);
+        assertTrue(schutz.istRanghoeher(team, ziel));
+        assertFalse(schutz.istRanghoeher(ziel, team));
+        when(lp.isAvailable()).thenReturn(false);
+        assertTrue(schutz.istRanghoeher(team, ziel));
+        schutz.setFailClosed(false);
+        assertFalse(schutz.istRanghoeher(team, ziel));
+    }
+
+    @Test
     void a007_rangGewichteAusBuendel() {
         RangBuendel.ladenGewichte(Map.of("moderator", 50));
         assertEquals(50, RangBuendel.gewichtFuerGruppe("moderator"));
@@ -172,21 +196,32 @@ class FixPaketRegressionTest {
     }
 
     // A-015 Eskalations-Cap zählt und warnt
-    @Test
-    void a015_capZaehltVerworfen() throws Exception {
-        WarnRepository repo = mock(WarnRepository.class);
-        WarnService service = new WarnService(repo);
-        var methode = WarnService.class.getDeclaredMethod("merkeAusstehende", UUID.class, int.class,
-                de.lightrixx.punish.model.VerstossStufe.class);
-        methode.setAccessible(true);
-        for (int i = 0; i < 1000; i++) {
-            methode.invoke(service, UUID.randomUUID(), 3, de.lightrixx.punish.model.VerstossStufe.LOW);
-        }
-        assertEquals(0, service.anzahlVerworfenerEskalationen());
-        methode.invoke(service, UUID.randomUUID(), 3, de.lightrixx.punish.model.VerstossStufe.LOW);
-        assertEquals(1, service.anzahlVerworfenerEskalationen());
-        methode.invoke(service, UUID.randomUUID(), 3, de.lightrixx.punish.model.VerstossStufe.LOW);
-        assertEquals(2, service.anzahlVerworfenerEskalationen());
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void a015_nurAktiveVormerkungenBelegenPlaetze(boolean abgelaufen,
+                                                   @org.junit.jupiter.api.io.TempDir File daten) {
+        var yaml = new MerkenderSpeicher();
+        var repo = new WarnRepository(daten, yaml, mock(IoExecutor.class));
+        long zeit = System.currentTimeMillis() - (abgelaufen ? TimeUnit.HOURS.toMillis(2) : 0L);
+        var offen = new de.lightrixx.punish.model.WarnRecord.Vormerkung(
+                1, de.lightrixx.punish.model.VerstossStufe.LOW, false, "Spam");
+        var eintraege = java.util.stream.IntStream.rangeClosed(1, 1000)
+                .mapToObj(i -> new de.lightrixx.punish.model.WarnRecord(i, "Alt", "Spam", "Mod", zeit, offen))
+                .toList();
+        var vorher = UUID.randomUUID();
+        var ordner = new File(daten, "warns");
+        assertTrue(ordner.mkdir());
+        var datei = new File(ordner, vorher + ".yml");
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> { assertTrue(datei.createNewFile()); });
+        yaml.speichern(Map.of("warns", eintraege.stream().map(w -> Map.of("nummer", w.nummer(),
+                "spieler-name", w.spielerName(), "grund", w.grund(), "ausfuehrer", w.ausfuehrer(),
+                "erstellt-am", zeit, "eskalation", "1:LOW:false:Spam")).toList()), datei);
+        repo.laden();
+        assertEquals(1000, repo.anzahl(vorher));
+        var ziel = UUID.randomUUID();
+        var warn = repo.hinzufuegen(ziel, "Neu", "Spam", "Mod");
+        assertEquals(abgelaufen, repo.vormerken(ziel, warn, offen));
+        assertEquals(abgelaufen, repo.finden(ziel).getFirst().vormerkung() != null);
     }
 
     // A-016 IP-Retention
@@ -357,8 +392,9 @@ class FixPaketRegressionTest {
         var scope = de.lightrixx.punish.model.ServerScope.global();
         when(ban.finden(uuid, scope)).thenReturn(Optional.of(new de.lightrixx.punish.model.BanRecord(
                 uuid, "Steve", "Auto", "System", 1L, System.currentTimeMillis() + 60_000L, true, scope)));
-        when(ban.entbannen(eq(uuid), eq("Steve"), any(), eq(scope), any(), any(Boolean.class)))
-                .thenReturn(true);
+        var erwartet = ban.finden(uuid, scope).orElseThrow();
+        when(ban.aufheben(eq(erwartet), eq("Steve"), any(), any(), eq(false), any()))
+                .thenReturn(Optional.of(erwartet));
         var config = mock(Konfiguration.class);
         when(config.standardScope()).thenReturn(scope);
         var befehl = new de.lightrixx.punish.command.PardonCommand(mock(de.lightrixx.punish.service.MessageService.class),
@@ -369,8 +405,8 @@ class FixPaketRegressionTest {
         var sender = mock(BefehlsSender.class);
         when(sender.name()).thenReturn("Mod");
         befehl.ausfuehren(sender, new String[]{"Steve", "--global"});
-        org.mockito.Mockito.verify(ban).entbannen(eq(uuid), eq("Steve"), any(), eq(scope), any(), eq(false));
-        org.mockito.Mockito.verify(verstoesse, org.mockito.Mockito.never()).autoBannErneutPruefen(any(), any(), any());
+        org.mockito.Mockito.verify(ban).aufheben(eq(erwartet), eq("Steve"), any(), any(), eq(false), eq(verstoesse));
+        org.mockito.Mockito.verifyNoInteractions(verstoesse);
     }
     @Test
     void ipStrafeTrenntNurSpielerImScopeAuchBeiGleicherIp() {

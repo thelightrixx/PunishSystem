@@ -244,6 +244,7 @@ class MysqlBanRepositoryTest {
     @Test
     void dauerhafterBannUeberholtKeinenVorherigenPardon() throws Exception {
         var loeschen = mock(PreparedStatement.class);
+        when(loeschen.executeUpdate()).thenReturn(1);
         when(verbindung.prepareStatement(anyString())).thenAnswer(inv ->
                 inv.<String>getArgument(0).startsWith("DELETE") ? loeschen : prepared);
         var repository = new BanRepository(mysql, io);
@@ -286,6 +287,7 @@ class MysqlBanRepositoryTest {
 
     @Test
     void commitAbbruchWirdZurueckgerolltUndVorAufhebungWiederholt() throws Exception {
+        when(prepared.executeUpdate()).thenReturn(1);
         var commits = new java.util.concurrent.atomic.AtomicInteger();
         org.mockito.Mockito.doAnswer(inv -> {
             if (commits.incrementAndGet() == 1) {

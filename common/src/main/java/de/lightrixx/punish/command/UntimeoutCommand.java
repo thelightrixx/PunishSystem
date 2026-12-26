@@ -102,7 +102,7 @@ public final class UntimeoutCommand extends PunishCommand {
             List<String> imTimeout = timeoutService.findeAktiveTimeoutsFuerTab().stream()
                     .map(de.lightrixx.punish.model.TimeoutRecord::spielerName)
                     .toList();
-            return filtere(aktiveStrafNamen(50, imTimeout), args[0]);
+            return aktiveStrafNamen(50, filtere(new java.util.ArrayList<>(imTimeout), args[0]));
         }
         return List.of();
     }

@@ -116,6 +116,9 @@ class MysqlSchemaTest {
      * wenn diese null ist (frische Installation).
      */
     private static void mitMetaTabelle(Connection verbindung, String vorhandeneVersion) throws Exception {
+        ResultSet spalten = mock(ResultSet.class);
+        when(verbindung.createStatement().executeQuery(anyString())).thenReturn(spalten);
+        when(spalten.next()).thenReturn(true);
         PreparedStatement select = mock(PreparedStatement.class);
         ResultSet ergebnis = mock(ResultSet.class);
         PreparedStatement upsert = mock(PreparedStatement.class);

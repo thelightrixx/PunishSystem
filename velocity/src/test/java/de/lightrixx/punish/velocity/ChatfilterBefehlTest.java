@@ -44,6 +44,8 @@ class ChatfilterBefehlTest {
         sender = Mockito.mock(BefehlsSender.class);
         uuid = UUID.randomUUID();
         when(sender.istSpieler()).thenReturn(true);
+        when(sender.hatRecht("punish.chatfilter")).thenReturn(true);
+        when(sender.hatRecht("punish.chatfilter.sync")).thenReturn(true);
         when(sender.spielerUuid()).thenReturn(uuid);
         befehl = new ChatfilterBefehl(messageService, config, protection, playerCache,
                 planer, verzeichnis, proxy);
@@ -97,24 +99,26 @@ class ChatfilterBefehlTest {
     void add_ungueltig_abgewiesen() {
         befehl.ausfuehren(sender, new String[]{"add", "x"});
         verify(messageService).senden(sender, MessageKeys.CHATFILTER_WORT_UNGUELTIG);
-        verify(kanal, never()).textWortHinzufuegen(anyString());
+        verify(kanal, never()).textWortBearbeiten(anyString(), eq(true));
     }
 
     @Test
     void add_gueltig_zentralAnAlleServer() {
-        when(kanal.textWortHinzufuegen("hurensohn")).thenReturn(true);
+        when(kanal.textWortBearbeiten("hurensohn", true)).thenReturn(
+                new TextVerteilung.WortAenderung(TextVerteilung.WortStatus.GESPEICHERT, 1, true));
         befehl.ausfuehren(sender, new String[]{"add", "HurenS0hn"});
-        verify(kanal).textWortHinzufuegen("hurensohn");
-        verify(messageService).senden(eq(sender), eq(MessageKeys.CHATFILTER_ADD_ERFOLG), anyMap());
+        verify(kanal).textWortBearbeiten("hurensohn", true);
+        verify(messageService).senden(eq(sender), eq(MessageKeys.CHATFILTER_WORT_GESPEICHERT), anyMap());
     }
 
     @Test
     void add_konsole_zentralErlaubt() {
         when(sender.istSpieler()).thenReturn(false);
-        when(kanal.textWortHinzufuegen("hurensohn")).thenReturn(true);
+        when(kanal.textWortBearbeiten("hurensohn", true)).thenReturn(
+                new TextVerteilung.WortAenderung(TextVerteilung.WortStatus.GESPEICHERT, 1, true));
         befehl.ausfuehren(sender, new String[]{"add", "hurensohn"});
-        verify(kanal).textWortHinzufuegen("hurensohn");
-        verify(messageService).senden(eq(sender), eq(MessageKeys.CHATFILTER_ADD_ERFOLG), anyMap());
+        verify(kanal).textWortBearbeiten("hurensohn", true);
+        verify(messageService).senden(eq(sender), eq(MessageKeys.CHATFILTER_WORT_GESPEICHERT), anyMap());
     }
 
     @Test
@@ -135,14 +139,15 @@ class ChatfilterBefehlTest {
         when(kanal.modellSyncAnAlle()).thenReturn(true);
         befehl.ausfuehren(sender, new String[]{"sync"});
         verify(kanal).modellSyncAnAlle();
-        verify(messageService).senden(sender, MessageKeys.CHATFILTER_SYNC_START);
+        verify(messageService).senden(sender, MessageKeys.CHATFILTER_SYNC_STAND,
+                java.util.Map.of("modell", "angefordert", "texte", "nicht gestartet"));
     }
 
     @Test
     void sync_inaktiv_meldetAus() {
         when(kanal.modellSyncAnAlle()).thenReturn(false);
         befehl.ausfuehren(sender, new String[]{"sync"});
-        verify(messageService).senden(sender, MessageKeys.CHATFILTER_SYNC_AUS);
+        verify(messageService).senden(sender, MessageKeys.CHATFILTER_SYNC_FEHLT);
     }
 
     @Test
@@ -162,15 +167,17 @@ class ChatfilterBefehlTest {
 
     @Test
     void remove_entferntWort() {
-        when(kanal.textWortEntfernen("worta")).thenReturn(true);
+        when(kanal.textWortBearbeiten("worta", false)).thenReturn(
+                new TextVerteilung.WortAenderung(TextVerteilung.WortStatus.GESPEICHERT, 1, true));
         befehl.ausfuehren(sender, new String[]{"remove", "WortA"});
-        verify(kanal).textWortEntfernen("worta");
-        verify(messageService).senden(eq(sender), eq(MessageKeys.CHATFILTER_REMOVE_ERFOLG), anyMap());
+        verify(kanal).textWortBearbeiten("worta", false);
+        verify(messageService).senden(eq(sender), eq(MessageKeys.CHATFILTER_WORT_GESPEICHERT), anyMap());
     }
 
     @Test
     void remove_unbekannt_meldetNichtGefunden() {
-        when(kanal.textWortEntfernen("worta")).thenReturn(false);
+        when(kanal.textWortBearbeiten("worta", false)).thenReturn(
+                new TextVerteilung.WortAenderung(TextVerteilung.WortStatus.NICHT_GEFUNDEN, 0, false));
         befehl.ausfuehren(sender, new String[]{"remove", "wortA"});
         verify(messageService).senden(eq(sender), eq(MessageKeys.CHATFILTER_REMOVE_NICHT_GEFUNDEN), anyMap());
     }
@@ -194,5 +201,20 @@ class ChatfilterBefehlTest {
         when(kanal.textWoerter()).thenReturn(java.util.List.of("wortA", "wortB"));
         var vorschlaege = befehl.vervollstaendigen(sender, new String[]{"remove", "wort"});
         assertEquals(java.util.List.of("wortA", "wortB"), vorschlaege);
+    }
+    @Test
+    void fehlerDerWortlisteIstKeinSauberesTestergebnis() {
+        when(kanal.textWoerter()).thenThrow(new IllegalStateException("Fehler beim Lesen"));
+        befehl.ausfuehren(sender, new String[]{"test", "Eintrag"});
+        verify(messageService).senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+        verify(messageService, never()).senden(eq(sender), eq(MessageKeys.CHATFILTER_TEST_SAUBER), anyMap());
+    }
+
+    @Test
+    void nurTexteGestartet() {
+        when(kanal.textSyncAnAlle()).thenReturn(true);
+        befehl.ausfuehren(sender, new String[]{"sync"});
+        verify(messageService).senden(sender, MessageKeys.CHATFILTER_SYNC_STAND,
+                java.util.Map.of("modell", "nicht gestartet", "texte", "angefordert"));
     }
 }

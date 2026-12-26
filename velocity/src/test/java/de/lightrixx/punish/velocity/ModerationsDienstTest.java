@@ -3,6 +3,8 @@ package de.lightrixx.punish.velocity;
 import de.lightrixx.punish.model.HistoryEntry;
 import de.lightrixx.punish.model.HistoryType;
 import de.lightrixx.punish.model.ReportRecord;
+import de.lightrixx.punish.service.ReportService;
+import de.lightrixx.punish.storage.ReportRepository;
 import de.lightrixx.punish.model.ReportStatus;
 import de.lightrixx.punish.net.Protokoll;
 import de.lightrixx.punish.storage.IoExecutor;
@@ -192,5 +194,102 @@ class ModerationsDienstTest {
         assertTrue(dienst.fall(f.id()).geschlossen());
         assertEquals("KORREKTUR", dienst.fall(f.id()).eintraege().getLast().typ());
         assertEquals(12, dienst.fall(f.id()).eintraege().getLast().referenz());
+    }
+
+    private ReportService reports() {
+        var reports = new ReportService(new ReportRepository(ordner, new SnakeYamlSpeicher(), io), config);
+        reports.beobachterHinzufuegen(dienst::report);
+        return reports;
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {129, 255, 256, 257})
+    void reportUndFallNutzenDieselbeUnicodeGrenze(int anzahl) {
+        String grund = "🙂".repeat(anzahl);
+        var ergebnis = reports().melden(uuid, "Spieler", UUID.randomUUID(), "Melder", grund, "lobby");
+        assertTrue(ergebnis.erfolg());
+        assertEquals("🙂".repeat(Math.min(256, anzahl)), ergebnis.report().grund());
+        assertEquals(ergebnis.report().grund(), dienst.faelle(uuid).getFirst().titel());
+    }
+
+    @Test
+    void uebernahmeUndFreigabeErreichenAuchGeschlosseneZweitakte() {
+        when(config.reportUebernahmeTimeoutMinuten()).thenReturn(1L);
+        var reports = reports();
+        var id = reports.melden(uuid, "Spieler", UUID.randomUUID(), "Melder", "Spam", "lobby").report().id();
+        var fall = dienst.erstellen(uuid, "Spieler", "Weitere Prüfung", "Team");
+        dienst.eintrag(fall.id(), "Team", "REPORT", id, "Kopie");
+        dienst.schliessen(fall.id(), true, "Team");
+        reports.schliessen(id, ReportStatus.ANGENOMMEN, "Mod", "Prüfe");
+        reports.wartung(System.currentTimeMillis() + 61_000L);
+        var neu = neuerDienst();
+        neu.laden();
+        assertEquals(2, neu.faelle(uuid).size());
+        for (var akte : neu.faelle(uuid)) {
+            var status = akte.eintraege().stream().filter(e -> e.typ().equals("REPORT-STATUS")).toList();
+            assertEquals(2, status.size());
+            assertTrue(status.getFirst().text().contains("ANGENOMMEN"));
+            assertTrue(status.getLast().text().contains("OFFEN"));
+        }
+    }
+
+    @Test
+    void spaeteMeldungUndWiederholungVerdraengenDenAbschlussNicht() {
+        var offen = new ReportRepository(ordner, new SnakeYamlSpeicher(), io)
+                .hinzufuegen(uuid, "Spieler", UUID.randomUUID(), "Melder", "Grund", "lobby");
+        var fertig = offen.mitStatus(ReportStatus.ERLEDIGT, "Team", "Geprüft");
+        dienst.report(fertig);
+        var neu = neuerDienst();
+        neu.laden();
+        neu.report(offen);
+        neu.report(fertig);
+        var eintraege = neu.faelle(uuid).getFirst().eintraege();
+        assertTrue(eintraege.getLast().text().contains("ERLEDIGT"));
+        assertEquals(1, eintraege.stream().filter(e -> e.typ().equals("REPORT-STATUS")).count());
+    }
+
+    @Test
+    void vollstaendigeAkteErlaubtKeinenWeiterenStatus() {
+        var fall = dienst.erstellen(uuid, "Spieler", "Voll", "Mod");
+        dienst.bestaetigt(() -> {
+            for (int i = 1; i < 500; i++) {
+                dienst.eintrag(fall.id(), "Mod", "NOTIZ", 0, "Nr. " + i);
+            }
+            return null;
+        });
+        assertThrows(IllegalStateException.class, () -> dienst.schliessen(fall.id(), true, "Mod"));
+        assertFalse(dienst.fall(fall.id()).geschlossen());
+        assertEquals(500, dienst.fall(fall.id()).eintraege().size());
+    }
+
+    @Test
+    void gescheiterteFallanlageWirdNachNeustartGenauEinmalNachgeholt() {
+        var repo = new ReportRepository(ordner, new SnakeYamlSpeicher(), io);
+        var reports = new ReportService(repo, config);
+        reports.verbindeFaelle(r -> { throw new IllegalStateException("Speicher blockiert"); }, Map.of());
+        var id = reports.melden(uuid, "Spieler", UUID.randomUUID(), "M", "Text", "lobby").report().id();
+        assertTrue(reports.fallAusstehend(id));
+        var frisch = new ReportRepository(ordner, new SnakeYamlSpeicher(), io);
+        frisch.laden();
+        var neu = new ReportService(frisch, config);
+        neu.verbindeFaelle(dienst::report, dienst.reportRevisionen());
+        assertFalse(neu.fallAusstehend(id));
+        neu.verbindeFaelle(dienst::report, dienst.reportRevisionen());
+        assertEquals(1, dienst.faelle(uuid).size());
+        assertEquals(2, dienst.faelle(uuid).getFirst().eintraege().size());
+    }
+
+    @Test
+    void korrigierteFolgeaktionBleibtNachNeustartErledigt() {
+        var p = dienst.treffer(uuid, "Spieler", treffer(false));
+        dienst.aktion(p.id(), 1, 60_000L, List.of(p.id()), Map.of("warn-nummer", 1), List.of(history(4)));
+        dienst.pruefen(p.id(), ModerationsDienst.PruefStatus.FEHLALARM, "Mod");
+        var vorher = dienst.pruefung(p.id());
+        assertTrue(dienst.korrekturNoetig(vorher, vorher.aktionen().getFirst()));
+        dienst.korrekturErledigt(p.id(), 4);
+        var neu = neuerDienst();
+        neu.laden();
+        var nachher = neu.pruefung(p.id());
+        assertFalse(neu.korrekturNoetig(nachher, nachher.aktionen().getFirst()));
     }
 }

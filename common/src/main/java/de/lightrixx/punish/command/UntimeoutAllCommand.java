@@ -51,25 +51,37 @@ public final class UntimeoutAllCommand extends PunishCommand {
         }
         boolean silent = silentAuswerten(sender, scope);
         String[] bereinigt = scope.bereinigteArgs();
-        int grundStartIndex;
-        if (configManager.bestaetigungUntimeoutAll()) {
-            if (bereinigt.length < 1 || !BESTAETIGUNGS_ARGUMENT.equalsIgnoreCase(bereinigt[0])) {
-
-                sendeBestaetigung(sender, args);
-                return;
-            }
-            grundStartIndex = 1;
-        } else {
-            grundStartIndex = 0;
-        }
+        boolean pflicht = configManager.bestaetigungUntimeoutAll();
+        boolean bestaetigt = pflicht && bereinigt.length > 0 && BESTAETIGUNGS_ARGUMENT.equalsIgnoreCase(bereinigt[0]);
+        int grundStartIndex = bestaetigt ? 1 : 0;
 
         String grund = grundAusArgumentenOhneStandard(bereinigt, grundStartIndex);
         if (grund.isBlank()) {
             grund = configManager.standardGrund(MessageKeys.DEFAULT_TIMEOUT_GRUND);
         }
         de.lightrixx.punish.model.ServerScope filter = scope.hatteFlag() ? scope.scope() : null;
-        int anzahl = timeoutService.timeoutAufhebenAlle(grund, ausfuehrerName(sender), herkunftVon(sender), filter,
-                silent);
+        int anzahl;
+        if (pflicht) {
+            String grundAuswahl = grund;
+            var umfang = new java.util.concurrent.atomic.AtomicInteger();
+            var ergebnis = timeoutService.timeoutAufhebenAlle(grund, ausfuehrerName(sender), herkunftVon(sender),
+                    filter, silent, eintraege -> {
+                        umfang.set(eintraege.size());
+                        return massenOhneDauerFreigegeben(sender, bereinigt, filter, silent, grundAuswahl, eintraege);
+                    });
+            if (ergebnis.isEmpty()) {
+                if (bestaetigt) {
+                    messageService.senden(sender, MessageKeys.BESTAETIGUNG_NEU);
+                } else {
+                    sendeBestaetigung(sender, args, umfang.get());
+                }
+                return;
+            }
+            anzahl = ergebnis.getAsInt();
+        } else {
+            anzahl = timeoutService.timeoutAufhebenAlle(grund, ausfuehrerName(sender), herkunftVon(sender),
+                    filter, silent);
+        }
         messageService.senden(sender, MessageKeys.BESTAETIGUNG_ERFOLGREICH, Map.of("anzahl", String.valueOf(anzahl)));
     }
 
@@ -113,12 +125,14 @@ public final class UntimeoutAllCommand extends PunishCommand {
         return List.of();
     }
 
-    private void sendeBestaetigung(BefehlsSender sender, String[] args) {
+    private void sendeBestaetigung(BefehlsSender sender, String[] args, int anzahl) {
         String befehl = baueBestaetigungsBefehl(args);
         Component hinweis = messageService.komponente(MessageKeys.BESTAETIGUNG_NOETIG, Map.of());
         Component klickbar = Component.text(befehl, NamedTextColor.WHITE)
                 .clickEvent(ClickEvent.suggestCommand(befehl));
-        messageService.sendeKomponente(sender, hinweis.append(Component.newline()).append(klickbar));
+        messageService.sendeKomponente(sender, hinweis.append(Component.newline())
+                .append(Component.text("Passende Einträge: " + anzahl, NamedTextColor.YELLOW))
+                .append(Component.newline()).append(klickbar));
     }
 
     private String baueBestaetigungsBefehl(String[] args) {

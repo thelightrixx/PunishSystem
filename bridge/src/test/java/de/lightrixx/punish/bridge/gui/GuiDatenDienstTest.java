@@ -43,7 +43,7 @@ class GuiDatenDienstTest {
         for (String name : server) {
             zeilen.add(new Protokoll.GuiZeile("SERVER", name, "", "", ""));
         }
-        return new Protokoll.GuiAntwort(7L, true, "Katalog", nummer, seiten, server.size(), zeilen);
+        return new Protokoll.GuiAntwort(7L, true, "Katalog", nummer, seiten, seiten == 2 ? 3 : server.size(), zeilen);
     }
 
     @Test
@@ -72,8 +72,8 @@ class GuiDatenDienstTest {
     void guiNutztProxyRechteAuchOhneLokaleRechte() {
         when(kanal.naechsteGuiId()).thenReturn(7L);
         when(spieler.hasPermission(anyString())).thenReturn(false);
-        when(kanal.frageGuiAn(any(), anyLong())).thenReturn(new Protokoll.GuiAntwort(
-                7L, true, "", 1, 1, 2, List.of(
+        when(kanal.frageGuiAn(any(), anyLong())).thenAnswer(aufruf -> new Protokoll.GuiAntwort(
+                7L, true, ((Protokoll.GuiAnfrage) aufruf.getArgument(0)).filter(), 1, 1, 2, List.of(
                 new Protokoll.GuiZeile("RECHT", "punish.gui", "", "", ""),
                 new Protokoll.GuiZeile("RECHT", "punish.mute", "", "", ""))));
         var rechte = dienst.ladeRechte(spieler.getUniqueId());
@@ -108,12 +108,14 @@ class GuiDatenDienstTest {
         when(kanal.naechsteGuiId()).thenReturn(7L);
         when(spieler.isOnline()).thenReturn(true);
         when(spieler.hasPermission(anyString())).thenReturn(!erlaubt);
-        when(kanal.frageGuiAn(any(), anyLong())).thenReturn(new Protokoll.GuiAntwort(
-                7L, erlaubt, "", 1, 1, 1, erlaubt
+        when(kanal.frageGuiAn(any(), anyLong())).thenAnswer(aufruf -> new Protokoll.GuiAntwort(
+                7L, erlaubt, ((Protokoll.GuiAnfrage) aufruf.getArgument(0)).filter(), 1, 1, 1, erlaubt
                 ? List.of(new Protokoll.GuiZeile("RECHT", "punish.gui", "", "", "")) : List.of()));
         var geoeffnet = new java.util.concurrent.atomic.AtomicBoolean();
         try (var bukkit = Mockito.mockStatic(org.bukkit.Bukkit.class)) {
             bukkit.when(org.bukkit.Bukkit::getScheduler).thenReturn(scheduler);
+            UUID uuid = spieler.getUniqueId();
+            bukkit.when(() -> org.bukkit.Bukkit.getPlayer(uuid)).thenReturn(spieler);
             var manager = new GuiManager(plugin, kanal, config, dienst);
             manager.pruefeRechteUndOeffne(spieler, () -> geoeffnet.set(true));
             manager.pruefeRechteUndOeffne(spieler, () -> fail("Doppelte Anfrage"));
@@ -136,5 +138,35 @@ class GuiDatenDienstTest {
         when(kanal.frageGuiAn(any(), anyLong())).thenReturn(null);
         assertThrows(IllegalStateException.class, () -> dienst.ladeRechte(spieler.getUniqueId()));
         assertFalse(GuiDatenDienst.hatRecht(spieler, "punish.gui"));
+    }
+
+    @Test
+    void unvollstaendigeAntwortNichtMerkenUndSofortNeuVersuchen() {
+        when(kanal.naechsteGuiId()).thenReturn(7L);
+        when(kanal.frageGuiAn(any(), anyLong())).thenReturn(seite(List.of("a", "b"), 1, 2),
+                null, seite(List.of("c"), 1, 1));
+        assertEquals(List.of("lobby"), dienst.katalog(spieler, "ban").server());
+        assertNull(dienst.katalogWennFrisch("ban"));
+        assertEquals(List.of("c"), dienst.katalog(spieler, "ban").server());
+    }
+
+    @Test
+    void reloadVerwirftAuchLaufendenAbruf() {
+        when(kanal.naechsteGuiId()).thenReturn(7L);
+        when(kanal.frageGuiAn(any(), anyLong())).thenAnswer(a -> {
+            dienst.invalideKatalog();
+            return seite(List.of("alt"), 1, 1);
+        });
+        dienst.katalog(spieler);
+        assertNull(dienst.katalogWennFrisch());
+    }
+
+    @Test
+    void keineBeispielserverOderLokaleErgaenzungLeererProxylisten() {
+        when(kanal.naechsteGuiId()).thenReturn(7L);
+        when(kanal.frageGuiAn(any(), anyLong())).thenReturn(seite(List.of(), 1, 1));
+        assertTrue(dienst.katalog(spieler).server().isEmpty());
+        when(config.bekannteServer()).thenReturn(List.of());
+        assertTrue(dienst.katalogLokal().server().isEmpty());
     }
 }

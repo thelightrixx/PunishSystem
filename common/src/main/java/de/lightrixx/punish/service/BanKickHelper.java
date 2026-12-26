@@ -7,9 +7,7 @@ import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.OnlineSpieler;
 import de.lightrixx.punish.core.SpielerVerzeichnis;
 import de.lightrixx.punish.model.IpBanRecord;
-import de.lightrixx.punish.util.MiniMessageUtil;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -26,7 +24,6 @@ public final class BanKickHelper {
     private final Konfiguration configManager;
     private final ProtectionService protectionService;
     private final SpielerVerzeichnis verzeichnis;
-    private final MiniMessage miniMessage = MiniMessageUtil.miniMessage();
 
     public BanKickHelper(AuftragsPlaner taskScheduler,
                          Konfiguration configManager,
@@ -191,14 +188,7 @@ public final class BanKickHelper {
     }
 
     public Component baueScreen(String screenTyp, Map<String, String> platzhalter) {
-        String vorlage = configManager.screen(screenTyp);
-        String ersetzt = MiniMessageUtil.ersetzen(vorlage, platzhalter);
-        try {
-            return miniMessage.deserialize(ersetzt);
-        } catch (Exception e) {
-            LOG.warn("Ungültiges MiniMessage-Format im Screen '{}', nutze Plain-Text-Fallback.", screenTyp, e);
-            return Component.text(ersetzt);
-        }
+        return ScreenTexte.baueScreen(configManager, screenTyp, platzhalter);
     }
 
     public static Map<String, String> platzhalter(String spieler, String ausfuehrer, String grund,

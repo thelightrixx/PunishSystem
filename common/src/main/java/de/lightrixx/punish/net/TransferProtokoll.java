@@ -251,12 +251,24 @@ final class TransferProtokoll {
         return nachricht(UPDATE_STAND, out -> {
             out.writeUTF(stand.version());
             out.writeUTF(stand.variante());
+            if (!"unbekannt".equals(stand.vorgemerkt())) {
+                out.writeUTF(stand.vorgemerkt());
+                out.writeUTF(stand.quelle());
+            }
         });
     }
 
     static UpdateStand leseUpdateStand(DataInput in) throws IOException {
         try {
-            return new UpdateStand(in.readUTF(), in.readUTF());
+            String version = in.readUTF();
+            String variante = in.readUTF();
+            // Alte Gegenstellen senden nur zwei Felder. Der Datenstrom gehört genau einem Paket.
+            if (in instanceof java.io.DataInputStream paket && paket.available() != 0) {
+                var stand = new UpdateStand(version, variante, in.readUTF(), in.readUTF());
+                if (paket.available() != 0) throw new IOException("Überlanger Update-Stand.");
+                return stand;
+            }
+            return new UpdateStand(version, variante);
         } catch (IllegalArgumentException e) {
             throw new IOException("Ungültiger Update-Stand.", e);
         }

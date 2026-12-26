@@ -209,7 +209,8 @@ public final class StrafListener {
     public void setVerpasstNachsendung(VerpassteBroadcastsRepository ablage,
                                        SpielerVerzeichnis verzeichnis,
                                        BroadcastService broadcastService) {
-        nachsendung.setDienste(ablage, verzeichnis, broadcastService);
+        nachsendung.setDienste(ablage, verzeichnis);
+        broadcastService.mitLiveZustellung(nachsendung::sendeLive);
     }
 
     @Subscribe(priority = -32767)
@@ -276,22 +277,21 @@ public final class StrafListener {
             }
             return;
         }
-        long basis = jetzt;
-        try {
-            basis = playerCache.finden(uuid).map(CachedPlayer::zuletztGesehen).orElse(jetzt);
-            if (basis > jetzt) {
-                basis = jetzt;
+        synchronized (nachsendung.sitzungssperre(uuid)) {
+            long basis = jetzt;
+            try {
+                basis = Math.min(jetzt, playerCache.finden(uuid).map(CachedPlayer::zuletztGesehen).orElse(jetzt));
+            } catch (Exception e) {
+                logger.debug("Login-Basis für '{}' fehlgeschlagen, nutze Login-Zeit.", name, e);
             }
-        } catch (Exception e) {
-            logger.debug("Login-Basis für '{}' fehlgeschlagen, nutze Login-Zeit.", name, e);
-        }
-        try {
-            playerCache.aktualisieren(new CachedPlayer(uuid, name, ip, jetzt));
-        } catch (Exception e) {
-            logger.debug("PlayerCache-Update beim Login für '{}' fehlgeschlagen.", name, e);
+            nachsendung.merkeLogin(uuid, spieler, basis, jetzt);
+            try {
+                playerCache.aktualisieren(new CachedPlayer(uuid, name, ip, jetzt));
+            } catch (Exception e) {
+                logger.debug("PlayerCache-Update beim Login für '{}' fehlgeschlagen.", name, e);
+            }
         }
         pruefeAltWache(uuid, name, ip);
-        nachsendung.merkeLogin(uuid, spieler, basis, jetzt);
     }
 
     private void pruefeAltWache(UUID uuid, String name, String ip) {
@@ -442,41 +442,22 @@ public final class StrafListener {
     }
 
     private boolean migriereVorab(UUID uuid, String name, long jetzt) {
-        boolean vollstaendig = true;
-        try {
-            if (banService.findeAbdeckend(uuid, ServerScope.global()).isEmpty()) {
-                var vorab = banService.findeVorabBannNachName(name, uuid);
-                if (vorab.isPresent() && vorab.get().istAktiv(jetzt)) {
-                    banService.migriereVorabBann(vorab.get().spielerUuid(), uuid, name);
-                }
-            }
-        } catch (Exception e) {
-            vollstaendig = false;
-            logger.warn("Vorab-Bann-Migration für '{}' fehlgeschlagen.", name, e);
+        var bann = banService.findeVorabBannNachName(name, uuid).filter(b -> b.istAktiv(jetzt));
+        var mute = muteService.findeVorabMuteNachName(name, uuid).filter(m -> m.istAktiv(jetzt));
+        var timeout = timeoutService.findeVorabTimeoutNachName(name, uuid).filter(t -> t.istAktiv(jetzt));
+        if (bann.isEmpty() && mute.isEmpty() && timeout.isEmpty()) {
+            return true;
         }
-        try {
-            if (muteService.findeAbdeckend(uuid, ServerScope.global()).isEmpty()) {
-                var vorabMute = muteService.findeVorabMuteNachName(name, uuid);
-                if (vorabMute.isPresent() && vorabMute.get().istAktiv(jetzt)) {
-                    muteService.migriereVorabMute(vorabMute.get().spielerUuid(), uuid, name);
-                }
+        // Auch bei abgewiesenem Erstlogin muss die echte UUID für die Aufhebung erreichbar sein.
+        return de.lightrixx.punish.storage.SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> {
+            boolean migriert = bann.flatMap(b -> banService.migriereVorabBann(b.spielerUuid(), uuid, name)).isPresent();
+            migriert |= mute.flatMap(m -> muteService.migriereVorabMute(m.spielerUuid(), uuid, name)).isPresent();
+            migriert |= timeout.flatMap(t -> timeoutService.migriereVorabTimeout(t.spielerUuid(), uuid, name)).isPresent();
+            if (migriert) {
+                playerCache.registriereMigration(uuid, name, jetzt);
             }
-        } catch (Exception e) {
-            vollstaendig = false;
-            logger.warn("Vorab-Mute-Migration für '{}' fehlgeschlagen.", name, e);
-        }
-        try {
-            if (timeoutService.findeAbdeckend(uuid, ServerScope.global()).isEmpty()) {
-                var vorab = timeoutService.findeVorabTimeoutNachName(name, uuid);
-                if (vorab.isPresent() && vorab.get().istAktiv(jetzt)) {
-                    timeoutService.migriereVorabTimeout(vorab.get().spielerUuid(), uuid, name);
-                }
-            }
-        } catch (Exception e) {
-            vollstaendig = false;
-            logger.warn("Vorab-Timeout-Migration für '{}' fehlgeschlagen.", name, e);
-        }
-        return vollstaendig;
+            return true;
+        });
     }
 
     private Component fallbackSperre() {
@@ -845,18 +826,16 @@ public final class StrafListener {
     public void onDisconnect(DisconnectEvent event) {
         Player spieler = event.getPlayer();
         UUID uuid = spieler.getUniqueId();
-        nachsendung.entferneLogin(uuid, spieler);
-        long jetzt = System.currentTimeMillis();
-        try {
-            playerCache.finden(uuid).ifPresent(alt -> {
-                try {
-                    playerCache.aktualisieren(alt.mitZuletztGesehen(jetzt));
-                } catch (Exception e) {
-                    logger.debug("PlayerCache-Nachupdate beim Disconnect fehlgeschlagen.", e);
-                }
-            });
-        } catch (Exception e) {
-            logger.debug("PlayerCache-Lookup beim Disconnect fehlgeschlagen.", e);
+        synchronized (nachsendung.sitzungssperre(uuid)) {
+            long jetzt = System.currentTimeMillis();
+            if (!nachsendung.entferneLogin(uuid, spieler, jetzt)) {
+                return;
+            }
+            try {
+                playerCache.finden(uuid).ifPresent(alt -> playerCache.aktualisieren(alt.mitZuletztGesehen(jetzt)));
+            } catch (Exception e) {
+                logger.debug("PlayerCache-Nachupdate beim Disconnect fehlgeschlagen.", e);
+            }
         }
     }
 
@@ -946,6 +925,7 @@ public final class StrafListener {
     }
 
     void verarbeiteTunnelNachricht(RegisteredServer server, byte[] innen) {
+        Object bindung = kanal.transportSitzung(server);
         byte[] daten = kanal.eingehendPruefen(server, innen);
         if (daten == null || daten.length == 0) {
             return;
@@ -965,6 +945,7 @@ public final class StrafListener {
             switch (paket.typ()) {
                 case Protokoll.HELLO -> {
                     Protokoll.Hello hello = Protokoll.leseHello(paket.nutzdaten());
+                    if (kanal.transportSitzung(server) != bindung) break;
                     kanal.beantworteHello(server, hello.serverName(), hello.protokollVersion(),
                             hello.pluginVersion(), hello.variante(), hello.sessionId(), hello.vollSyncAngefordert());
                 }
@@ -981,12 +962,19 @@ public final class StrafListener {
                         break;
                     }
                     Protokoll.GuiAnfrage anfrage = Protokoll.leseGuiAnfrage(paket.nutzdaten());
-                    if (!trefferGebunden(proxy, server, anfrage.absenderUuid())
-                            || !darfGuiSehen(anfrage.absenderUuid(), anfrage.typ(), anfrage.ziel())) {
+                    var spieler = proxy.getPlayer(anfrage.absenderUuid()).orElse(null);
+                    var verbindung = spieler == null ? null : spieler.getCurrentServer().orElse(null);
+                    java.util.function.BooleanSupplier gebunden = () -> bindung != null && verbindung != null
+                            && kanal.transportSitzung(server) == bindung
+                            && proxy.getPlayer(anfrage.absenderUuid()).orElse(null) == spieler
+                            && spieler.getCurrentServer().orElse(null) == verbindung
+                            && trefferGebunden(proxy, server, anfrage.absenderUuid())
+                            && darfGuiSehen(anfrage.absenderUuid(), anfrage.typ(), anfrage.ziel());
+                    if (!gebunden.getAsBoolean()) {
                         logger.warn("GUI-Anfrage abgewiesen (Recht oder Bridge-Bindung fehlt, Typ={}).",
                                 anfrage.typ());
                         try {
-                            kanal.sendeGuiAntwort(server, Protokoll.guiAntwort(
+                            kanal.sendeAnInSitzung(server, bindung, Protokoll.guiAntwort(
                                     new Protokoll.GuiAntwort(anfrage.requestId(), false,
                                             "Keine Berechtigung.", 1, 1, 0, java.util.List.of())));
                         } catch (Exception e) {
@@ -998,14 +986,17 @@ public final class StrafListener {
                         planer.aufgabeAsync(() -> {
                             Protokoll.GuiAntwort antwort;
                             try {
-                                antwort = guiDienst.beantworte(anfrage);
+                                if (!gebunden.getAsBoolean()) { return; }
+                                antwort = guiDienst.beantworte(anfrage, gebunden, bindung);
                             } catch (Exception e) {
                                 logger.debug("GUI-Anfrage fehlgeschlagen.", e);
                                 antwort = new Protokoll.GuiAntwort(anfrage.requestId(), false,
                                         "Fehler auf dem Proxy.", 1, 1, 0, java.util.List.of());
                             }
                             try {
-                                kanal.sendeGuiAntwort(server, Protokoll.guiAntwort(antwort));
+                                if (gebunden.getAsBoolean()) {
+                                    kanal.sendeAnInSitzung(server, bindung, Protokoll.guiAntwort(antwort));
+                                }
                             } catch (Exception e) {
                                 logger.debug("GUI-Antwort konnte nicht gesendet werden.", e);
                             }
@@ -1157,22 +1148,12 @@ public final class StrafListener {
                     try {
                         Protokoll.UpdateStand stand = Protokoll.leseUpdateStand(paket.nutzdaten());
                         String kanonisch = server.getServerInfo().getName();
-                        kanal.merkeUpdateVersion(kanonisch, stand.version());
-                        kanal.merkeBridgeVariante(kanonisch, stand.variante());
+                        if (bindung == null || kanal.transportSitzung(server) != bindung) { break; }
+                        kanal.merkeStand(server, bindung, stand);
                         UpdateVerteilung verteilung = updateVerteilung;
-                        if (verteilung != null && verteilung.bereit()) {
-                            UpdateVerteilung ziel = verteilung;
-                            try {
-                                planer.aufgabeAsync(() -> {
-                                    try {
-                                        ziel.standEmpfangen(server, kanonisch, stand.variante(), stand.version());
-                                    } catch (Exception e) {
-                                        logger.debug("Update-Stand fehlgeschlagen.", e);
-                                    }
-                                });
-                            } catch (Exception e) {
-                                logger.debug("Update-Stand konnte nicht geplant werden.", e);
-                            }
+                        if (verteilung != null) {
+                            verteilung.standEmpfangen(server, kanonisch, stand.variante(), stand.version(),
+                                    bindung, stand.vorgemerkt());
                         }
                     } catch (Exception e) {
                         logger.debug("Update-Stand fehlgeschlagen.", e);
@@ -1185,7 +1166,7 @@ public final class StrafListener {
                         break;
                     }
                     try {
-                        verteilung.quittungEmpfangen(server, Protokoll.leseUpdateQuittung(paket.nutzdaten()));
+                        verteilung.empfangeQuittung(server, bindung, paket.nutzdaten());
                     } catch (Exception e) {
                         logger.debug("Update-Quittung fehlgeschlagen.", e);
                     }
@@ -1303,7 +1284,8 @@ public final class StrafListener {
             return false;
         }
         String norm = typ.trim().toUpperCase(java.util.Locale.ROOT);
-        if (Protokoll.GUI_KATALOG.equals(norm) || Protokoll.GUI_RECHTE.equals(norm)) {
+        if (Protokoll.GUI_KATALOG.equals(norm) || Protokoll.GUI_RECHTE.equals(norm)
+                || Protokoll.GUI_AKTION.equals(norm)) {
             return absender != null && hatRecht(absender, "punish.gui");
         }
         if (absender == null) {

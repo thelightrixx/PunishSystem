@@ -1,19 +1,25 @@
 package de.lightrixx.punish.velocity;
 
+import de.lightrixx.punish.storage.SpeicherTransaktion;
 import de.lightrixx.punish.storage.YamlSpeicher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.representer.Representer;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -49,148 +55,117 @@ public final class SnakeYamlSpeicher implements YamlSpeicher {
     @Override
     public LadeStatus ladenMitStatus(File datei) {
         Objects.requireNonNull(datei, "Die Datei darf nicht null sein.");
-        sicherstelleVerzeichnis(datei);
         raeumeTemporaerAuf(datei);
-        if (!datei.exists()) {
-            Map<String, Object> wiederhergestellt = versucheWiederherstellungAusBackup(datei);
-            if (wiederhergestellt != null) {
-                return new LadeStatus(wiederhergestellt, true, false);
-            }
-            return new LadeStatus(Map.of(), false, false);
-        }
+        Path pfad = datei.toPath();
         try {
-            if (datei.length() > MAX_DATEIGROESSE) {
-                LOG.error("Die Datei {} ist zu groß ({} Bytes, Limit {}). Backup wird erstellt, leer geladen.",
-                        datei.getAbsolutePath(), datei.length(), MAX_DATEIGROESSE);
+            return new LadeStatus(leseMapping(pfad), true, false);
+        } catch (NoSuchFileException e) {
+            if (!sicherungen || java.util.stream.IntStream.rangeClosed(1, 3)
+                    .allMatch(stufe -> Files.notExists(backupPfad(datei, stufe)))) {
+                return new LadeStatus(Map.of(), false, false);
+            }
+            return repariereUnterSperre(datei);
+        } catch (IOException | RuntimeException e) {
+            LOG.error("Die Datei {} enthält kein lesbares YAML-Mapping.", datei.getAbsolutePath(), e);
+            return sicherungen ? repariereUnterSperre(datei) : new LadeStatus(Map.of(), true, true);
+        }
+    }
+
+    private LadeStatus repariereUnterSperre(File datei) {
+        Path ziel = datei.toPath();
+        try (var kanal = java.nio.channels.FileChannel.open(ziel.resolveSibling(datei.getName() + ".lock"),
+                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+             var sperre = kanal.tryLock()) {
+            if (sperre == null) {
+                throw new IOException("Exklusiver Zugriff auf YAML-Datei belegt: " + ziel);
+            }
+            // Ein anderer Schreiber kann den ersten Lesefehler inzwischen behoben haben.
+            LadeStatus aktuell = ladenOhneWiederherstellung(datei);
+            if (aktuell.dateiVorhanden() && !aktuell.fehler()) {
+                return aktuell;
+            }
+            if (aktuell.fehler()) {
                 backupErstellen(datei);
-                return new LadeStatus(Map.of(), true, true);
             }
-        } catch (Exception e) {
-            LOG.warn("Dateigröße für {} konnte nicht geprüft werden.", datei.getAbsolutePath(), e);
+            return wiederherstellen(datei, aktuell.dateiVorhanden());
+        } catch (IOException | RuntimeException e) {
+            LOG.error("YAML-Datei {} konnte nicht sicher wiederhergestellt werden.", datei, e);
+            return new LadeStatus(Map.of(), datei.exists(), true);
         }
-        String inhalt;
-        // Kein FileLock im Lesepfad: Der Schreiber sperrt <datei>.lock und ersetzt atomar;
-        // ein Shared-Lock auf der Zieldatei würde nur JVM-interne Überlappungsfehler erzeugen.
+    }
+
+    /** Liest den Dateistand für die Migration ohne Cleanup, Sicherung oder Wiederherstellung. */
+    @Override
+    public LadeStatus ladenOhneWiederherstellung(File datei) {
+        Objects.requireNonNull(datei, "Die Datei darf nicht null sein.");
         try {
-            inhalt = Files.readString(datei.toPath(), StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            LOG.error("Die Datei {} konnte nicht gelesen werden.", datei.getAbsolutePath(), e);
-            return new LadeStatus(Map.of(), true, true);
-        }
-        if (inhalt.isBlank() || inhalt.trim().equals("{}")) {
-            if (datei.length() == 0) {
-                Map<String, Object> wiederhergestellt = versucheWiederherstellungAusBackup(datei);
-                if (wiederhergestellt != null) {
-                    return new LadeStatus(wiederhergestellt, true, false);
+            return new LadeStatus(leseMapping(datei.toPath()), true, false);
+        } catch (NoSuchFileException e) {
+            // Der reguläre Start könnte die Sicherung laden. Ihr Inhalt darf beim
+            // Wechsel auf SQL nicht als bestätigter Leerstand verloren gehen.
+            for (int stufe = 1; stufe <= 3; stufe++) {
+                if (!Files.notExists(backupPfad(datei, stufe), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    return new LadeStatus(Map.of(), false, true);
                 }
             }
-            return new LadeStatus(Map.of(), true, false);
-        }
-        Object geladen;
-        try {
-            geladen = new Yaml(new SafeConstructor(loaderOptionen())).load(inhalt);
-        } catch (Exception e) {
-            LOG.error("Die Datei {} konnte nicht als YAML geladen werden. Ein Backup wird erstellt.",
-                    datei.getAbsolutePath(), e);
-            backupErstellen(datei);
-            Map<String, Object> wiederhergestellt = versucheWiederherstellungAusBackup(datei);
-            if (wiederhergestellt != null) {
-                return new LadeStatus(wiederhergestellt, true, false);
-            }
+            return new LadeStatus(Map.of(), false, false);
+        } catch (IOException | RuntimeException e) {
             return new LadeStatus(Map.of(), true, true);
         }
-        if (!(geladen instanceof Map)) {
-            LOG.error("Die Datei {} enthält kein Mapping ({}). Backup wird erstellt.",
-                    datei.getAbsolutePath(), geladen == null ? "leer" : geladen.getClass().getSimpleName());
-            backupErstellen(datei);
-            Map<String, Object> wiederhergestellt = versucheWiederherstellungAusBackup(datei);
-            if (wiederhergestellt != null) {
-                return new LadeStatus(wiederhergestellt, true, false);
-            }
-            return new LadeStatus(Map.of(), true, true);
+    }
+
+    private static Map<String, Object> leseMapping(Path pfad) throws IOException {
+        if (Files.size(pfad) > MAX_DATEIGROESSE) {
+            throw new IOException("YAML-Datei überschreitet das Größenlimit: " + pfad);
+        }
+        var optionen = loaderOptionen();
+        var ausgabe = new DumperOptions();
+        Object geladen = new Yaml(new SafeConstructor(optionen), new Representer(ausgabe), ausgabe, optionen)
+                .load(Files.readString(pfad, StandardCharsets.UTF_8));
+        if (!(geladen instanceof Map<?, ?> karte)) {
+            throw new IOException("Ein YAML-Mapping wurde erwartet: " + pfad);
         }
         Map<String, Object> ergebnis = new LinkedHashMap<>();
-        for (Map.Entry<?, ?> eintrag : ((Map<?, ?>) geladen).entrySet()) {
-            if (eintrag.getKey() != null) {
-                ergebnis.put(String.valueOf(eintrag.getKey()), eintrag.getValue());
+        for (Map.Entry<?, ?> eintrag : karte.entrySet()) {
+            String schluessel = String.valueOf(eintrag.getKey());
+            if (eintrag.getKey() == null || ergebnis.containsKey(schluessel)) {
+                throw new IOException("Mehrdeutiger YAML-Schlüssel: " + pfad);
             }
+            ergebnis.put(schluessel, eintrag.getValue());
         }
-        if (ergebnis.isEmpty() && hatSichtbarenInhalt(inhalt)) {
-            LOG.error("Die Datei {} sieht korrupt aus (0 Keys geladen). Backup wird erstellt.",
-                    datei.getAbsolutePath());
-            backupErstellen(datei);
-            Map<String, Object> wiederhergestellt = versucheWiederherstellungAusBackup(datei);
-            if (wiederhergestellt != null) {
-                return new LadeStatus(wiederhergestellt, true, false);
-            }
-            return new LadeStatus(Map.of(), true, true);
-        }
-        return new LadeStatus(ergebnis, true, false);
+        return ergebnis;
     }
 
     @Override
     public void speichern(Map<String, Object> daten, File datei) {
         Objects.requireNonNull(daten, "Die Daten dürfen nicht null sein.");
         Objects.requireNonNull(datei, "Die Datei darf nicht null sein.");
-        sicherstelleVerzeichnis(datei);
-        rotiereBackup(datei);
-        String text;
-        try {
-            text = new Yaml(new SafeConstructor(loaderOptionen())).dump(daten);
-        } catch (Exception e) {
-            LOG.error("Die Daten für {} konnten nicht serialisiert werden.", datei.getAbsolutePath(), e);
-            throw new IllegalStateException("YAML-Serialisierung fehlgeschlagen: "
-                    + datei.getAbsolutePath(), e);
-        }
-        Path ziel = datei.toPath();
+        Path ziel = datei.toPath().toAbsolutePath();
         Path eltern = ziel.getParent();
-        if (eltern != null) {
-            try {
-                Files.createDirectories(eltern);
-            } catch (Exception e) {
-                LOG.warn("Verzeichnis konnte nicht angelegt werden: {}", eltern, e);
-            }
-        }
         Path temporaer = null;
         try {
-            temporaer = Files.createTempFile(eltern == null ? Path.of(".") : eltern, datei.getName() + ".", ".tmp");
+            String text = new Yaml(new SafeConstructor(loaderOptionen())).dump(daten);
+            Files.createDirectories(eltern);
+            temporaer = Files.createTempFile(eltern, datei.getName() + ".", ".tmp");
             Files.writeString(temporaer, text, StandardCharsets.UTF_8);
             forceDatei(temporaer);
-            Path sperrDatei = ziel.resolveSibling(ziel.getFileName().toString() + ".lock");
-            try (java.nio.channels.FileChannel lockKanal = java.nio.channels.FileChannel.open(sperrDatei,
+            Path sperrDatei = ziel.resolveSibling(datei.getName() + ".lock");
+            try (var lockKanal = java.nio.channels.FileChannel.open(sperrDatei,
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
-                    java.nio.channels.FileLock sperre = lockKanal.tryLock()) {
+                 var sperre = lockKanal.tryLock()) {
                 if (sperre == null) {
-                    LOG.warn("Exklusiv-Lock für {} belegt, schreibe ohne Lock (Race-Risiko).", ziel);
+                    throw new IOException("Exklusiver Zugriff auf YAML-Datei belegt: " + ziel);
                 }
-                try {
-                    Files.move(temporaer, ziel, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
-                    LOG.warn("ATOMIC_MOVE nicht unterstützt für {}, fallback auf REPLACE_EXISTING (NFS/Risiko).", ziel);
-                    Files.move(temporaer, ziel, StandardCopyOption.REPLACE_EXISTING);
-                }
-            } catch (java.nio.file.AccessDeniedException lockFehler) {
-                LOG.warn("Exklusiv-Lock für {} nicht möglich ({}), schreibe ohne Lock (Race-Risiko).",
-                        ziel, lockFehler);
-                try {
-                    Files.move(temporaer, ziel, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
-                    LOG.warn("ATOMIC_MOVE nicht unterstützt für {}, fallback auf REPLACE_EXISTING (NFS/Risiko).", ziel);
-                    Files.move(temporaer, ziel, StandardCopyOption.REPLACE_EXISTING);
-                }
-            } catch (Exception lockFehler) {
-                LOG.warn("Exklusiv-Lock für {} nicht möglich, schreibe ohne Lock (Race-Risiko).", ziel, lockFehler);
-                try {
-                    Files.move(temporaer, ziel, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
-                    LOG.warn("ATOMIC_MOVE nicht unterstützt für {}, fallback auf REPLACE_EXISTING (NFS/Risiko).", ziel);
-                    Files.move(temporaer, ziel, StandardCopyOption.REPLACE_EXISTING);
-                }
+                SpeicherTransaktion.sichereDatei(ziel);
+                rotiereBackup(datei);
+                ersetzeDatei(temporaer, ziel);
             }
-            forceDatei(ziel);
             syncVerzeichnis(eltern);
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             LOG.error("Die Datei {} konnte nicht gespeichert werden.", datei.getAbsolutePath(), e);
+            throw new IllegalStateException("YAML-Datei konnte nicht gespeichert werden: "
+                    + datei.getAbsolutePath(), e);
+        } finally {
             if (temporaer != null) {
                 try {
                     Files.deleteIfExists(temporaer);
@@ -198,28 +173,36 @@ public final class SnakeYamlSpeicher implements YamlSpeicher {
                     LOG.warn("Temporärdatei konnte nicht gelöscht werden: {}", temporaer, loeschfehler);
                 }
             }
-            throw new IllegalStateException("YAML-Datei konnte nicht gespeichert werden: "
-                    + datei.getAbsolutePath(), e);
-        } catch (Exception e) {
-            LOG.error("Die Datei {} konnte nicht gespeichert werden (unerwarteter Fehler).", datei.getAbsolutePath(), e);
-            if (temporaer != null) {
-                try {
-                    Files.deleteIfExists(temporaer);
-                } catch (IOException loeschfehler) {
-                    LOG.warn("Temporärdatei konnte nicht gelöscht werden: {}", temporaer, loeschfehler);
-                }
-            }
-            throw new IllegalStateException("YAML-Datei konnte nicht gespeichert werden: "
-                    + datei.getAbsolutePath(), e);
         }
     }
 
-    private static void forceDatei(Path pfad) {
+    private static void ersetzeDatei(Path temporaer, Path ziel) throws IOException {
+        try {
+            Files.move(temporaer, ziel, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            LOG.warn("Atomarer Dateiersatz für {} nicht unterstützt, verwende REPLACE_EXISTING.", ziel);
+            Files.move(temporaer, ziel, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static void kopiereAtomar(Path quelle, Path ziel) throws IOException {
+        Path temporaer = Files.createTempFile(ziel.toAbsolutePath().getParent(), ziel.getFileName() + ".", ".tmp");
+        try {
+            Files.copy(quelle, temporaer, StandardCopyOption.REPLACE_EXISTING);
+            forceDatei(temporaer);
+            SpeicherTransaktion.sichereDatei(ziel);
+            // Ein misslungener Ersatz darf die bisherige Sicherung nicht antasten.
+            Files.move(temporaer, ziel, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            syncVerzeichnis(ziel.toAbsolutePath().getParent());
+        } finally {
+            Files.deleteIfExists(temporaer);
+        }
+    }
+
+    private static void forceDatei(Path pfad) throws IOException {
         try (java.nio.channels.FileChannel kanal = java.nio.channels.FileChannel.open(pfad,
-                java.nio.file.StandardOpenOption.READ)) {
+                java.nio.file.StandardOpenOption.WRITE)) {
             kanal.force(true);
-        } catch (Exception e) {
-            LOG.debug("fsync für {} fehlgeschlagen.", pfad, e);
         }
     }
 
@@ -274,60 +257,43 @@ public final class SnakeYamlSpeicher implements YamlSpeicher {
         }
     }
 
-    private Map<String, Object> versucheWiederherstellungAusBackup(File datei) {
-        if (!sicherungen) {
-            return null;
-        }
-        for (int stufe = 1; stufe <= 3; stufe++) {
-            try {
-                Path bak = datei.toPath().resolveSibling(datei.getName() + ".bak." + stufe);
-                if (!Files.exists(bak) || Files.size(bak) == 0) {
+    private LadeStatus wiederherstellen(File datei, boolean beschaedigt) {
+        if (sicherungen) {
+            for (int stufe = 1; stufe <= 3; stufe++) {
+                Path backup = backupPfad(datei, stufe);
+                LadeStatus kandidat = ladenOhneWiederherstellung(backup.toFile());
+                if (kandidat.fehler()) {
+                    LOG.warn("YAML-Sicherung {} ist beschädigt und wird übersprungen.", backup);
                     continue;
                 }
-                String inhalt = Files.readString(bak, StandardCharsets.UTF_8);
-                if (inhalt.isBlank()) {
+                if (!kandidat.dateiVorhanden()) {
                     continue;
                 }
-                Object geladen = new Yaml(new SafeConstructor(loaderOptionen())).load(inhalt);
-                if (!(geladen instanceof Map<?, ?> karte) || karte.isEmpty()) {
-                    continue;
+                try {
+                    kopiereAtomar(backup, datei.toPath());
+                    LOG.warn("Die Datei {} wurde aus {} wiederhergestellt ({} Einträge).",
+                            datei.getAbsolutePath(), backup.getFileName(), kandidat.daten().size());
+                    return kandidat;
+                } catch (IOException e) {
+                    LOG.error("Wiederherstellung von {} aus {} fehlgeschlagen.", datei, backup, e);
+                    return new LadeStatus(Map.of(), beschaedigt, true);
                 }
-                Map<String, Object> ergebnis = new LinkedHashMap<>();
-                for (Map.Entry<?, ?> eintrag : karte.entrySet()) {
-                    if (eintrag.getKey() != null) {
-                        ergebnis.put(String.valueOf(eintrag.getKey()), eintrag.getValue());
-                    }
-                }
-                if (ergebnis.isEmpty()) {
-                    continue;
-                }
-                Files.copy(bak, datei.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                forceDatei(datei.toPath());
-                LOG.error("Die Datei {} war leer/korrupt und wurde automatisch aus {} wiederhergestellt ({} Einträge).",
-                        datei.getAbsolutePath(), bak.getFileName(), ergebnis.size());
-                return ergebnis;
-            } catch (Exception e) {
-                LOG.debug("Auto-Restore für {} aus Stufe {} fehlgeschlagen.", datei, stufe, e);
             }
         }
-        return null;
+        return new LadeStatus(Map.of(), beschaedigt, beschaedigt);
     }
 
-    private void backupErstellen(File datei) {
+    private void backupErstellen(File datei) throws IOException {
         if (!sicherungen) {
             return;
         }
-        try {
-            Path backupPfad = datei.toPath().resolveSibling(
-                    datei.getName() + ".corrupt-" + System.currentTimeMillis()
-                            + "-" + System.nanoTime() + "-"
-                            + java.util.UUID.randomUUID().toString().substring(0, 8));
-            Files.copy(datei.toPath(), backupPfad, StandardCopyOption.REPLACE_EXISTING);
-            LOG.error("Backup der korrupten Datei unter {} erstellt.", backupPfad);
-            rotiereCorruptBackups(datei);
-        } catch (IOException e) {
-            LOG.error("Backup der korrupten Datei {} konnte nicht erstellt werden.",
-                    datei.getAbsolutePath(), e);
+        Path backup = datei.toPath().resolveSibling(
+                datei.getName() + ".corrupt-" + System.currentTimeMillis() + "-" + java.util.UUID.randomUUID());
+        kopiereAtomar(datei.toPath(), backup);
+        LOG.warn("Backup der beschädigten Datei unter {} erstellt.", backup);
+        Runnable rotation = () -> rotiereCorruptBackups(datei);
+        if (!SpeicherTransaktion.verzoegere(rotation)) {
+            rotation.run();
         }
     }
 
@@ -364,67 +330,38 @@ public final class SnakeYamlSpeicher implements YamlSpeicher {
         }
     }
 
-    private void rotiereBackup(File datei) {
+    private void rotiereBackup(File datei) throws IOException {
         if (!sicherungen) {
             return;
         }
-        try {
-            Path eltern = datei.toPath().getParent();
-            if (eltern == null || !datei.exists() || datei.length() == 0) {
-                return;
-            }
-            Path bak3 = eltern.resolve(datei.getName() + ".bak.3");
-            Path bak2 = eltern.resolve(datei.getName() + ".bak.2");
-            Path bak1 = eltern.resolve(datei.getName() + ".bak.1");
-            try {
-                Files.deleteIfExists(bak3);
-            } catch (Exception e) {
-                LOG.warn("Altes .bak.3 für {} konnte nicht gelöscht werden.", datei.getName(), e);
-            }
-            try {
-                if (Files.exists(bak2)) {
-                    Files.move(bak2, bak3, StandardCopyOption.REPLACE_EXISTING);
-                }
-            } catch (Exception e) {
-                LOG.warn("Rotation .bak.2 -> .bak.3 für {} übersprungen.", datei.getName(), e);
-            }
-            try {
-                if (Files.exists(bak1)) {
-                    Files.move(bak1, bak2, StandardCopyOption.REPLACE_EXISTING);
-                }
-            } catch (Exception e) {
-                LOG.warn("Rotation .bak.1 -> .bak.2 für {} übersprungen.", datei.getName(), e);
-            }
-            try {
-                Files.copy(datei.toPath(), bak1, StandardCopyOption.REPLACE_EXISTING);
-            } catch (Exception e) {
-                LOG.warn("Backup-Kopie für {} fehlgeschlagen.", datei.getName(), e);
-            }
-        } catch (Exception e) {
-            LOG.warn("Backup-Rotation für {} übersprungen.", datei, e);
+        LadeStatus aktuell = ladenOhneWiederherstellung(datei);
+        if (!aktuell.dateiVorhanden()) {
+            return;
         }
+        if (aktuell.fehler()) {
+            backupErstellen(datei);
+            return;
+        }
+
+        List<Path> gueltig = new ArrayList<>(2);
+        for (int stufe = 1; stufe <= 3 && gueltig.size() < 2; stufe++) {
+            Path backup = backupPfad(datei, stufe);
+            LadeStatus status = ladenOhneWiederherstellung(backup.toFile());
+            if (status.dateiVorhanden() && !status.fehler()) {
+                gueltig.add(backup);
+            }
+        }
+        for (int index = gueltig.size() - 1; index >= 0; index--) {
+            Path quelle = gueltig.get(index);
+            Path ziel = backupPfad(datei, index + 2);
+            if (!quelle.equals(ziel)) {
+                kopiereAtomar(quelle, ziel);
+            }
+        }
+        kopiereAtomar(datei.toPath(), backupPfad(datei, 1));
     }
 
-    private static boolean hatSichtbarenInhalt(String inhalt) {
-        String getrimmt = inhalt.trim();
-        if (getrimmt.isEmpty() || getrimmt.equals("{}") || getrimmt.equals("[]")
-                || getrimmt.equals("null") || getrimmt.equals("~")) {
-            return false;
-        }
-        for (String zeile : inhalt.split("\n")) {
-            String z = zeile.trim();
-            if (z.isEmpty() || z.startsWith("#")) {
-                continue;
-            }
-            return true;
-        }
-        return false;
-    }
-
-    private static void sicherstelleVerzeichnis(File datei) {
-        File eltern = datei.getParentFile();
-        if (eltern != null && !eltern.exists() && !eltern.mkdirs() && !eltern.exists()) {
-            LOG.warn("Das Verzeichnis {} konnte nicht angelegt werden.", eltern.getAbsolutePath());
-        }
+    private static Path backupPfad(File datei, int stufe) {
+        return datei.toPath().resolveSibling(datei.getName() + ".bak." + stufe);
     }
 }

@@ -40,6 +40,66 @@ class SnakeYamlSpeicherV4Test {
     File ordner;
 
     @Test
+    void juengsteLeereSicherungVerdraengtAelterenBestand() throws Exception {
+        var datei = ordner.toPath().resolve("bans.yml");
+        Files.writeString(datei, "kaputt: [");
+        Files.writeString(datei.resolveSibling("bans.yml.bak.1"), "{}\n");
+        Files.writeString(datei.resolveSibling("bans.yml.bak.2"), "stand: alter-bann\n");
+
+        var status = new SnakeYamlSpeicher().ladenMitStatus(datei.toFile());
+        assertFalse(status.fehler());
+        assertTrue(status.daten().isEmpty());
+        assertEquals("{}\n", Files.readString(datei));
+        try (var dateien = Files.list(ordner.toPath())) {
+            assertTrue(dateien.anyMatch(pfad -> pfad.getFileName().toString().startsWith("bans.yml.corrupt-")));
+        }
+    }
+
+    @Test
+    void defekteHauptdateiVerdraengtLetzteGueltigeSicherungNicht() throws Exception {
+        var datei = ordner.toPath().resolve("bans.yml");
+        Files.writeString(datei, "kaputt: [");
+        var sicherung = Files.writeString(datei.resolveSibling("bans.yml.bak.1"), "{}\n");
+        var speicher = new SnakeYamlSpeicher();
+        speicher.speichern(Map.of("stand", "neu"), datei.toFile());
+        assertEquals("{}\n", Files.readString(sicherung));
+        assertEquals(Map.of("stand", "neu"), speicher.laden(datei.toFile()));
+    }
+
+    @Test
+    void defekteSicherungWirdZugunstenDerAelterenUebersprungen() throws Exception {
+        var datei = ordner.toPath().resolve("bans.yml");
+        Files.writeString(datei, "");
+        Files.writeString(datei.resolveSibling("bans.yml.bak.1"), "id: 1\nid: 2\n");
+        Files.writeString(datei.resolveSibling("bans.yml.bak.2"), "stand: aelter\n");
+
+        assertEquals(Map.of("stand", "aelter"), new SnakeYamlSpeicher().laden(datei.toFile()));
+    }
+
+    @Test
+    void migrationsLektuereSchreibtNichtsUndUnterscheidetLeerenBestand() throws Exception {
+        var datei = ordner.toPath().resolve("bans.yml");
+        var backup = Files.writeString(datei.resolveSibling("bans.yml.bak.1"), "stand: alt\n");
+        var speicher = new SnakeYamlSpeicher();
+        assertFalse(speicher.ladenOhneWiederherstellung(datei.toFile()).dateiVorhanden());
+        assertFalse(Files.exists(datei));
+        for (String inhalt : java.util.List.of("kaputt: [", "", "  \n", "id: 1\nid: 2\n", "[]\n")) {
+            Files.writeString(datei, inhalt);
+            assertTrue(speicher.ladenOhneWiederherstellung(datei.toFile()).fehler(), inhalt);
+            assertEquals(inhalt, Files.readString(datei));
+        }
+        Files.writeString(datei, "{}\n");
+        var status = speicher.ladenOhneWiederherstellung(datei.toFile());
+        assertTrue(status.dateiVorhanden());
+        assertFalse(status.fehler());
+        assertTrue(status.daten().isEmpty());
+        assertEquals("stand: alt\n", Files.readString(backup));
+        try (var dateien = Files.list(ordner.toPath())) {
+            assertEquals(2, dateien.count());
+        }
+    }
+
+    @Test
     @DisplayName("V4-12: drei Backup-Generationen überleben (kein Single-bak.1 mehr)")
     void dreiGenerationen() throws Exception {
         SnakeYamlSpeicher speicher = new SnakeYamlSpeicher();

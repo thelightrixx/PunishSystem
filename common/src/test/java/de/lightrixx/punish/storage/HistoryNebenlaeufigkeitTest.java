@@ -57,6 +57,29 @@ class HistoryNebenlaeufigkeitTest {
         ioExecutor.herunterfahren(10, TimeUnit.SECONDS);
     }
 
+    @Test
+    void seitenBleibenBeiGleichstandUndUnsortiertenAltbestaendenEindeutig() {
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        for (long id : List.of(3L, 2L, 5L, 1L, 4L, 6L)) {
+            repository.hinzufuegen(new HistoryEntry(id, HistoryType.WARN_ADD, "Team", "Ziel", "Grund",
+                    id == 1 ? 300L : 100L, null, true), id % 2 == 0 ? b : a);
+        }
+        var erste = repository.findeSeite(0, 2, 5);
+        assertEquals(5, erste.anzahl());
+        assertEquals(3, erste.seiten());
+        assertEquals(1, erste.seite());
+        assertEquals(List.of(1L, 6L), erste.eintraege().stream().map(HistoryEntry::id).toList());
+        assertEquals(List.of(5L, 4L), repository.findeSeite(2, 2, 5).eintraege().stream().map(HistoryEntry::id).toList());
+        var letzte = repository.findeSeite(Integer.MAX_VALUE, 2, 5);
+        assertEquals(3, letzte.seite());
+        assertEquals(List.of(3L), letzte.eintraege().stream().map(HistoryEntry::id).toList());
+        repository.hinzufuegen(new HistoryEntry(7L, HistoryType.WARN_ADD, "Team", "Ziel", "Neu",
+                300L, null, true), b);
+        assertEquals(List.of(7L, 1L), repository.findeAlle(2).stream().map(HistoryEntry::id).toList());
+        assertEquals(6L, erste.eintraege().getLast().id());
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"global", "unbekannt", "server:lobby"})
     void aufhebungDeaktiviertNurDenBetroffenenScope(String scope) {

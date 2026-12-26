@@ -6,16 +6,21 @@ import de.lightrixx.punish.net.Protokoll;
 import org.slf4j.Logger;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -39,10 +44,21 @@ public final class TextVerteilung {
     private final File chatfilterOrdner;
     private final Versand versand;
     private final ExecutorService pool;
-    private final Set<String> laufend = ConcurrentHashMap.newKeySet();
+    private final Map<String, Sendeauftrag> laufend = new HashMap<>();
+    private final Map<String, Sendeauftrag> ausstehend = new HashMap<>();
 
-    private volatile Map<String, byte[]> pakete = Map.of();
-    private volatile String paketHash = "";
+    private record Paket(Map<String, byte[]> dateien, String hash) {
+    }
+
+    private record Sendeauftrag(RegisteredServer server, Paket paket) {
+    }
+
+    public enum WortStatus { GESPEICHERT, VORHANDEN, NICHT_GEFUNDEN, UNGUELTIG, ZU_GROSS, DATEIFEHLER }
+
+    public record WortAenderung(WortStatus status, int anzahl, boolean syncAngestossen) {
+    }
+
+    private volatile Paket paket;
 
     public TextVerteilung(com.velocitypowered.api.proxy.ProxyServer proxy, Logger logger,
                           File datenOrdner, Versand versand) {
@@ -59,47 +75,51 @@ public final class TextVerteilung {
         });
     }
 
-    public synchronized void laden() {
+    public synchronized boolean laden() {
         try {
-            if (!chatfilterOrdner.exists()) {
-                chatfilterOrdner.mkdirs();
+            Path wortliste = wortliste();
+            Path guiDatei = new File(configOrdner, "gui.yml").toPath();
+            Files.createDirectories(guiDatei.getParent());
+            if (Files.notExists(guiDatei)) {
+                Files.write(guiDatei, leseSeedGui().orElseGet(() -> GUI_MINIMAL.getBytes(StandardCharsets.UTF_8)));
+                logger.info("Zentrale GUI-Datei angelegt ({}).", guiDatei.getFileName());
             }
-            File wortliste = new File(chatfilterOrdner, "wortliste.txt");
-            if (!wortliste.isFile()) {
-                byte[] saat = leseSeedWortliste()
-                        .orElseGet(() -> WORTLISTE_KOPF.getBytes(StandardCharsets.UTF_8));
-                Files.write(wortliste.toPath(), saat);
-                logger.info("Zentrale Wortliste angelegt ({}).", wortliste.getName());
-            }
-            File guiDatei = new File(configOrdner, "gui.yml");
-            if (!guiDatei.isFile()) {
-                byte[] saat = leseSeedGui().orElseGet(() -> GUI_MINIMAL.getBytes(StandardCharsets.UTF_8));
-                Files.write(guiDatei.toPath(), saat);
-                logger.info("Zentrale GUI-Datei angelegt ({}).", guiDatei.getName());
-            }
-            Map<String, Optional<byte[]>> gelesen = new LinkedHashMap<>();
-            gelesen.put("general.yml", generalBereinigt());
-            gelesen.put("messages.yml", leseStill(new File(configOrdner, "messages.yml")));
-            gelesen.put("screens.yml", leseStill(new File(configOrdner, "screens.yml")));
-            gelesen.put("broadcasts.yml", leseStill(new File(configOrdner, "broadcasts.yml")));
-            gelesen.put("gui.yml", leseStill(guiDatei));
-            gelesen.put("wortliste.txt", leseStill(wortliste));
             Map<String, byte[]> neu = new LinkedHashMap<>();
-            for (var eintrag : gelesen.entrySet()) {
-                if (eintrag.getValue().isEmpty()) {
-                    logger.warn("Text-Datei {} fehlt – bisheriger Text-Sync bleibt aktiv ({} Dateien).",
-                            eintrag.getKey(), pakete.size());
-                    return;
+            byte[] general = leseDatei(new File(configOrdner, "general.yml").toPath(), false);
+            byte[] bereinigt = bereinigeGeneral(general)
+                    .orElseThrow(() -> new IOException("general.yml muss eine YAML-Zuordnung enthalten."));
+            pruefeGroesse("general.yml", bereinigt, false);
+            neu.put("general.yml", bereinigt);
+            for (String name : List.of("messages.yml", "screens.yml", "broadcasts.yml", "gui.yml")) {
+                byte[] daten = leseDatei(new File(configOrdner, name).toPath(), false);
+                if (!(safeYaml().load(utf8(daten)) instanceof Map)) {
+                    throw new IOException(name + " muss eine YAML-Zuordnung enthalten.");
                 }
-                neu.put(eintrag.getKey(), eintrag.getValue().orElseThrow());
+                neu.put(name, daten);
             }
-            pakete = Map.copyOf(neu);
-            paketHash = hashPaket(neu);
-            logger.info("Text-Sync bereit ({} Dateien, Paket {}).", neu.size(),
-                    paketHash.substring(0, 12));
+            byte[] woerter = leseDatei(wortliste, true);
+            utf8(woerter);
+            neu.put("wortliste.txt", woerter.length == 0 ? new byte[]{'\n'} : woerter);
+
+            Paket geladen = new Paket(Map.copyOf(neu), hashPaket(neu));
+            paket = geladen;
+            logger.info("Text-Sync bereit ({} Dateien, Paket {}).", neu.size(), kuerzeHash(geladen.hash()));
+            return true;
         } catch (Exception e) {
             logger.warn("Text-Dateien konnten nicht geladen werden – bisheriger Text-Sync bleibt aktiv.", e);
+            return false;
         }
+    }
+
+    private Path wortliste() throws IOException {
+        Path datei = new File(chatfilterOrdner, "wortliste.txt").toPath();
+        if (Files.notExists(datei)) {
+            Files.createDirectories(datei.getParent());
+            byte[] saat = leseSeedWortliste().orElseGet(() -> WORTLISTE_KOPF.getBytes(StandardCharsets.UTF_8));
+            Files.write(datei, saat);
+            logger.info("Zentrale Wortliste angelegt ({}).", datei.getFileName());
+        }
+        return datei;
     }
 
     private Optional<byte[]> leseSeedWortliste() {
@@ -124,16 +144,6 @@ public final class TextVerteilung {
             return daten.length > 0 ? Optional.of(daten) : Optional.empty();
         } catch (Exception e) {
             logger.debug("Seed-GUI nicht lesbar.", e);
-            return Optional.empty();
-        }
-    }
-
-    private Optional<byte[]> generalBereinigt() {
-        try {
-            return leseStill(new File(configOrdner, "general.yml"))
-                    .flatMap(TextVerteilung::bereinigeGeneral);
-        } catch (Exception e) {
-            logger.debug("general.yml konnte nicht bereinigt werden.", e);
             return Optional.empty();
         }
     }
@@ -172,20 +182,25 @@ public final class TextVerteilung {
                 new org.yaml.snakeyaml.constructor.SafeConstructor(optionen));
     }
 
-    private Optional<byte[]> leseStill(File datei) {
-        try {
-            if (datei == null || !datei.isFile()) {
-                return Optional.empty();
-            }
-            long laenge = datei.length();
-            if (laenge < 1 || laenge > Protokoll.MAX_TEXT_DATEI_BYTES) {
-                return Optional.empty();
-            }
-            return Optional.of(Files.readAllBytes(datei.toPath()));
-        } catch (Exception e) {
-            logger.debug("Text-Datei {} konnte nicht gelesen werden.", datei, e);
-            return Optional.empty();
+    private static byte[] leseDatei(Path datei, boolean leerErlaubt) throws IOException {
+        if (!Files.isRegularFile(datei)) {
+            throw new IOException("Textdatei nicht lesbar: " + datei);
         }
+        try (var eingabe = Files.newInputStream(datei)) {
+            byte[] daten = eingabe.readNBytes(Protokoll.MAX_TEXT_DATEI_BYTES + 1);
+            pruefeGroesse(datei.toString(), daten, leerErlaubt);
+            return daten;
+        }
+    }
+
+    private static void pruefeGroesse(String name, byte[] daten, boolean leerErlaubt) throws IOException {
+        if ((!leerErlaubt && daten.length == 0) || daten.length > Protokoll.MAX_TEXT_DATEI_BYTES) {
+            throw new IOException("Ungültige Dateigröße für " + name + " (" + daten.length + " Bytes)");
+        }
+    }
+
+    private static String utf8(byte[] daten) throws IOException {
+        return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(daten)).toString();
     }
 
     static String hashPaket(Map<String, byte[]> dateien) {
@@ -193,24 +208,25 @@ public final class TextVerteilung {
     }
 
     public boolean aktiv() {
-        return !pakete.isEmpty() && !paketHash.isEmpty();
+        return paket != null;
     }
 
     public String paketHash() {
-        return paketHash;
+        Paket aktuell = paket;
+        return aktuell == null ? "" : aktuell.hash();
     }
 
-    public void standEmpfangen(RegisteredServer server, String stand) {
-        if (server == null || !aktiv()) {
+    public synchronized void standEmpfangen(RegisteredServer server, String stand) {
+        Paket aktuell = paket;
+        if (server == null || aktuell == null) {
             return;
         }
-        String sauber = stand == null ? "" : stand.trim().toLowerCase(java.util.Locale.ROOT);
-        if (paketHash.equals(sauber)) {
+        if (aktuell.hash().equalsIgnoreCase(stand == null ? "" : stand.trim())) {
             logger.debug("Text-Stand aktuell ({}).", serverName(server));
             return;
         }
         logger.info("Text-Sync an '{}' (Proxy-Stand neuer/abweichend).", serverName(server));
-        syncAn(server);
+        planeVersand(server, aktuell);
     }
 
     public void quittungEmpfangen(RegisteredServer server, Protokoll.TextQuittung quittung) {
@@ -218,7 +234,7 @@ public final class TextVerteilung {
             return;
         }
         if (quittung.erfolg()) {
-            logger.info("Text-Sync erfolgreich (Paket {} auf {}).",
+            logger.info("Textpaket {} auf {} gespeichert.",
                     kuerzeHash(quittung.paketHash()), server == null ? "?" : serverName(server));
         } else {
             logger.warn("Text-Sync abgelehnt (Paket {} auf {}).",
@@ -234,47 +250,73 @@ public final class TextVerteilung {
         return sauber.length() > 12 ? sauber.substring(0, 12) : sauber;
     }
 
-    public void syncAnAlle() {
-        if (!aktiv()) {
+    public synchronized boolean syncAnAlle() {
+        Paket aktuell = paket;
+        if (aktuell == null) {
             logger.warn("Text-Sync angefordert, aber inaktiv (Dateien fehlen?).");
-            return;
+            return false;
         }
+        boolean geplant = false;
         for (RegisteredServer server : proxy.getAllServers()) {
-            syncAn(server);
+            geplant |= planeVersand(server, aktuell);
         }
-        logger.info("Text-Sync an alle Bridges angestoßen.");
+        return geplant;
     }
 
-    public void syncAn(RegisteredServer server) {
-        if (server == null || !aktiv()) {
-            return;
+    public synchronized void syncAn(RegisteredServer server) {
+        if (server != null && paket != null) {
+            planeVersand(server, paket);
         }
-        Map<String, byte[]> sendePakete = pakete;
-        String hash = paketHash;
+    }
+
+    private boolean planeVersand(RegisteredServer server, Paket aktuell) {
+        if (pool.isShutdown()) {
+            return false;
+        }
         String name = serverName(server);
-        if (!laufend.add(name)) {
-            logger.debug("Text-Sync an '{}' läuft bereits.", name);
-            return;
+        Sendeauftrag neu = new Sendeauftrag(server, aktuell);
+        Sendeauftrag aktiv = laufend.get(name);
+        if (aktiv != null) {
+            if (aktiv.paket().hash().equals(aktuell.hash())) {
+                ausstehend.remove(name);
+            } else {
+                ausstehend.put(name, neu);
+            }
+            return true;
         }
+        laufend.put(name, neu);
         try {
-            pool.submit(() -> {
-                try {
-                    var namen = new ArrayList<>(sendePakete.keySet());
-                    namen.sort(String::compareTo);
-                    for (String datei : namen) {
-                        sendeDatei(server, datei, sendePakete.get(datei));
-                    }
-                    versand.sende(server, Protokoll.textFertig(new Protokoll.TextFertig(hash)));
-                    logger.info("Text-Sync an '{}' gesendet (Quittung ausstehend).", name);
-                } catch (Exception e) {
-                    logger.warn("Text-Sync an '{}' fehlgeschlagen.", name, e);
-                } finally {
-                    laufend.remove(name);
-                }
-            });
+            pool.execute(() -> sendeAuftraege(name, neu));
+            return true;
         } catch (java.util.concurrent.RejectedExecutionException e) {
             laufend.remove(name);
-            logger.debug("Text-Sync an '{}' verworfen (Executor geschlossen).", name);
+            logger.debug("Text-Sync an '{}' verworfen (Executor geschlossen).", name, e);
+            return false;
+        }
+    }
+
+    private void sendeAuftraege(String name, Sendeauftrag auftrag) {
+        while (auftrag != null) {
+            try {
+                Paket aktuell = auftrag.paket();
+                var namen = new ArrayList<>(aktuell.dateien().keySet());
+                namen.sort(String::compareTo);
+                for (String datei : namen) {
+                    sendeDatei(auftrag.server(), datei, aktuell.dateien().get(datei));
+                }
+                versand.sende(auftrag.server(), Protokoll.textFertig(new Protokoll.TextFertig(aktuell.hash())));
+                logger.info("Text-Sync an '{}' gesendet (Quittung ausstehend).", name);
+            } catch (Exception e) {
+                logger.warn("Text-Sync an '{}' fehlgeschlagen.", name, e);
+            }
+            synchronized (this) {
+                auftrag = ausstehend.remove(name);
+                if (auftrag == null) {
+                    laufend.remove(name);
+                } else {
+                    laufend.put(name, auftrag);
+                }
+            }
         }
     }
 
@@ -301,86 +343,88 @@ public final class TextVerteilung {
         }
     }
 
-    public synchronized boolean wortHinzufuegen(String wort) {
-        Optional<String> gueltig = WortlistenFilter.gueltigerEintrag(wort);
+    public boolean wortHinzufuegen(String wort) {
+        WortStatus status = bearbeiteWort(wort, true).status();
+        return status == WortStatus.GESPEICHERT || status == WortStatus.VORHANDEN;
+    }
+
+    public boolean wortEntfernen(String wort) {
+        return bearbeiteWort(wort, false).status() == WortStatus.GESPEICHERT;
+    }
+
+    public synchronized WortAenderung bearbeiteWort(String wort, boolean hinzufuegen) {
+        Optional<String> gueltig = kanonischerEintrag(wort);
         if (gueltig.isEmpty()) {
-            return false;
+            return new WortAenderung(WortStatus.UNGUELTIG, 0, false);
         }
         try {
-            File wortliste = new File(chatfilterOrdner, "wortliste.txt");
-            String stand = leseStill(wortliste).map(roh -> new String(roh, StandardCharsets.UTF_8)).orElse("");
+            Path datei = wortliste();
+            String stand = utf8(leseDatei(datei, true));
             String gesucht = gueltig.get();
-            boolean vorhanden = stand.lines()
-                    .map(linie -> linie.trim().toLowerCase(java.util.Locale.ROOT))
-                    .anyMatch(linie -> linie.equals(gesucht.toLowerCase(java.util.Locale.ROOT)));
-            if (!vorhanden) {
-                String anhang = (stand.isEmpty() || stand.endsWith("\n") ? "" : "\n") + gesucht + "\n";
-                Files.writeString(wortliste.toPath(), anhang, StandardCharsets.UTF_8,
-                        java.nio.file.StandardOpenOption.CREATE,
-                        java.nio.file.StandardOpenOption.APPEND);
+            int anzahl = 0;
+            var neu = new StringBuilder(stand.length());
+            // Zeilenenden und Schreibweise der übrigen Zeilen bleiben erhalten.
+            var zeilen = java.util.regex.Pattern.compile("[^\r\n]*(?:\r\n|\r|\n|$)").matcher(stand);
+            while (zeilen.find()) {
+                String zeile = zeilen.group();
+                if (kanonischerEintrag(zeile.trim()).filter(gesucht::equals).isPresent()) {
+                    anzahl++;
+                } else {
+                    neu.append(zeile);
+                }
             }
-            laden();
-            syncAnAlle();
-            return true;
-        } catch (Exception e) {
-            logger.warn("Wort konnte nicht in die zentrale Wortliste aufgenommen werden.", e);
-            return false;
+            if (hinzufuegen && anzahl > 0) {
+                return new WortAenderung(WortStatus.VORHANDEN, anzahl, false);
+            }
+            if (!hinzufuegen && anzahl == 0) {
+                return new WortAenderung(WortStatus.NICHT_GEFUNDEN, 0, false);
+            }
+            String inhalt = hinzufuegen
+                    ? stand + (stand.isEmpty() || stand.endsWith("\n") || stand.endsWith("\r") ? "" : "\n") + gesucht + "\n"
+                    : neu.isEmpty() ? "\n" : neu.toString();
+            byte[] daten = inhalt.getBytes(StandardCharsets.UTF_8);
+            if (daten.length > Protokoll.MAX_TEXT_DATEI_BYTES) {
+                return new WortAenderung(WortStatus.ZU_GROSS, 0, false);
+            }
+            schreibeAtomar(datei, daten);
+            boolean sync = laden() && syncAnAlle();
+            return new WortAenderung(WortStatus.GESPEICHERT, hinzufuegen ? 1 : anzahl, sync);
+        } catch (IOException e) {
+            logger.warn("Zentrale Wortliste konnte nicht bearbeitet werden.", e);
+            return new WortAenderung(WortStatus.DATEIFEHLER, 0, false);
+        }
+    }
+
+    private static void schreibeAtomar(Path datei, byte[] daten) throws IOException {
+        Path temp = Files.createTempFile(datei.getParent(), "wortliste-", ".part");
+        try {
+            Files.write(temp, daten);
+            try {
+                Files.move(temp, datei, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temp, datei, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
         }
     }
 
     public List<String> woerter() {
-        File wortliste = new File(chatfilterOrdner, "wortliste.txt");
-        Optional<byte[]> roh = leseStill(wortliste);
-        if (roh.isEmpty()) {
-            return List.of();
+        Path datei = new File(chatfilterOrdner, "wortliste.txt").toPath();
+        try {
+            return utf8(leseDatei(datei, true)).lines()
+                    .map(TextVerteilung::kanonischerEintrag)
+                    .flatMap(Optional::stream)
+                    .distinct()
+                    .toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Zentrale Wortliste konnte nicht gelesen werden.", e);
         }
-        List<String> ergebnis = new ArrayList<>();
-        for (String linie : new String(roh.orElseThrow(), StandardCharsets.UTF_8).split("\\R")) {
-            String getrimmt = linie.trim();
-            if (getrimmt.isEmpty() || getrimmt.startsWith("#")) {
-                continue;
-            }
-            ergebnis.add(getrimmt);
-        }
-        return List.copyOf(ergebnis);
     }
 
-    public synchronized boolean wortEntfernen(String wort) {
-        Optional<String> gueltig = WortlistenFilter.gueltigerEintrag(wort);
-        if (gueltig.isEmpty()) {
-            return false;
-        }
-        try {
-            File wortliste = new File(chatfilterOrdner, "wortliste.txt");
-            Optional<byte[]> roh = leseStill(wortliste);
-            if (roh.isEmpty()) {
-                return false;
-            }
-            String gesucht = gueltig.get();
-            List<String> zeilen = new ArrayList<>();
-            boolean entfernt = false;
-            for (String linie : new String(roh.orElseThrow(), StandardCharsets.UTF_8).split("\\R")) {
-                if (!linie.trim().startsWith("#") && linie.trim().equalsIgnoreCase(gesucht)) {
-                    entfernt = true;
-                    continue;
-                }
-                zeilen.add(linie);
-            }
-            if (!entfernt) {
-                return false;
-            }
-            String neu = String.join("\n", zeilen);
-            if (!neu.endsWith("\n")) {
-                neu += "\n";
-            }
-            Files.writeString(wortliste.toPath(), neu, StandardCharsets.UTF_8);
-            laden();
-            syncAnAlle();
-            return true;
-        } catch (Exception e) {
-            logger.warn("Wort konnte nicht aus der zentralen Wortliste entfernt werden.", e);
-            return false;
-        }
+    private static Optional<String> kanonischerEintrag(String zeile) {
+        return zeile == null || zeile.stripLeading().startsWith("#")
+                ? Optional.empty() : WortlistenFilter.gueltigerEintrag(zeile);
     }
 
     static String serverName(RegisteredServer server) {
@@ -392,8 +436,10 @@ public final class TextVerteilung {
         }
     }
 
-    public void schliessen() {
+    public synchronized void schliessen() {
         try {
+            ausstehend.clear();
+            laufend.clear();
             pool.shutdownNow();
         } catch (Exception e) {
             logger.debug("Text-Sync-Pool konnte nicht beendet werden.", e);

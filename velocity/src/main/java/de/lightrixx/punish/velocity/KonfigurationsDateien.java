@@ -105,6 +105,10 @@ final class KonfigurationsDateien {
                             throw new java.io.IOException("Konfiguration ist zu groß: " + ziel.getName());
                         }
                         String vorher = Files.readString(ziel.toPath(), java.nio.charset.StandardCharsets.UTF_8);
+                        if (R_GENERAL.equals(resourcePfad) && vorher.isBlank()) {
+                            LOG.warn("Leere general.yml bleibt zur Wiederherstellung unverändert.");
+                            return;
+                        }
                         String vorlage = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
                         if (de.lightrixx.punish.storage.DateiSicherung.aktualisiereKonfiguration(ziel.toPath(),
                                 vorher, ergaenzeKonfiguration(vorlage, vorher,
@@ -250,8 +254,8 @@ final class KonfigurationsDateien {
 
     private Map<String, Object> ladeDateiFuerMerge(Map<String, Object> ziel, File datei,
                                                   java.util.List<String> korrupt) {
-        var status = de.lightrixx.punish.storage.YamlSpeicher.status(speicher, datei);
-        if (status.fehler()) {
+        var status = speicher.ladenOhneWiederherstellung(datei);
+        if (!status.dateiVorhanden() || status.fehler() || datei.equals(generalDatei) && status.daten().isEmpty()) {
             korrupt.add(datei.getName());
         }
         return deepMerge(ziel, status.daten());

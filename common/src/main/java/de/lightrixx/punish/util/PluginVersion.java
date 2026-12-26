@@ -38,6 +38,11 @@ public final class PluginVersion {
             throw new IllegalArgumentException(
                     "Ungueltige Basis '" + basisTeil + "' (erwartet z. B. v4.0, v4.0-RC oder v4.0-preview).");
         }
+        // Der Vergleich arbeitet für alle drei Komponenten mit int. Ein Überlauf
+        // darf eine neuere lokale Version nicht als älteren Patch erscheinen lassen.
+        for (String zahl : basisTeil.replaceFirst("^[vV]", "").split("-", 2)[0].split("\\.")) {
+            Integer.parseInt(zahl);
+        }
         if (basisTeil.startsWith("v") || basisTeil.startsWith("V")) {
             basisTeil = "v" + basisTeil.substring(1);
         } else {

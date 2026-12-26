@@ -27,6 +27,15 @@ class BridgeKonfigurationsGrenzenTest {
     }
 
     @Test
+    void fehlerhafteHauptdateiErsetztDieLokaleKonfigurationNicht() throws Exception {
+        var config = laden("netzwerk:\n  server-name: lobby\n");
+        assertEquals("lobby", config.serverName());
+        Files.writeString(temp.resolve("config/general.yml"), "netzwerk: [");
+        assertThrows(IllegalStateException.class, config::laden);
+        assertEquals("lobby", config.serverName());
+    }
+
+    @Test
     void uebergrossePunktgrenzenWerdenNichtZuEins() throws Exception {
         var config = laden("verstoesse:\n  max-punkte: 4294967297\n"
                 + "  stufen:\n    medium:\n      punkte: 4294967297\n");

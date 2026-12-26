@@ -41,6 +41,7 @@ public final class MuteRepository {
     private final YamlSpeicher yamlSpeicher;
     private final IoExecutor ioExecutor;
     private final MysqlVerbindung mysql;
+    private volatile StrafAliase aliase = new StrafAliase();
 
     public MuteRepository(File datenOrdner, YamlSpeicher yamlSpeicher, IoExecutor ioExecutor) {
         Objects.requireNonNull(datenOrdner, "Der Datenordner darf nicht null sein.");
@@ -110,6 +111,13 @@ public final class MuteRepository {
             java.util.concurrent.ConcurrentHashMap<String, Object> tmpRoh = new java.util.concurrent.ConcurrentHashMap<>();
             java.util.HashMap<StrafSchluessel, String> quelle = new java.util.HashMap<>();
             for (String schluessel : daten.keySet()) {
+                if (schluessel.startsWith("quarantaene") && schluessel.contains("|")) {
+                    Object roh = daten.get(schluessel);
+                    if (roh != null) {
+                        tmpRoh.put(schluessel, roh);
+                    }
+                    continue;
+                }
                 Map<String, Object> abschnitt = Karten.abschnitt(daten, schluessel);
                 if (abschnitt == null) {
                     LOG.error("Der Mute-Eintrag '{}' ist korrupt und wird QUARANTIERT (nicht gelöscht). "
@@ -133,7 +141,7 @@ public final class MuteRepository {
                     int trenner = schluessel.lastIndexOf('|');
                     if (trenner > 0) {
                         spielerUuid = UUID.fromString(schluessel.substring(0, trenner).trim());
-                        schluesselScope = ServerScope.ausSpeicherwert(schluessel.substring(trenner + 1));
+                        schluesselScope = StrafAliase.scope(schluessel.substring(trenner + 1));
                     } else {
                         spielerUuid = UUID.fromString(schluessel.trim());
                     }
@@ -169,7 +177,7 @@ public final class MuteRepository {
                             ? Karten.text(abschnitt, SCHLUESSEL_SCOPE, null)
                             : null;
                     ServerScope scope = scopeRoh != null
-                            ? ServerScope.ausSpeicherwert(scopeRoh)
+                            ? StrafAliase.scope(scopeRoh)
                             : (schluesselScope != null ? schluesselScope : ServerScope.unbekannt());
                     if (schluesselScope != null && !schluesselScope.equals(scope)) {
                         LOG.warn("Mute-Eintrag '{}': Schlüssel-Scope '{}' weicht vom Feld-Scope '{}' ab – "
@@ -188,7 +196,7 @@ public final class MuteRepository {
                         if (vorherQuelle != null) {
                             Object altRoh = daten.get(vorherQuelle);
                             if (altRoh != null) {
-                                tmpRoh.put(vorherQuelle, altRoh);
+                                tmpRoh.put(DateiSicherung.quarantaeneSchluessel(vorherQuelle, daten, tmpRoh), altRoh);
                             }
                         }
                     }
@@ -245,6 +253,7 @@ public final class MuteRepository {
             if (entfernt > 0) {
                 if (mysql != null) {
                     final java.util.List<StrafSchluessel> keys = java.util.List.copyOf(abgelaufen.keySet());
+                    abgelaufen.values().forEach(alt -> sichereRevision(alt, alt));
                     ioExecutor.ausfuehren(() -> loescheBatchNachMysql(keys));
                 } else {
                     speichern();
@@ -272,7 +281,8 @@ public final class MuteRepository {
                     return false;
                 }
             }
-            bestand().put(StrafSchluessel.von(mute.spielerUuid(), mute.scope()), mute);
+            var vorher = bestand().put(StrafSchluessel.von(mute.spielerUuid(), mute.scope()), mute);
+            sichereRevision(mute, vorher);
             if (mysql != null) {
                 final MuteRecord snapshot = mute;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -309,7 +319,8 @@ public final class MuteRepository {
                     }
                 }
                 if (!blockiert) {
-                    bestand().put(StrafSchluessel.von(mute.spielerUuid(), mute.scope()), mute);
+                    var vorher = bestand().put(StrafSchluessel.von(mute.spielerUuid(), mute.scope()), mute);
+                    sichereRevision(mute, vorher);
                     gesetzt.add(mute);
                 }
             }
@@ -338,6 +349,7 @@ public final class MuteRepository {
             MuteRecord entfernt = bestand().remove(StrafSchluessel.von(spielerUuid, scope));
             if (entfernt != null) {
                 if (mysql != null) {
+                    sichereRevision(entfernt, entfernt);
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(spielerUuid, scope));
                 } else {
                     speichern();
@@ -363,6 +375,7 @@ public final class MuteRepository {
             MuteRecord bestehend = bestand().get(key);
             if (bestehend != null && bedingung.test(bestehend) && bestand().remove(key, bestehend)) {
                 if (mysql != null) {
+                    sichereRevision(bestehend, bestehend);
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(spielerUuid, scope));
                 } else {
                     speichern();
@@ -453,6 +466,7 @@ public final class MuteRepository {
             if (bestehend != null && bedingung.test(bestehend)
                     && bestand().replace(key, bestehend, neu)) {
                 if (mysql != null) {
+                    sichereRevision(bestehend, bestehend);
                     final MuteRecord snapshot = neu;
                     ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
                 } else {
@@ -505,26 +519,36 @@ public final class MuteRepository {
         }
     }
 
+    private void sichereRevision(MuteRecord ziel, MuteRecord erwartet) {
+        if (mysql != null) {
+            ioExecutor.ausfuehren(() -> aliase.pruefeRevision(mysql, MysqlSchema.T_MUTES, "uuid",
+                    ziel.spielerUuid().toString(), ziel.scope().speicherwert(), erwartet, MuteRepository::zeileLesen));
+        }
+    }
+
     private void ladeAusMysql() {
         StoreLock.LOCK.writeLock().lock();
         try {
             ConcurrentHashMap<StrafSchluessel, MuteRecord> tmp = new ConcurrentHashMap<>();
+            StrafAliase neu = new StrafAliase();
             try (Connection verbindung = mysql.verbindung();
                  Statement statement = verbindung.createStatement();
                  ResultSet ergebnis = statement.executeQuery(
                          "SELECT uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am"
                                  + " FROM " + MysqlSchema.T_MUTES)) {
                 while (ergebnis.next()) {
-                    try {
-                        MuteRecord mute = zeileLesen(ergebnis);
-                        tmp.put(StrafSchluessel.von(mute.spielerUuid(), mute.scope()), mute);
-                    } catch (Exception e) {
-                        LOG.error("Eine Mute-Zeile ist ungültig und wird übersprungen.", e);
+                    MuteRecord mute = zeileLesen(ergebnis);
+                    var key = StrafSchluessel.von(mute.spielerUuid(), mute.scope());
+                    if (tmp.putIfAbsent(key, mute) != null) {
+                        throw new IllegalStateException("Mehrere SQL-Zeilen für denselben Strafschlüssel. Altbestand prüfen.");
                     }
+                    neu.merke(mute.spielerUuid().toString(), mute.scope().speicherwert(),
+                            ergebnis.getString("uuid"), ergebnis.getString("scope"));
                 }
             } catch (Exception e) {
                 throw new IllegalStateException("Mutes konnten nicht aus MySQL geladen werden – Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
             }
+            aliase = neu;
             mutes = tmp;
             LOG.info("Es wurden {} Mutes aus MySQL geladen.", bestand().size());
         } finally {
@@ -550,8 +574,7 @@ public final class MuteRepository {
                                 + " ON DUPLICATE KEY UPDATE spieler_name = VALUES(spieler_name),"
                                 + " grund = VALUES(grund), ausfuehrer = VALUES(ausfuehrer),"
                                 + " erstellt_am = VALUES(erstellt_am), ablauf_am = VALUES(ablauf_am)")) {
-            upsert.setString(1, mute.spielerUuid().toString());
-            upsert.setString(2, mute.scope().speicherwert());
+            aliase.binde(upsert, mute.spielerUuid().toString(), mute.scope().speicherwert());
             upsert.setString(3, mute.spielerName());
             upsert.setString(4, mute.grund());
             upsert.setString(5, mute.ausfuehrer());
@@ -571,8 +594,7 @@ public final class MuteRepository {
         try (Connection verbindung = mysql.verbindung();
                 PreparedStatement loeschen = verbindung.prepareStatement(
                         "DELETE FROM " + MysqlSchema.T_MUTES + " WHERE uuid = ? AND scope = ?")) {
-            loeschen.setString(1, spielerUuid.toString());
-            loeschen.setString(2, scope.speicherwert());
+            aliase.binde(loeschen, spielerUuid.toString(), scope.speicherwert());
             loeschen.executeUpdate();
         } catch (Exception e) {
             LOG.error("Mute-Zeile für {} konnte nicht aus MySQL gelöscht werden.", spielerUuid, e);
@@ -596,8 +618,7 @@ public final class MuteRepository {
                     if (key == null) {
                         continue;
                     }
-                    loeschen.setString(1, key.uuid().toString());
-                    loeschen.setString(2, key.scope());
+                    aliase.binde(loeschen, key.uuid().toString(), key.scope());
                     loeschen.addBatch();
                 }
                 loeschen.executeBatch();
@@ -650,8 +671,7 @@ public final class MuteRepository {
                     if (mute == null) {
                         continue;
                     }
-                    upsert.setString(1, mute.spielerUuid().toString());
-                    upsert.setString(2, mute.scope().speicherwert());
+                    aliase.binde(upsert, mute.spielerUuid().toString(), mute.scope().speicherwert());
                     upsert.setString(3, mute.spielerName());
                     upsert.setString(4, mute.grund());
                     upsert.setString(5, mute.ausfuehrer());
@@ -751,7 +771,7 @@ public final class MuteRepository {
                 ergebnis.getString("ausfuehrer"),
                 ergebnis.getLong("erstellt_am"),
                 ergebnis.getLong("ablauf_am"),
-                ServerScope.ausSpeicherwert(ergebnis.getString("scope")));
+                StrafAliase.scope(ergebnis.getString("scope")));
     }
 
     private Map<String, Object> konfigurationErstellen(java.util.Collection<MuteRecord> eintraege,

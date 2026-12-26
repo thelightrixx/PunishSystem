@@ -63,7 +63,8 @@ netzwerk:
 # regulären Serverstart. Der Server wird nicht automatisch neu gestartet.
 # Bei der ersten Umstellung diese Version einmalig manuell auf jeder Bridge installieren.
 # false: keine eigenen Downloads; die Verteilung durch den Proxy bleibt verfügbar.
-# intervall-minuten: 0 prüft nur einmal beim Start, sonst 1 bis 10080 Minuten.
+# Bei 0 erfolgt eine Prüfung beim Start und nach einer Änderung der Update-Einstellungen.
+# Für regelmäßige Prüfungen 1 bis 10080 Minuten wählen. Ein Reload übernimmt Änderungen.
 # Dieser Abschnitt wird beim Proxy-Text-Sync nicht überschrieben.
 backend-update:
   auto-download: true

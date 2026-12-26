@@ -53,7 +53,7 @@ public final class ChatfilterBefehl extends PunishCommand {
     @Override
     public boolean hatRecht(BefehlsSender sender, String[] args) {
         if (istSync(args)) {
-            return sender != null && sender.hatRecht(Permissions.PUNISH_CHATFILTER_SYNC.node());
+            return args.length == 1 && sender != null && sender.hatRecht(Permissions.PUNISH_CHATFILTER_SYNC.node());
         }
         return super.hatRecht(sender, args);
     }
@@ -103,29 +103,30 @@ public final class ChatfilterBefehl extends PunishCommand {
                 kanal.chatfilterSteuerungAnAlle(null, Boolean.FALSE);
                 messageService.senden(sender, MessageKeys.CHATFILTER_AI_AUS);
             }
-            case "add" -> verarbeiteAdd(sender, kanal, args);
-            case "remove" -> verarbeiteRemove(sender, kanal, args);
+            case "add" -> bearbeiteWort(sender, kanal, args, true);
+            case "remove" -> bearbeiteWort(sender, kanal, args, false);
             case "list" -> verarbeiteListe(sender, kanal);
             case "test" -> verarbeiteTest(sender, kanal, args);
             case "sync" -> {
-                boolean gestartet;
-                try {
-                    boolean modell = kanal.modellSyncAnAlle();
-                    boolean texte = kanal.textSyncAnAlle();
-                    gestartet = modell || texte;
-                } catch (Exception e) {
-                    LOG.warn("Modell-/Text-Sync konnte nicht angestoßen werden.", e);
-                    gestartet = false;
+                if (args.length != 1) {
+                    messageService.senden(sender, MessageKeys.CHATFILTER_SYNTAX);
+                    return;
                 }
-                messageService.senden(sender, gestartet
-                        ? MessageKeys.CHATFILTER_SYNC_START
-                        : MessageKeys.CHATFILTER_SYNC_AUS);
+                boolean modell = kanal.modellSyncAnAlle();
+                boolean texte = kanal.textSyncAnAlle();
+                if (modell || texte) {
+                    messageService.senden(sender, MessageKeys.CHATFILTER_SYNC_STAND, Map.of(
+                            "modell", modell ? "angefordert" : "nicht gestartet",
+                            "texte", texte ? "angefordert" : "nicht gestartet"));
+                } else {
+                    messageService.senden(sender, MessageKeys.CHATFILTER_SYNC_FEHLT);
+                }
             }
             default -> messageService.senden(sender, MessageKeys.CHATFILTER_SYNTAX);
         }
     }
 
-    private void verarbeiteAdd(BefehlsSender sender, BrueckenKanal kanal, String[] args) {
+    private void bearbeiteWort(BefehlsSender sender, BrueckenKanal kanal, String[] args, boolean hinzufuegen) {
         if (args.length < 2) {
             messageService.senden(sender, MessageKeys.CHATFILTER_SYNTAX);
             return;
@@ -136,43 +137,27 @@ public final class ChatfilterBefehl extends PunishCommand {
             messageService.senden(sender, MessageKeys.CHATFILTER_WORT_UNGUELTIG);
             return;
         }
-        boolean erfolg;
+        TextVerteilung.WortAenderung ergebnis;
         try {
-            erfolg = kanal.textWortHinzufuegen(wort.get());
-        } catch (Exception e) {
-            LOG.warn("Chatfilter-Wort konnte nicht übernommen werden.", e);
-            erfolg = false;
-        }
-        if (!erfolg) {
-            messageService.senden(sender, MessageKeys.CHATFILTER_WORT_UNGUELTIG);
+            ergebnis = kanal.textWortBearbeiten(wort.get(), hinzufuegen);
+        } catch (RuntimeException e) {
+            LOG.warn("Zentrale Wortliste konnte nicht geändert werden.", e);
+            messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
             return;
         }
-        messageService.senden(sender, MessageKeys.CHATFILTER_ADD_ERFOLG,
-                Map.of("wort", wort.get(), "server", "alle Server"));
-    }
-
-    private void verarbeiteRemove(BefehlsSender sender, BrueckenKanal kanal, String[] args) {
-        if (args.length < 2) {
-            messageService.senden(sender, MessageKeys.CHATFILTER_SYNTAX);
-            return;
+        switch (ergebnis.status()) {
+            case GESPEICHERT -> messageService.senden(sender, MessageKeys.CHATFILTER_WORT_GESPEICHERT,
+                    Map.of("wort", wort.get(), "anzahl", String.valueOf(ergebnis.anzahl()),
+                            "aktion", hinzufuegen ? "hinzugefügt" : "entfernt",
+                            "versand", ergebnis.syncAngestossen() ? "angefordert" : "nicht gestartet"));
+            case VORHANDEN -> messageService.senden(sender, MessageKeys.CHATFILTER_WORT_VORHANDEN,
+                    Map.of("wort", wort.get()));
+            case NICHT_GEFUNDEN -> messageService.senden(sender, MessageKeys.CHATFILTER_REMOVE_NICHT_GEFUNDEN,
+                    Map.of("wort", wort.get()));
+            case UNGUELTIG -> messageService.senden(sender, MessageKeys.CHATFILTER_WORT_UNGUELTIG);
+            case ZU_GROSS -> messageService.senden(sender, MessageKeys.CHATFILTER_WORTLISTE_VOLL);
+            case DATEIFEHLER -> messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
         }
-        String roh = String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length)).trim();
-        Optional<String> wort = WortlistenFilter.gueltigerEintrag(roh);
-        if (wort.isEmpty()) {
-            messageService.senden(sender, MessageKeys.CHATFILTER_WORT_UNGUELTIG);
-            return;
-        }
-        boolean entfernt;
-        try {
-            entfernt = kanal.textWortEntfernen(wort.get());
-        } catch (Exception e) {
-            LOG.warn("Chatfilter-Wort konnte nicht entfernt werden.", e);
-            entfernt = false;
-        }
-        messageService.senden(sender, entfernt
-                ? MessageKeys.CHATFILTER_REMOVE_ERFOLG
-                : MessageKeys.CHATFILTER_REMOVE_NICHT_GEFUNDEN,
-                Map.of("wort", wort.get()));
     }
 
     private void verarbeiteListe(BefehlsSender sender, BrueckenKanal kanal) {
@@ -181,7 +166,7 @@ public final class ChatfilterBefehl extends PunishCommand {
             woerter = kanal.textWoerter();
         } catch (Exception e) {
             LOG.warn("Wortliste konnte nicht gelesen werden.", e);
-            messageService.senden(sender, MessageKeys.RELOAD_FEHLER);
+            messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
             return;
         }
         List<net.kyori.adventure.text.Component> zeilen = new java.util.ArrayList<>();
@@ -209,7 +194,7 @@ public final class ChatfilterBefehl extends PunishCommand {
             woerter = kanal.textWoerter();
         } catch (Exception e) {
             LOG.warn("Wortliste für Chatfilter-Test nicht lesbar.", e);
-            messageService.senden(sender, MessageKeys.RELOAD_FEHLER);
+            messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
             return;
         }
         if (woerter.isEmpty()) {
@@ -242,10 +227,11 @@ public final class ChatfilterBefehl extends PunishCommand {
     public List<String> vervollstaendigen(BefehlsSender sender, String[] args) {
         if (args.length <= 1) {
             String prefix = args.length == 0 ? "" : args[0];
-            return filtere(UNTERBEFEHLE, prefix);
+            return filtere(UNTERBEFEHLE.stream()
+                    .filter(name -> hatRecht(sender, new String[]{name})).toList(), prefix);
         }
         if (args.length == 2 && args[0] != null
-                && "remove".equalsIgnoreCase(args[0].trim()) && brueckenKanal != null) {
+                && "remove".equalsIgnoreCase(args[0].trim()) && brueckenKanal != null && hatRecht(sender, args)) {
             try {
                 return filtere(brueckenKanal.textWoerter(), args[1] == null ? "" : args[1]);
             } catch (Exception e) {

@@ -129,9 +129,6 @@ public final class UnbanIpCommand extends PunishCommand {
                     : List.of();
             List<String> ips = new ArrayList<>();
             for (IpBanRecord bann : aktiveIpBanns) {
-                if (ips.size() >= 25) {
-                    break;
-                }
                 if (bann != null && bann.ip() != null) {
                     ips.add(bann.ip());
                 }
@@ -139,9 +136,6 @@ public final class UnbanIpCommand extends PunishCommand {
 
             List<String> namen = new ArrayList<>();
             for (IpBanRecord bann : aktiveIpBanns) {
-                if (namen.size() >= 25) {
-                    break;
-                }
                 if (bann == null || bann.ip() == null) {
                     continue;
                 }
@@ -150,7 +144,8 @@ public final class UnbanIpCommand extends PunishCommand {
                     namen.add(ziel.get().name());
                 }
             }
-            ips.addAll(aktiveStrafNamen(25, namen));
+            ips = new ArrayList<>(aktiveStrafNamen(25, filtere(ips, args[0])));
+            ips.addAll(aktiveStrafNamen(25, filtere(namen, args[0])));
             return filtere(ips.stream().distinct().toList(), args[0]);
         }
         return List.of();

@@ -326,6 +326,21 @@ class BroadcastServiceVerpasstTest {
     }
 
     @Test
+    void sensibleInhalteBleibenLiveUndAltbestandWirdNichtNachgesendet() {
+        for (String typ : List.of("chatfilter-treffer", "ban-ip", "ip-mute-edit", "ip-untimeout")) {
+            service.senden(typ, Map.of("spieler", "Testmarker"));
+            assertEquals(0, ablage.anzahl());
+            ablage.ablegen(typ, "Altmarker");
+            int vorher = verzeichnis.gesendet.size();
+            assertTrue(vorher > 0);
+            service.liefereVerpassteNach(verzeichnis.teamUuid, ablage.momentaufnahme());
+            assertEquals(vorher, verzeichnis.gesendet.size());
+            assertEquals(1, ablage.entferneSensibleNachsendungen());
+        }
+        assertEquals(0, ablage.anzahl());
+    }
+
+    @Test
     void silentWirdWederLiveNochAbgelegt() {
         service.senden("ban", Map.of("spieler", "Griefer"), true);
         assertEquals(0, ablage.anzahl());

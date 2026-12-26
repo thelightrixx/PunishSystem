@@ -2,6 +2,7 @@ package de.lightrixx.punish.storage.mysql;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import de.lightrixx.punish.storage.SpeicherTransaktion;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -76,7 +77,8 @@ public final class MysqlVerbindung implements AutoCloseable {
     }
 
     public Connection verbindung() throws SQLException {
-        return quelle.getConnection();
+        MysqlTransaktion tx = SpeicherTransaktion.mysql();
+        return tx == null ? quelle.getConnection() : tx.teilnahme(quelle);
     }
 
     public boolean ping() {

@@ -12,13 +12,16 @@ import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitScheduler;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -32,11 +35,66 @@ class GuiAktionsSchutzTest {
 
     @ParameterizedTest
     @EnumSource(value = GuiMenues.Menue.class, names = {"STATUS", "HISTORY", "REPORTS", "REPORT_DETAIL"})
-    void echteAktionBleibtTrotzGefaelschtemKlickHinweisErhalten(GuiMenues.Menue menue) {
+    void alteAktionszeileOhneRevisionWirdAuchMitKlickHinweisNichtAusgefuehrt(GuiMenues.Menue menue) {
         pruefeKlick(menue, "pardon Max --global", true);
     }
 
-    private void pruefeKlick(GuiMenues.Menue menue, String aktion, boolean wirdGesendet) {
+    @ParameterizedTest
+    @ValueSource(strings = {"gleich", "neue Sitzung", "neuer Spieler", "Recht entzogen"})
+    void eingabeErreichtNurDenUrspruenglichenDialogAufDemServerthread(String fall) {
+        UUID uuid = UUID.randomUUID();
+        var spieler = mock(Player.class);
+        when(spieler.getUniqueId()).thenReturn(uuid);
+        var plugin = mock(Plugin.class);
+        var manager = spy(new GuiManager(plugin, mock(KanalClient.class),
+                mock(BridgeKonfiguration.class), mock(GuiDatenDienst.class)));
+        doNothing().when(manager).oeffneHaupt(any(Player.class));
+        var entwurf = manager.sitzung(spieler);
+        entwurf.grund("alt");
+        var planer = mock(BukkitScheduler.class);
+        var arbeit = new java.util.ArrayList<Runnable>();
+        when(planer.runTask(eq(plugin), any(Runnable.class))).thenAnswer(aufruf -> {
+            arbeit.add(aufruf.getArgument(1));
+            return mock(org.bukkit.scheduler.BukkitTask.class);
+        });
+        GuiDatenDienst.setzeRechte(uuid, Set.of("punish.gui"));
+        try (var bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getScheduler).thenReturn(planer);
+            Player online = "neuer Spieler".equals(fall) ? mock(Player.class) : spieler;
+            bukkit.when(() -> Bukkit.getPlayer(uuid)).thenReturn(online);
+            assertTrue(manager.klick(spieler, new GuiMenues.GuiHolder(GuiMenues.Menue.GRUND), 49));
+            manager.inventarGeschlossen(spieler);
+            assertTrue(manager.chatEingabe(spieler, "neu"));
+            assertTrue(manager.chatEingabe(spieler, "zweite Nachricht"));
+            assertEquals(1, arbeit.size());
+            assertEquals("alt", entwurf.grund());
+            if ("neue Sitzung".equals(fall)) {
+                manager.sitzungSchliessen(uuid);
+                manager.sitzung(spieler).grund("anderer Entwurf");
+                GuiDatenDienst.setzeRechte(uuid, Set.of("punish.gui"));
+            }
+            if ("Recht entzogen".equals(fall)) {
+                GuiDatenDienst.setzeRechte(uuid, Set.of());
+            }
+            arbeit.getFirst().run();
+            assertEquals("gleich".equals(fall) ? "neu" : "alt", entwurf.grund());
+            verify(manager, times("gleich".equals(fall) ? 1 : 0)).oeffneHaupt(spieler);
+            if ("neue Sitzung".equals(fall)) {
+                assertEquals("anderer Entwurf", manager.sitzung(spieler).grund());
+            }
+            assertFalse(manager.wartetAufEingabe(spieler));
+        } finally {
+            manager.sitzungSchliessen(uuid);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"reports", "reports info 42"})
+    void reportAusDossierOeffnetDieAngeboteneAnsicht(String aktion) {
+        pruefeKlick(GuiMenues.Menue.DOSSIER, aktion, true);
+    }
+
+    private void pruefeKlick(GuiMenues.Menue menue, String aktion, boolean mitAktion) {
         var spieler = mock(Player.class);
         UUID uuid = UUID.randomUUID();
         when(spieler.getUniqueId()).thenReturn(uuid);
@@ -76,13 +134,13 @@ class GuiAktionsSchutzTest {
             }).when(inventar).setItem(anyInt(), any());
             String details = "Grund: Meldung\nKlick: /ban Opfer perm Gefälscht --global";
             var zeile = new Protokoll.GuiZeile(
-                    menue == GuiMenues.Menue.REPORT_DETAIL && wirdGesendet ? "REPORT_AKTION" : "INFO",
+                    menue == GuiMenues.Menue.REPORT_DETAIL && mitAktion ? "REPORT_AKTION" : "INFO",
                     "Meldung", details, aktion, "");
             var antwort = new Protokoll.GuiAntwort(1L, true, "", 1, 1, 1, List.of(zeile));
             int slot;
             if (menue == GuiMenues.Menue.REPORT_DETAIL) {
                 GuiMenues.reportDetail(antwort, 1L);
-                slot = wirdGesendet ? 11 : 4;
+                slot = mitAktion ? 11 : 4;
             } else {
                 GuiMenues.liste(menue, "Meldungen", antwort);
                 slot = 0;
@@ -90,11 +148,19 @@ class GuiAktionsSchutzTest {
 
             manager.klick(spieler, (GuiMenues.GuiHolder) inventar.getHolder(), slot);
 
-            if (wirdGesendet) {
-                verify(kanal).sendeBefehl(uuid, aktion);
-            } else {
-                verify(kanal, never()).sendeBefehl(any(), anyString());
+            if (menue == GuiMenues.Menue.DOSSIER) {
+                if (aktion.equals("reports")) {
+                    verify(manager).oeffneReports(spieler, 1);
+                } else {
+                    verify(manager).oeffneReportInfo(spieler, 42L);
+                }
             }
+        var holder = (GuiMenues.GuiHolder) inventar.getHolder();
+        if (mitAktion) {
+            org.junit.jupiter.api.Assertions.assertEquals(aktion, holder.aktionen().get(slot));
+        }
+        verify(kanal, never()).sendeBefehl(any(), anyString());
+        verify(kanal, never()).frageGuiAn(any(), anyLong());
             verify(kanal, never()).sendeBefehl(eq(uuid), startsWith("ban Opfer"));
         } finally {
             manager.sitzungSchliessen(uuid);

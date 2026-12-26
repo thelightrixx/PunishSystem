@@ -1,5 +1,8 @@
 package de.lightrixx.punish.bridge.gui;
 
+import de.lightrixx.punish.model.ParseResult;
+import de.lightrixx.punish.util.TimeParser;
+
 import java.util.Arrays;
 import java.util.Objects;
 
@@ -71,6 +74,8 @@ public final class GuiSitzung {
         SPIELER, AKTION, GRUND, DAUER, SCOPE, BESTAETIGEN
     }
 
+    private static final TimeParser ZEIT = new TimeParser();
+    private Integer punkte;
     private String ziel;
     private Aktion aktion;
     private String grund = "";
@@ -86,7 +91,11 @@ public final class GuiSitzung {
     }
 
     public void ziel(String ziel) {
-        this.ziel = ziel == null ? "" : ziel.trim();
+        String neu = ziel == null ? "" : ziel.trim();
+        if (!ziel().equalsIgnoreCase(neu)) {
+            zuruecksetzen();
+        }
+        this.ziel = neu;
     }
 
     public Aktion aktion() {
@@ -94,6 +103,11 @@ public final class GuiSitzung {
     }
 
     public void aktion(Aktion aktion) {
+        if (this.aktion != aktion) {
+            String spieler = ziel();
+            zuruecksetzen();
+            ziel = spieler;
+        }
         this.aktion = aktion;
     }
 
@@ -118,7 +132,34 @@ public final class GuiSitzung {
     }
 
     public void stufe(String stufe) {
+        punkte = null;
         this.stufe = stufe == null || stufe.isBlank() ? "medium" : stufe.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    void stufe(String stufe, Integer punkte) {
+        stufe(stufe);
+        this.punkte = punkte;
+    }
+
+    Integer punkte() {
+        return punkte;
+    }
+
+    static boolean gueltigeDauer(Aktion aktion, String text) {
+        if (aktion == null || !aktion.brauchtDauer() || text == null || text.length() > 32
+                || text.chars().anyMatch(Character::isWhitespace)) {
+            return false;
+        }
+        return switch (ZEIT.parsen(text)) {
+            case ParseResult.Geltzeit zeit -> true;
+            case ParseResult.Permanent permanent -> aktion == Aktion.FREEZE;
+            default -> false;
+        };
+    }
+
+    static boolean gueltigerGrund(String text) {
+        return text != null && text.length() <= 120 && !bereinigeGrund(text).isBlank()
+                && text.chars().noneMatch(Character::isISOControl);
     }
 
     public String scope() {
@@ -163,6 +204,7 @@ public final class GuiSitzung {
         this.grund = "";
         this.dauer = "";
         this.stufe = "medium";
+        this.punkte = null;
         this.scope = "--global";
         this.silent = false;
         this.schritt = Schritt.SPIELER;
@@ -170,13 +212,13 @@ public final class GuiSitzung {
     }
 
     public boolean bereitZumSenden() {
-        if (ziel().isBlank() || aktion == null) {
+        if (!ziel().matches("[A-Za-z0-9_.]{1,16}") || aktion == null) {
             return false;
         }
-        if (aktion.brauchtGrund() && grund().isBlank()) {
+        if (aktion.brauchtGrund() && !gueltigerGrund(grund())) {
             return false;
         }
-        if (aktion.brauchtDauer() && dauer().isBlank()) {
+        if (aktion.brauchtDauer() && !gueltigeDauer(aktion, dauer())) {
             return false;
         }
         return true;
@@ -209,19 +251,19 @@ public final class GuiSitzung {
         String g = bereinigeGrund(grund().trim());
         String d = dauer().trim();
         String s = scope();
-        if (z.isEmpty() || aktion == null) {
+        if (!bereitZumSenden()) {
             return "";
         }
         String basis = switch (aktion) {
-            case BAN -> "ban " + z + " " + (d.isEmpty() ? "7d" : d) + " " + (g.isEmpty() ? "Regelverstoß" : g) + " " + s;
-            case PERMABANN -> "permabann " + z + " " + (g.isEmpty() ? "Regelverstoß" : g) + " " + s;
-            case MUTE -> "mute " + z + " " + (d.isEmpty() ? "10m" : d) + " " + (g.isEmpty() ? "Regelverstoß" : g) + " " + s;
-            case KICK -> "kick " + z + " " + (g.isEmpty() ? "Regelverstoß" : g);
-            case TIMEOUT -> "timeout " + z + " " + (d.isEmpty() ? "30m" : d) + " " + (g.isEmpty() ? "Cool-down" : g) + " " + s;
-            case FREEZE -> "freeze " + z + " " + (d.isEmpty() ? "perm" : d) + " " + (g.isEmpty() ? "Überprüfung" : g) + " " + s;
-            case WARN -> "warn " + z + " " + (g.isEmpty() ? "Regelverstoß" : g);
-            case VERSTOSS -> "verstoss add " + z + " " + (g.isEmpty() ? "Regelverstoß" : g) + " level=" + stufe();
-            case NOTE -> "punish-note add " + z + " " + (g.isEmpty() ? "Notiz" : g);
+            case BAN -> "ban " + z + " " + d + " " + g + " " + s;
+            case PERMABANN -> "permabann " + z + " " + g + " " + s;
+            case MUTE -> "mute " + z + " " + d + " " + g + " " + s;
+            case KICK -> "kick " + z + " " + g;
+            case TIMEOUT -> "timeout " + z + " " + d + " " + g + " " + s;
+            case FREEZE -> "freeze " + z + " " + d + " " + g + " " + s;
+            case WARN -> "warn add " + z + " " + g;
+            case VERSTOSS -> "verstoss add " + z + " " + g + " level=" + stufe();
+            case NOTE -> "punish-note add " + z + " " + g;
             case UNMUTE -> "unmute " + z + " " + s;
             case PARDON -> "pardon " + z + " " + s;
             case UNTIMEOUT -> "untimeout " + z + " " + s;

@@ -18,6 +18,23 @@ import static org.mockito.Mockito.mock;
 
 class HistoryBeobachterTest {
     @Test
+    void neueWarnungenUndReportsHabenKeinenScopeUndAutoBannsSindGlobal(@TempDir File ordner) {
+        var repo = new HistoryRepository(ordner, mock(YamlSpeicher.class), mock(IoExecutor.class));
+        var service = new HistoryService(repo);
+        UUID uuid = UUID.randomUUID();
+        repo.hinzufuegen(new HistoryEntry(1, HistoryType.WARN_ADD, "Mod", "Spieler", "Alt", 1, null, true), uuid);
+        service.hinzufuegen(HistoryType.WARN_ADD, "Mod", uuid, "Spieler", "Neu", null);
+        service.hinzufuegen(HistoryType.REPORT_ADD, "Mod", uuid, "Spieler", "Meldung", null);
+        service.hinzufuegen(HistoryType.AUTO_BANN, "System", uuid, "Spieler", "Automatik", null);
+
+        var historien = service.findeSpielerHistory(uuid, 10);
+        assertEquals("global", historien.get(0).scope());
+        assertEquals("ohne geltungsbereich", historien.get(1).scope());
+        assertEquals("ohne geltungsbereich", historien.get(2).scope());
+        assertEquals("unbekannt", historien.get(3).scope());
+    }
+
+    @Test
     void stilleKennzeichnungBleibtAmExaktenEreignisUndFaerbtNichtAufFolgeaktionenAb(@TempDir File ordner) {
         var repo = new HistoryRepository(ordner, mock(YamlSpeicher.class), mock(IoExecutor.class));
         var service = new HistoryService(repo);

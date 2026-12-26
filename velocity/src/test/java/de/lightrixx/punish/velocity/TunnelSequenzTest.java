@@ -306,8 +306,8 @@ class TunnelSequenzTest {
         kanal.beantworteHello(server, hello.serverName(), hello.protokollVersion(),
                 hello.pluginVersion(), hello.variante(), hello.sessionId(), hello.vollSyncAngefordert());
 
-        assertEquals(List.of(Protokoll.HELLO_ACK, Protokoll.MUTE_SYNC, Protokoll.IP_MUTE_SYNC,
-                Protokoll.BAN_SYNC, Protokoll.TIMEOUT_SYNC, Protokoll.FREEZE_SYNC), arten);
+        assertEquals(List.of(Protokoll.HELLO_ACK, Protokoll.SYNC_BEGIN, Protokoll.SYNC_END), arten,
+                "Auch ein leerer Vollabgleich muss beim Altpartner alle fünf Caches gemeinsam ersetzen");
     }
 
     @Test

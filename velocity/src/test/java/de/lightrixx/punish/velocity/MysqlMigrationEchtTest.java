@@ -2,6 +2,7 @@ package de.lightrixx.punish.velocity;
 
 import de.lightrixx.punish.core.OfflineVerzeichnis;
 import de.lightrixx.punish.model.BanRecord;
+import de.lightrixx.punish.model.CachedPlayer;
 import de.lightrixx.punish.model.FreezeRecord;
 import de.lightrixx.punish.model.HistoryEntry;
 import de.lightrixx.punish.model.HistoryType;
@@ -21,7 +22,10 @@ import de.lightrixx.punish.storage.IpMuteRepository;
 import de.lightrixx.punish.storage.IpTimeoutRepository;
 import de.lightrixx.punish.storage.MuteRepository;
 import de.lightrixx.punish.storage.NoteRepository;
+import de.lightrixx.punish.storage.PlayerCache;
+import de.lightrixx.punish.storage.ReportRepository;
 import de.lightrixx.punish.storage.TimeoutRepository;
+import de.lightrixx.punish.storage.VerpassteBroadcastsRepository;
 import de.lightrixx.punish.storage.VerstossRepository;
 import de.lightrixx.punish.storage.WarnRepository;
 import de.lightrixx.punish.storage.mysql.MysqlKonfiguration;
@@ -46,7 +50,9 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Tiefen-Audit (M6/M11): echte YAML-Dateien → {@link YamlNachMysqlMigrator} → echte Datenbank → Rückvergleich.
@@ -99,6 +105,10 @@ class MysqlMigrationEchtTest {
                 wert("punish.it.password", ""), false, 5));
         MysqlSchema.initialisieren(mysql);
         leeren();
+        try (Connection verbindung = mysql.verbindung(); Statement sql = verbindung.createStatement()) {
+            sql.executeUpdate("DELETE FROM " + MysqlSchema.T_META
+                    + " WHERE schluessel IN ('yaml_migration','report_zaehler') OR schluessel LIKE 'nr.%'");
+        }
     }
 
     @AfterEach
@@ -156,7 +166,9 @@ class MysqlMigrationEchtTest {
 
         WarnRepository yamlWarns = new WarnRepository(daten, yaml, io);
         yamlWarns.laden();
-        yamlWarns.hinzufuegen(global, "Spieler", TRICKY, "Mod");
+        var warnMitSchwelle = yamlWarns.hinzufuegen(global, "Spieler", TRICKY, "Mod");
+        assertTrue(yamlWarns.vormerken(global, warnMitSchwelle,
+                new de.lightrixx.punish.model.WarnRecord.Vormerkung(1, VerstossStufe.LOW, true, TRICKY)));
         yamlWarns.hinzufuegen(global, "Spieler", "zweiter", "Mod2");
 
         NoteRepository yamlNotizen = new NoteRepository(daten, yaml, io);
@@ -283,6 +295,367 @@ class MysqlMigrationEchtTest {
         assertEquals(1L, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_HISTORY_ARCHIV
                         + " WHERE id = 9001 AND schluessel = '" + spieler + "'"),
                 "Archiv-Eintrag muss in T_HISTORY_ARCHIV liegen");
+    }
+
+    private BanRecord beispielBann() {
+        return new BanRecord(UUID.randomUUID(), "Ziel", "Grund", "Mod",
+                1_700_000_000_000L, null, false, ServerScope.global());
+    }
+
+    private int migrieren() {
+        return YamlNachMysqlMigrator.migrieren(daten, plugin, yaml, io, VERZEICHNIS, mysql, 90);
+    }
+
+    @Test
+    void migrationOhneHauptdateiDarfVorhandeneSicherungNichtUebergehen() throws Exception {
+        var sicherung = daten.toPath().resolve("bans.yml.bak.2");
+        java.nio.file.Files.writeString(sicherung, "{}");
+        assertThrows(IllegalStateException.class, this::migrieren);
+        assertFalse(java.nio.file.Files.exists(daten.toPath().resolve("bans.yml")));
+        assertEquals("{}", java.nio.file.Files.readString(sicherung));
+        java.nio.file.Files.writeString(daten.toPath().resolve("bans.yml"), "{}");
+        assertEquals(0, migrieren());
+    }
+
+    @Test
+    void beschaedigteCachezeitWirdBeiMigrationNichtZumHeutigenKontakt() throws Exception {
+        var datei = plugin.toPath().resolve("player_cache.yml");
+        java.nio.file.Files.writeString(datei, UUID.randomUUID()
+                + ": {name: Alex, letzte-ip: 192.0.2.4, zuletzt-gesehen: kaputt}");
+        assertThrows(IllegalStateException.class, this::migrieren);
+        assertEquals(0, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_SPIELER));
+    }
+
+    @Test
+    void defekteQuelleDarfBestaetigteZeilenNichtEntfernen() throws Exception {
+        assertTrue(new BanRepository(mysql, io).bannenWennFrei(beispielBann()));
+        assertTrue(io.warteAufIdle(10, TimeUnit.SECONDS));
+        var quelle = daten.toPath().resolve("bans.yml");
+        for (String defekt : List.of("bann: [", "   ", "fehlerhaft: kaputt", "{}")) {
+            java.nio.file.Files.writeString(quelle, defekt);
+            assertThrows(IllegalStateException.class, this::migrieren, defekt);
+            assertEquals(1, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_BANS));
+            assertEquals(defekt, java.nio.file.Files.readString(quelle));
+        }
+    }
+
+    @Test
+    void fehlerInLetzterQuelleVerhindertTeilimport() throws Exception {
+        assertTrue(new BanRepository(daten, yaml, io).bannenWennFrei(beispielBann()));
+        assertTrue(io.warteAufIdle(10, TimeUnit.SECONDS));
+        var quelle = daten.toPath().resolve("missed_broadcasts.yml");
+        java.nio.file.Files.writeString(quelle, "cursor: falsch");
+        assertThrows(IllegalStateException.class, this::migrieren);
+        assertEquals(0, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_BANS));
+        java.nio.file.Files.writeString(quelle, "cursor: {}");
+        assertEquals(1, migrieren());
+    }
+
+    @Test
+    void alteBannRevisionEntferntKeinenFremdenErsatz() {
+        var a = new BanRepository(mysql, io);
+        var b = new BanRepository(mysql, io);
+        var alt = beispielBann();
+        assertTrue(a.bannenWennFrei(alt));
+        b.laden();
+        var neu = new BanRecord(alt.spielerUuid(), "Ziel", "Ersatz", "Team", alt.erstelltAm() + 1,
+                null, false, alt.scope());
+        assertTrue(a.ersetzenWenn(alt.spielerUuid(), alt.scope(), alt::equals, neu).isPresent());
+        assertThrows(IllegalStateException.class, () ->
+                b.entbannenWenn(alt.spielerUuid(), alt.scope(), alt::equals));
+        b.laden();
+        assertEquals(neu, b.finden(alt.spielerUuid(), alt.scope()).orElseThrow());
+    }
+
+    @Test
+    void bestehendeWarnTabelleWirdOhneDatenverlustErweitert() throws Exception {
+        var id = UUID.randomUUID();
+        var vorher = new WarnRepository(mysql, io).hinzufuegen(id, "Probe", "Grund", "Mod");
+        try (Connection verbindung = mysql.verbindung(); Statement sql = verbindung.createStatement()) {
+            sql.execute("ALTER TABLE " + MysqlSchema.T_WARNS + " DROP COLUMN eskalation");
+        }
+        MysqlSchema.initialisieren(mysql);
+        MysqlSchema.initialisieren(mysql);
+        var repo = new WarnRepository(mysql, io);
+        repo.laden();
+        assertEquals(vorher, repo.finden(id).getFirst());
+    }
+
+    @Test
+    void abbruchVorSchreibenEntferntKeineFremdeZeile() {
+        var a = new BanRepository(mysql, io);
+        var b = new BanRepository(mysql, io);
+        var bann = beispielBann();
+        a.laden();
+        b.laden();
+        assertTrue(a.bannenWennFrei(bann));
+        assertTrue(io.warteAufIdle(10, TimeUnit.SECONDS));
+        assertThrows(IllegalStateException.class, () -> b.dauerhaft(() -> {
+            assertTrue(b.bannenWennFrei(bann));
+            throw new IllegalStateException("Abbruch vor dem ersten Schreiben");
+        }));
+        assertEquals(1, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_BANS));
+    }
+
+    @Test
+    void zweiteVerbindungSiehtKeinenOffenenTeilstand() {
+        var sql = new BanRepository(mysql, io);
+        var sichtbar = new java.util.concurrent.atomic.AtomicLong(-1);
+        assertThrows(IllegalStateException.class, () -> sql.dauerhaft(() -> {
+            assertTrue(sql.bannenWennFrei(beispielBann()));
+            io.ausfuehren(() -> {
+                sichtbar.set(java.util.concurrent.CompletableFuture.supplyAsync(
+                        () -> zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_BANS)).join());
+                throw new IllegalStateException("Fehler nach dem ersten Schreibauftrag");
+            });
+            return null;
+        }));
+        assertEquals(0, sichtbar.get());
+        assertEquals(0, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_BANS));
+    }
+
+    private void start(boolean aktiviert) {
+        MysqlStartMigration.ausfuehren(aktiviert, daten, plugin, yaml, io, VERZEICHNIS, mysql, 90);
+    }
+
+    @Test
+    void offenerImportSperrtStartUndSchliesstErstNachBeidenModerationsbereichenAb() throws Exception {
+        var faelle = new File(daten, "faelle.yml");
+        yaml.speichern(Map.of("zaehler", 17L, "eintraege", List.of(Map.of("id", 12L, "name", "Fall"))), faelle);
+        assertTrue(new BanRepository(daten, yaml, io).bannenWennFrei(beispielBann()));
+        assertTrue(io.warteAufIdle(10, TimeUnit.SECONDS));
+        var pruefung = daten.toPath().resolve("chatfilter-pruefung.yml");
+        java.nio.file.Files.writeString(pruefung, "eintraege: unbrauchbar");
+        start(false);
+        assertTrue(MysqlSchema.istLeer(mysql));
+        assertThrows(IllegalStateException.class, () -> start(true));
+        assertTrue(MysqlSchema.migrationOffen(mysql));
+        assertTrue(MysqlSchema.istLeer(mysql));
+        assertThrows(IllegalStateException.class, () -> start(false));
+        java.nio.file.Files.writeString(pruefung, "zaehler: 2\neintraege: [{id: 2, wert: Test}]");
+        start(true);
+        assertTrue(!MysqlSchema.migrationOffen(mysql));
+        assertEquals(1, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_BANS));
+        assertEquals(4, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_MODERATION));
+        var speicher = new ModerationsSpeicher(daten, yaml, io, mysql, "faelle");
+        speicher.laden();
+        assertEquals(18, speicher.naechsteId());
+        assertEquals("Fall", speicher.alle().getFirst().get("name"));
+        // Nach bewusster Leerung darf eine alte Quelle auch beim zweiten Start nichts reaktivieren.
+        leeren();
+        start(true);
+        start(true);
+        assertTrue(MysqlSchema.istLeer(mysql));
+    }
+
+    @Test
+    void gleichVieleAberAndereZeilenUndFehlenderCursorWerdenNichtUeberschrieben() throws Exception {
+        var bann = beispielBann();
+        assertTrue(new BanRepository(daten, yaml, io).bannenWennFrei(bann));
+        var cursor = new File(daten, "missed_broadcasts.yml");
+        yaml.speichern(Map.of("cursor", Map.of(bann.spielerUuid().toString(), 77L)), cursor);
+        assertTrue(io.warteAufIdle(10, TimeUnit.SECONDS));
+        assertEquals(1, migrieren());
+        assertEquals(1, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_MISSED_CURSOR));
+        java.nio.file.Files.delete(cursor.toPath());
+        assertThrows(IllegalStateException.class, this::migrieren);
+        yaml.speichern(Map.of("cursor", Map.of(bann.spielerUuid().toString(), 77L)), cursor);
+        try (Connection verbindung = mysql.verbindung(); Statement sql = verbindung.createStatement()) {
+            sql.executeUpdate("UPDATE " + MysqlSchema.T_BANS + " SET grund = 'Fremder Stand'");
+        }
+        assertThrows(IllegalStateException.class, this::migrieren);
+        assertEquals(1, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_BANS + " WHERE grund = 'Fremder Stand'"));
+    }
+
+    @Test
+    void spaeterSqlFehlerLaesstNurDenOffenenMarkerZurueck() throws Exception {
+        assertTrue(new BanRepository(daten, yaml, io).bannenWennFrei(beispielBann()));
+        assertTrue(io.warteAufIdle(10, TimeUnit.SECONDS));
+        try (Connection verbindung = mysql.verbindung(); Statement sql = verbindung.createStatement()) {
+            sql.execute("CREATE TRIGGER it_migration_abbruch BEFORE UPDATE ON " + MysqlSchema.T_META
+                    + " FOR EACH ROW BEGIN IF NEW.schluessel='yaml_migration' AND NEW.wert='fertig' THEN "
+                    + "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Simulierter Abbruch'; END IF; END");
+            try {
+                assertThrows(IllegalStateException.class, () -> start(true));
+                assertTrue(MysqlSchema.istLeer(mysql));
+                assertTrue(MysqlSchema.migrationOffen(mysql));
+            } finally {
+                sql.execute("DROP TRIGGER it_migration_abbruch");
+            }
+        }
+        start(true);
+        assertEquals(1, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_BANS));
+    }
+
+    @Test
+    void alterNamensstandDarfNeuerenWederImBetriebNochNachNeustartErsetzen() {
+        var aktuell = new CachedPlayer(UUID.randomUUID(), "Alex", "192.0.2.1", System.currentTimeMillis());
+        var alt = new CachedPlayer(UUID.randomUUID(), "Alex", "192.0.2.2", aktuell.zuletztGesehen() - 10_000);
+        for (boolean sql : List.of(false, true)) {
+            var cache = sql ? new PlayerCache(mysql, io, VERZEICHNIS) : new PlayerCache(plugin, yaml, io, VERZEICHNIS);
+            cache.aktualisieren(aktuell);
+            cache.aktualisieren(alt);
+            assertEquals(aktuell, cache.findenNachName("Alex").orElseThrow());
+            cache.aktualisieren(new CachedPlayer(aktuell.uuid(), "Vorher", "unbekannt", alt.zuletztGesehen()));
+            assertTrue(io.warteAufIdle(10, TimeUnit.SECONDS));
+            cache.laden();
+            assertEquals(aktuell, cache.findenNachName("Alex").orElseThrow());
+            cache.aktualisieren(alt.mitZuletztGesehen(aktuell.zuletztGesehen()));
+            assertTrue(cache.findenNachName("Alex").isEmpty());
+            assertTrue(io.warteAufIdle(10, TimeUnit.SECONDS));
+            cache.laden();
+            assertTrue(cache.findenNachName("Alex").isEmpty());
+        }
+    }
+
+    @Test
+    void ipv6AltformWirdGeloeschtUndFehlgeschlageneFristbereinigungNachgeholt() throws Exception {
+        var cache = new PlayerCache(mysql, io, VERZEICHNIS);
+        long jetzt = System.currentTimeMillis();
+        UUID uuid = UUID.randomUUID();
+        try (Connection verbindung = mysql.verbindung(); Statement sql = verbindung.createStatement()) {
+            sql.executeUpdate("INSERT INTO " + MysqlSchema.T_IP_HISTORIE + " VALUES "
+                    + "('2001:0db8:0:0:0:0:0:1','" + uuid + "','Alt'," + jetzt + "),"
+                    + "('192.0.2.2','" + uuid + "','Alt'," + (jetzt - 5000) + ")");
+            cache.laden();
+            cache.anonymisiereIpUndHistorie("2001:db8::1");
+            cache.laden();
+            assertTrue(cache.findeNachIpMitHistorie("2001:db8::1").isEmpty());
+            assertEquals(1, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_IP_HISTORIE));
+            sql.execute("CREATE TRIGGER it_retention BEFORE DELETE ON " + MysqlSchema.T_IP_HISTORIE
+                    + " FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Simulierter Löschfehler'");
+            try {
+                assertThrows(IllegalStateException.class, () -> cache.sweepAbgelaufeneIps(jetzt, 1000));
+            } finally {
+                sql.execute("DROP TRIGGER it_retention");
+            }
+            cache.sweepAbgelaufeneIps(jetzt, 1000);
+            assertEquals(0, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_IP_HISTORIE));
+        }
+    }
+
+    @Test
+    void jederTabellenfehlerNimmtDenGesamtenImportZurueck() throws Exception {
+        UUID id = UUID.randomUUID();
+        long jetzt = System.currentTimeMillis();
+        new BanRepository(daten, yaml, io).bannenWennFrei(beispielBann());
+        new MuteRepository(daten, yaml, io).mutenWennFrei(new MuteRecord(id, "Alex", "Test", "Mod",
+                jetzt, jetzt + 60000, ServerScope.global()));
+        new TimeoutRepository(daten, yaml, io).timeoutVerhaengenWennFrei(new TimeoutRecord(id, "Alex", "Test",
+                "Mod", jetzt, jetzt + 60000, ServerScope.global()));
+        new FreezeRepository(daten, yaml, io).freezenWennFrei(new FreezeRecord(id, "Alex", "Test",
+                "Mod", jetzt, jetzt + 60000, ServerScope.global()));
+        new IpBanRepository(daten, yaml, io).bannenWennFrei(new IpBanRecord("192.0.2.1", "Test", "Mod",
+                jetzt, null, ServerScope.global()));
+        new IpMuteRepository(daten, yaml, io).mutenWennFrei(new IpMuteRecord("192.0.2.1", "Test",
+                "Mod", jetzt, jetzt + 60000, ServerScope.global()));
+        new IpTimeoutRepository(daten, yaml, io).timeoutVerhaengenWennFrei(new IpTimeoutRecord("192.0.2.1",
+                "Test", "Mod", jetzt, jetzt + 60000, ServerScope.global()));
+        new WarnRepository(daten, yaml, io).hinzufuegen(id, "Alex", "Test", "Team");
+        new NoteRepository(daten, yaml, io).hinzufuegen(id, "Alex", "Test", "Team");
+        new VerstossRepository(daten, yaml, io).hinzufuegen(id, "Alex", "Test", "Team", VerstossStufe.HIGH);
+        new ReportRepository(daten, yaml, io).hinzufuegen(id, "Alex", UUID.randomUUID(), "Steve", "Test", "lobby");
+        new HistoryRepository(daten, yaml, io).hinzufuegenNeu(HistoryType.MUTE, "Mod", id, "Alex", "Test",
+                null, "global", "lobby");
+        yaml.speichern(Map.of("eintraege", List.of(Map.of("id", 100, "typ", "MUTE", "ausfuehrer", "Mod",
+                "ziel", "Alex", "grund", "Test", "zeitstempel", jetzt, "aktiv", true, "scope", "global",
+                "herkunft", "lobby"))), new File(daten, "history/archive/" + id + "-alt.yml"));
+        new PlayerCache(plugin, yaml, io, VERZEICHNIS).aktualisieren(new CachedPlayer(id, "Alex", "192.0.2.1", jetzt));
+        var nachrichten = new VerpassteBroadcastsRepository(daten, yaml, io);
+        nachrichten.ablegen("test", "Text");
+        nachrichten.cursorSetzen(id, jetzt);
+        assertTrue(io.warteAufIdle(10, TimeUnit.SECONDS));
+        try (Connection verbindung = mysql.verbindung(); Statement sql = verbindung.createStatement()) {
+            for (String tabelle : MysqlSchema.ALLE_TABELLEN) {
+                sql.execute("CREATE TRIGGER it_import AFTER INSERT ON " + tabelle
+                        + " FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Abbruch " + tabelle + "'");
+                try {
+                    var fehler = assertThrows(IllegalStateException.class, () -> start(true), tabelle);
+                    Throwable grund = fehler;
+                    while (grund.getCause() != null) { grund = grund.getCause(); }
+                    assertTrue(grund.getMessage().contains("Abbruch " + tabelle), grund.toString());
+                    assertTrue(MysqlSchema.istLeer(mysql), tabelle);
+                    assertTrue(MysqlSchema.migrationOffen(mysql), tabelle);
+                } finally {
+                    sql.execute("DROP TRIGGER it_import");
+                }
+            }
+        }
+        start(true);
+        start(true);
+        for (String tabelle : MysqlSchema.ALLE_TABELLEN) {
+            assertEquals(tabelle.equals(MysqlSchema.T_MODERATION) ? 2 : 1,
+                    zaehle("SELECT COUNT(*) FROM " + tabelle), tabelle);
+        }
+    }
+
+    @Test
+    void zweiSqlSichtenVergebenKeineGleicheHistoriennummer() {
+        var erste = new HistoryRepository(mysql, io);
+        var zweite = new HistoryRepository(mysql, io);
+        erste.laden();
+        zweite.laden();
+        erste.hinzufuegenNeu(HistoryType.MUTE, "Team", UUID.randomUUID(), "Alex", "Erste", null);
+        zweite.hinzufuegenNeu(HistoryType.MUTE, "Team", UUID.randomUUID(), "Steve", "Zweite", null);
+        erste.laden();
+        assertEquals(2, erste.findeAlle(20).stream().map(HistoryEntry::id).distinct().count());
+    }
+
+    @Test
+    void nummernUeberlebenLeereListenUndKaltstart() {
+        UUID id = UUID.randomUUID();
+        for (boolean sql : List.of(false, true)) {
+            var verlauf = sql ? new HistoryRepository(mysql, io) : new HistoryRepository(daten, yaml, io);
+            var warns = sql ? new WarnRepository(mysql, io) : new WarnRepository(daten, yaml, io);
+            verlauf.hinzufuegenNeu(HistoryType.BAN_IP, "Team", "192.0.2.1", "Test", null);
+            long alt = verlauf.findeAlle(1).getFirst().id();
+            assertEquals(1, verlauf.loescheIpEintraege("192.0.2.1"));
+            int nummer = warns.hinzufuegen(id, "Alex", "Test", "Team").nummer();
+            assertTrue(warns.entfernen(id, nummer).isPresent());
+            var neu = sql ? new HistoryRepository(mysql, io) : new HistoryRepository(daten, yaml, io);
+            var neueWarns = sql ? new WarnRepository(mysql, io) : new WarnRepository(daten, yaml, io);
+            neu.laden();
+            neueWarns.laden();
+            neu.hinzufuegenNeu(HistoryType.BAN_IP, "Team", "192.0.2.1", "Test", null);
+            assertTrue(neu.findeAlle(1).getFirst().id() > alt);
+            assertTrue(neueWarns.hinzufuegen(id, "Alex", "Neu", "Team").nummer() > nummer);
+        }
+    }
+
+    @Test
+    void alteScopeUndIpSchluesselWerdenGezieltEntferntUndKollisionenBleibenErhalten() throws Exception {
+        var bans = new BanRepository(mysql, io);
+        var ips = new IpBanRepository(mysql, io);
+        var id = UUID.randomUUID();
+        var scope = ServerScope.server("lobby");
+        assertTrue(bans.bannenWennFrei(new BanRecord(id, "Alex", "Test", "Team", 1000, null, false, scope)));
+        assertTrue(ips.bannenWennFrei(new IpBanRecord("2001:db8::1", "Test", "Team", 1000, null, scope)));
+        try (Connection verbindung = mysql.verbindung(); Statement sql = verbindung.createStatement()) {
+            sql.executeUpdate("UPDATE " + MysqlSchema.T_BANS + " SET scope='server:lobby'");
+            sql.executeUpdate("UPDATE " + MysqlSchema.T_IP_BANS
+                    + " SET ip='2001:0db8:0:0:0:0:0:1', scope='server:lobby'");
+            bans.laden();
+            ips.laden();
+            assertTrue(bans.entbannen(id, scope).isPresent());
+            assertTrue(ips.entbannen("2001:db8::1", scope).isPresent());
+            assertEquals(0, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_BANS));
+            assertEquals(0, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_IP_BANS));
+            sql.executeUpdate("INSERT INTO " + MysqlSchema.T_IP_BANS + " (ip,scope,grund,ausfuehrer,erstellt_am)"
+                    + " VALUES ('192.0.2.1','lobby','A','Mod',1000),('192.0.2.1','server:lobby','B','Mod',2000)");
+            assertThrows(IllegalStateException.class, ips::laden);
+            assertEquals(2, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_IP_BANS));
+        }
+    }
+
+    @Test
+    void kaputterExpliziterScopeGiltNichtGlobal() {
+        var id = UUID.randomUUID();
+        yaml.speichern(Map.of(id + "|server:", Map.of("spieler-name", "Alex", "grund", "Test",
+                "erstellt-am", 1000, "ausfuehrer", "Team")), new File(daten, "bans.yml"));
+        var bans = new BanRepository(daten, yaml, io);
+        bans.laden();
+        assertTrue(bans.alle().isEmpty());
+        assertThrows(IllegalStateException.class, this::migrieren);
     }
 
     private long zaehle(String sql) {

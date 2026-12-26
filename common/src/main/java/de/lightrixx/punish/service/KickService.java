@@ -251,17 +251,23 @@ public final class KickService {
     }
 
     public List<OnlineSpieler> kickenAlle(String grund, String ausfuehrer, UUID ausfuehrerUuid, boolean silent) {
+        return kickenAlle(grund, ausfuehrer, ausfuehrerUuid, silent, kandidaten -> true).orElseThrow();
+    }
+
+    public java.util.Optional<List<OnlineSpieler>> kickenAlle(String grund, String ausfuehrer,
+            UUID ausfuehrerUuid, boolean silent, java.util.function.Predicate<List<UUID>> freigabe) {
         if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(historyService.ioExecutor(), () -> kickenAlle(grund, ausfuehrer, ausfuehrerUuid, silent));
+            return SpeicherTransaktion.ausfuehren(historyService.ioExecutor(),
+                    () -> kickenAlle(grund, ausfuehrer, ausfuehrerUuid, silent, freigabe));
         }
         if (!verzeichnis.darfDirektAusfuehren()) {
             if (taskScheduler != null && !taskScheduler.istGeschlossen()) {
                 try {
-                    taskScheduler.aufgabe(() -> kickenAlle(grund, ausfuehrer, ausfuehrerUuid, silent));
+                    taskScheduler.aufgabe(() -> kickenAlle(grund, ausfuehrer, ausfuehrerUuid, silent, freigabe));
                 } catch (IllegalStateException e) {
                     LOG.warn("Kick-All konnte nach Shutdown nicht geplant werden.");
                 }
-                return List.of();
+                return java.util.Optional.of(List.of());
             }
             throw new IllegalStateException("kickenAlle muss auf dem Primary-Thread aufgerufen werden.");
         }
@@ -285,7 +291,9 @@ public final class KickService {
             }
             zuKicken.add(online);
         }
-
+        if (!freigabe.test(zuKicken.stream().map(OnlineSpieler::uuid).toList())) {
+            return java.util.Optional.empty();
+        }
         Map<String, String> basisPlatzhalter = new HashMap<>();
         basisPlatzhalter.put("ausfuehrer", effektiverAusfuehrer);
         basisPlatzhalter.put("grund", effektiveGrund);
@@ -326,7 +334,7 @@ public final class KickService {
         }
         logWriter.schreiben(HistoryType.KICK_ALL, effektiverAusfuehrer, "alle",
                 "Anzahl: " + erfolgreich.size() + ", Grund: " + effektiveGrund, scopeAlle, herkunftAlle);
-        return List.copyOf(erfolgreich);
+        return java.util.Optional.of(List.copyOf(erfolgreich));
     }
 
     public int zaehleKickAlleKandidaten(UUID ausfuehrerUuid) {

@@ -6,7 +6,8 @@ from pathlib import Path
 import re
 import uuid
 from documentation import check_structure, fragments, replace_fragments
-from command_standard import runtime_files, replace_command_table, replace_command_readme, replace_permission_table
+from command_standard import contract, runtime_files, replace_command_table, replace_command_readme, replace_permission_table
+from project_tools import config, project_path
 
 FILES = [
     ".editorconfig", ".gitattributes", ".gitignore", ".mvn/jvm.config", "build_all_jars.bat",
@@ -60,20 +61,16 @@ def atomic_write(path, data):
 
 def sync(workspace, write=False):
     workspace = workspace.resolve()
-    reference = workspace / "PunishSystem"
-    if not (reference / "scripts/project.json").is_file():
+    reference = project_path(workspace, "PunishSystem")
+    if not project_path(reference, "scripts/project.json").is_file():
         raise ValueError("PunishSystem fehlt. Mit --workspace den gemeinsamen Plugin-Ordner angeben.")
-    reference_handbook = (reference / "docs/index.html").read_text(encoding="utf-8-sig")
+    reference_handbook = project_path(reference, "docs/index.html").read_text(encoding="utf-8-sig")
+    reference_readme = project_path(reference, "README.md")
     source_blocks = blocks(reference_handbook)
     source_fragments = fragments(reference_handbook)
     check_structure(reference, reference_handbook)
-    readme_fragments = fragments((reference / "README.md").read_text(encoding="utf-8-sig"))
-    contents = {}
-    for relative in FILES:
-        path = reference / relative
-        if path.is_symlink() or not path.resolve().is_relative_to(reference.resolve()):
-            raise ValueError("Gemeinsame Dateien müssen innerhalb von PunishSystem liegen.")
-        contents[relative] = path.read_bytes()
+    readme_fragments = fragments(reference_readme.read_text(encoding="utf-8-sig"))
+    contents = {relative: project_path(reference, relative).read_bytes() for relative in FILES}
     standard = {"reference": "PunishSystem", "schema": 2,
                 "files": {relative: digest(data) for relative, data in contents.items()},
                 **{key: digest(data.encode("utf-8")) for key, data in
@@ -86,24 +83,26 @@ def sync(workspace, write=False):
     changes = []
     updates = []
     projects = []
-    for project in sorted(workspace.iterdir()):
-        manifest = project / "scripts/project.json"
-        if not manifest.is_file():
+    for candidate in sorted(workspace.iterdir()):
+        if not (candidate / "scripts/project.json").is_file():
             continue
-        project_manifest = json.loads(manifest.read_text(encoding="utf-8"))
+        project = project_path(workspace, candidate.name)
+        project_path(project, "scripts/project.json")
+        project_manifest = config(project)
         if project_manifest["reference"] != "PunishSystem":
             continue
-        if project.is_symlink():
-            raise ValueError("Ein Projektordner ist ein symbolischer Link.")
+        if project.name != project_manifest["name"]:
+            raise ValueError("Projektordner und Projektname stimmen nicht überein: " + project.name)
+        docs = project_path(project, "docs/index.html")
+        readme = project_path(project, "README.md")
+        if contract(project_manifest) is not None:
+            project_path(project, "paper/src/main/resources/plugin.yml")
         projects.append(project.name)
         for relative, data in {**contents, **runtime_files(reference, project_manifest)}.items():
-            path = project / relative
-            if path.is_symlink() or not path.resolve().is_relative_to(project.resolve()):
-                raise ValueError("Ziel liegt außerhalb des Projekts: " + str(path))
+            path = project_path(project, relative)
             if not path.exists() or digest(path.read_bytes()) != digest(data):
                 changes.append(project.name + "/" + relative)
                 updates.append((path, data))
-        docs = project / "docs/index.html"
         text = docs.read_text(encoding="utf-8-sig")
         blocks(text)  # Validate every destination before any write.
         updated = replace_permission_table(replace_command_table(
@@ -111,15 +110,22 @@ def sync(workspace, write=False):
         if updated != text:
             changes.append(project.name + "/docs/index.html (shared interface)")
             updates.append((docs, updated.encode("utf-8")))
-        readme = project / "README.md"
         text = readme.read_text(encoding="utf-8-sig")
         updated = replace_command_readme(replace_fragments(text, readme_fragments), project_manifest)
         if updated != text:
             changes.append(project.name + "/README.md (gemeinsame Texte)")
             updates.append((readme, updated.encode("utf-8")))
     if write:
+        written = []
         for path, data in updates:
-            atomic_write(path, data)
+            relative = path.relative_to(workspace).as_posix()
+            try:
+                atomic_write(project_path(workspace, relative), data)
+            except (OSError, ValueError) as error:
+                completed = ", ".join(written) or "keine Dateien"
+                raise OSError(f"Vorlagenabgleich bei {relative} abgebrochen: {error}. "
+                              f"Bereits geschrieben: {completed}. Ursache beheben und --write erneut aufrufen.") from error
+            written.append(relative)
     elif changes:
         raise ValueError("Abweichungen von der Vorlage:\n" + "\n".join(changes))
     print(f"PunishSystem-Vorlage {'übertragen' if write else 'geprüft'}: {len(projects)} Projekte, {len(changes)} Abweichungen.")

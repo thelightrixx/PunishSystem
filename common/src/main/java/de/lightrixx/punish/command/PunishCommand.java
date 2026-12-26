@@ -106,6 +106,9 @@ public abstract class PunishCommand {
         return false;
     }
 
+    public boolean ergaenztStandardScope() {
+        return unterstuetztScope() && !erzwingtExplizitenScope();
+    }
     protected String[] ohneScopeFlags(String[] args) {
         if (args == null || args.length == 0) {
             return args == null ? new String[0] : args;
@@ -297,8 +300,29 @@ public abstract class PunishCommand {
     protected void mitSchutz(BefehlsSender sender, String[] args, CachedPlayer ziel,
                              ProtectionService.IgnoreTyp typ, String rechtTyp, Runnable fortsetzung) {
         Objects.requireNonNull(fortsetzung, "Die Fortsetzung darf nicht null sein.");
-        Runnable gesichert = sender instanceof RuecknahmeSender ruecknahme
-                ? () -> ruecknahme.ausfuehren(fortsetzung) : fortsetzung;
+        Runnable aktion = sender instanceof RuecknahmeSender ruecknahme
+                ? () -> ruecknahme.ausfuehren(fortsetzung)
+                : sender instanceof de.lightrixx.punish.net.Protokoll.GuiRueckmeldung gui
+                ? () -> gui.ausfuehren(ziel.uuid(), fortsetzung) : fortsetzung;
+        Runnable gesichert = () -> {
+            try {
+                if (protectionService.istRangBlockiert(sender, ziel.uuid())) {
+                    messageService.senden(sender, MessageKeys.GESCHUETZT);
+                    return;
+                }
+            } catch (RuntimeException e) {
+                LOG.warn("Rangprüfung für {} fehlgeschlagen.", ziel.uuid(), e);
+                messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                return;
+            }
+            // Auch ein synchroner Offline-Lookup kann warten. Die Berechtigung erst
+            // nach der letzten Rangabfrage für den konkreten Befehl entscheiden.
+            if (!hatRecht(sender, rechtTyp == null ? args : new String[]{rechtTyp})) {
+                messageService.senden(sender, MessageKeys.KEIN_RECHT);
+                return;
+            }
+            aktion.run();
+        };
         if (protectionService.istSelbstbestrafung(sender, ziel.uuid())) {
             messageService.senden(sender, MessageKeys.SELBSTBESTRAFUNG);
             return;
@@ -306,14 +330,6 @@ public abstract class PunishCommand {
         if (protectionService.istErlaubteSelbstbestrafung(sender, ziel.uuid())) {
             gesichert.run();
             return;
-        }
-        try {
-            if (protectionService.istRangBlockiert(sender, ziel.uuid())) {
-                messageService.senden(sender, MessageKeys.GESCHUETZT);
-                return;
-            }
-        } catch (Exception e) {
-            LOG.debug("Rang-Hierarchie-Check übersprungen.", e);
         }
         java.util.Optional<ProtectionService.SchutzErgebnis> sofort;
         try {
@@ -352,18 +368,13 @@ public abstract class PunishCommand {
                 ProtectionService.SchutzErgebnis ergebnis = async;
                 try {
                     taskScheduler.aufgabe(() -> {
-                        boolean erlaubt = rechtTyp == null
-                                ? hatRecht(sender, args)
-                                : hatRecht(sender, new String[]{rechtTyp});
-                        if (!erlaubt) {
-                            messageService.senden(sender, MessageKeys.KEIN_RECHT);
-                            return;
-                        }
-                        if (schutzFehlerSenden(sender, ziel, ergebnis)) {
-                            return;
-                        }
-
                         try {
+                            var aktuell = typ == null
+                                    ? protectionService.pruefeSchutzSofort(ziel.uuid())
+                                    : protectionService.pruefeSchutzSofort(ziel.uuid(), typ);
+                            if (schutzFehlerSenden(sender, ziel, aktuell.orElse(ergebnis))) {
+                                return;
+                            }
                             gesichert.run();
                         } catch (RuntimeException e) {
                             LOG.warn("Aktion nach Schutzprüfung für '{}' fehlgeschlagen.", ziel.uuid(), e);
@@ -494,9 +505,6 @@ public abstract class PunishCommand {
                         continue;
                     }
                     namen.add(online.name());
-                    if (namen.size() >= 50) {
-                        break;
-                    }
                 }
             } catch (Exception e) {
                 LOG.warn("Online-Scan für Tab-Complete fehlgeschlagen.", e);
@@ -828,6 +836,8 @@ public abstract class PunishCommand {
                 || !configManager.broadcastAktiv(broadcast)) {
             messageService.senden(sender, MessageKeys.STRAFE_BESTAETIGT,
                     Map.of("typ", typ.anzeigename(), "spieler", spieler, "scope", scope.anzeige()));
+        } else if (sender instanceof de.lightrixx.punish.net.Protokoll.GuiRueckmeldung gui) {
+            gui.meldung(MessageKeys.STRAFE_BESTAETIGT);
         }
     }
 
@@ -1014,6 +1024,12 @@ public abstract class PunishCommand {
         }
     }
 
+    protected static String massenBestaetigung(String label, String[] args) {
+        // Nur den Bestätigungsplatz nach der Dauer belegen. Der übrige Text bleibt unverändert.
+        var teile = new ArrayList<>(java.util.Arrays.asList(args));
+        teile.add(Math.min(1, teile.size()), BESTAETIGUNGS_ARGUMENT);
+        return "/" + label + " " + String.join(" ", teile);
+    }
     protected boolean istBestaetigt(String[] bereinigt) {
         return bereinigt != null && bereinigt.length >= 2
                 && BESTAETIGUNGS_ARGUMENT.equalsIgnoreCase(bereinigt[1]);
@@ -1029,18 +1045,132 @@ public abstract class PunishCommand {
         return neu;
     }
 
+    private record IpAuswahl(String ip, UUID ziel, List<String> argumente, Object umfang) { }
+    private record MassenAuswahl(List<String> argumente, ServerScope scope, boolean silent,
+                                 String grund, List<?> kandidaten) { }
+    private record Vorschau(Object auswahl, long seit) { }
+    private final java.util.LinkedHashMap<Object, Vorschau> vorschauen = new java.util.LinkedHashMap<>();
+
+    // Jede Befehlsinstanz verwaltet höchstens eine kurzlebige Vorschau pro Ausführer.
+    protected final boolean ipFreigegeben(BefehlsSender sender, String[] args, String ip,
+                                         UUID ziel, Object umfang, boolean bestaetigt, boolean pflicht) {
+        var auswahl = new IpAuswahl(ip, ziel, List.of(ohneBestaetigung(args)), umfang);
+        return freigegeben(sender, auswahl, bestaetigt, pflicht);
+    }
+
+    protected final boolean massenFreigegeben(BefehlsSender sender, String[] bereinigt, ServerScope scope,
+                                              boolean silent, String grund, List<UUID> kandidaten) {
+        var auswahl = new MassenAuswahl(List.of(ohneBestaetigung(bereinigt)), scope, silent, grund,
+                List.copyOf(kandidaten));
+        return freigegeben(sender, auswahl, istBestaetigt(bereinigt), true)
+                && hatRecht(sender, bereinigt) && (!silent || darfSilent(sender));
+    }
+
+    protected final boolean massenOhneDauerFreigegeben(BefehlsSender sender, String[] bereinigt, ServerScope filter,
+                                                        boolean silent, String grund, List<?> kandidaten) {
+        boolean bestaetigt = bereinigt.length > 0 && BESTAETIGUNGS_ARGUMENT.equalsIgnoreCase(bereinigt[0]);
+        var argumente = List.of(bereinigt);
+        var auswahl = new MassenAuswahl(bestaetigt ? argumente.subList(1, argumente.size()) : argumente,
+                filter, silent, grund, List.copyOf(kandidaten));
+        return freigegeben(sender, auswahl, bestaetigt, true)
+                && hatRecht(sender, bereinigt) && (!silent || darfSilent(sender));
+    }
+
+    private boolean freigegeben(BefehlsSender sender, Object auswahl, boolean bestaetigt, boolean pflicht) {
+        Object schluessel = sender.abstandsSchluessel();
+        if (schluessel == null) {
+            schluessel = sender;
+        }
+        synchronized (vorschauen) {
+            long jetzt = System.nanoTime();
+            vorschauen.values().removeIf(v -> jetzt - v.seit() >= 60_000_000_000L);
+            Vorschau vorher = vorschauen.remove(schluessel);
+            if (bestaetigt) {
+                return vorher != null && vorher.auswahl().equals(auswahl);
+            }
+            if (!pflicht) {
+                return true;
+            }
+            if (vorschauen.size() >= 256) {
+                vorschauen.pollFirstEntry();
+            }
+            vorschauen.put(schluessel, new Vorschau(auswahl, jetzt));
+            return false;
+        }
+    }
+
+    protected Optional<CachedPlayer> ipSpieler(String eingabe) {
+        return zielAufloesen(eingabe).map(spieler -> verzeichnis.onlineSpieler(spieler.uuid())
+                .map(online -> new CachedPlayer(online.uuid(), online.name(), online.ip(), System.currentTimeMillis()))
+                .orElse(spieler));
+    }
+
+    protected final Set<UUID> onlineAnIp(String ip) {
+        Set<UUID> konten = new LinkedHashSet<>();
+        for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
+            if (online == null || online.ip() == null || online.ip().isBlank()
+                    || "unbekannt".equalsIgnoreCase(online.ip())) {
+                continue;
+            }
+            try {
+                if (ip.equals(de.lightrixx.punish.model.IpBanRecord.kanonisieren(online.ip()))) {
+                    konten.add(online.uuid());
+                }
+            } catch (IllegalArgumentException e) {
+                LOG.trace("Ungültige Online-IP übersprungen.", e);
+            }
+        }
+        return Set.copyOf(konten);
+    }
+
     protected boolean pruefeGeteilteIp(BefehlsSender sender, String befehlLabel, String[] args,
-                                       String kanonischeIp, int betroffen, boolean bestaetigt) {
+                                      String kanonischeIp, UUID ziel, boolean bestaetigt) {
+        Set<UUID> konten;
+        try {
+            konten = onlineAnIp(kanonischeIp);
+        } catch (RuntimeException e) {
+            LOG.warn("Betroffene Konten für /{} konnten nicht geprüft werden.", befehlLabel, e);
+            messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+            return false;
+        }
+        int betroffen = konten.size();
+        if (betroffen >= ipGeteiltWarnAb()) {
+            LOG.warn("/{} betrifft {} Online-Spieler an einem Anschluss.", befehlLabel, betroffen);
+            messageService.senden(sender, MessageKeys.IP_GETEILT_WARNUNG, Map.of(
+                    "ip", PunishStatusCommand.maskeIp(sender, kanonischeIp),
+                    "anzahl", String.valueOf(betroffen)));
+        }
         if (betroffen >= ipGeteiltBlockAb()) {
             messageService.senden(sender, MessageKeys.IP_GETEILT_BLOCK,
                     Map.of("ip", PunishStatusCommand.maskeIp(sender, kanonischeIp)));
             return false;
         }
-        if (betroffen >= ipGeteiltBestaetigungAb() && !bestaetigt) {
-            sendeIpBestaetigung(sender, befehlLabel, args, kanonischeIp, betroffen);
+        if (!ipFreigegeben(sender, args, kanonischeIp, ziel, konten, bestaetigt,
+                betroffen >= ipGeteiltBestaetigungAb())) {
+            if (bestaetigt) {
+                vorschauErneuern(sender, befehlLabel, args);
+            } else {
+                sendeIpBestaetigung(sender, befehlLabel, args, kanonischeIp, betroffen);
+            }
             return false;
         }
         return true;
+    }
+
+    protected void vorschauErneuern(BefehlsSender sender, String label, String[] args) {
+        String befehl = "/" + label + " " + String.join(" ", ohneBestaetigung(args));
+        messageService.sendeKomponente(sender, Component.text(
+                "Keine passende Vorschau mehr vorhanden. Prüfe das Ziel erneut.", NamedTextColor.YELLOW)
+                .append(Component.newline()).append(Component.text(befehl, NamedTextColor.WHITE)
+                        .clickEvent(ClickEvent.suggestCommand(befehl))));
+    }
+
+    protected List<String> ipVorschlaege(List<String> werte, String[] args) {
+        List<String> ergebnis = new ArrayList<>(werte);
+        if (!istBestaetigt(args) && ipGeteiltBestaetigungAb() < Integer.MAX_VALUE) {
+            ergebnis.add(BESTAETIGUNGS_ARGUMENT);
+        }
+        return filtere(ergebnis, args[args.length - 1]);
     }
 
     private void sendeIpBestaetigung(BefehlsSender sender, String befehlLabel, String[] args,

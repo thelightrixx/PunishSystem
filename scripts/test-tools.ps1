@@ -45,3 +45,10 @@ foreach ($argument in $blocked) {
     if (!$failed) { throw "Unvollständiger Build würde zugelassen: $argument" }
 }
 Write-Host 'PowerShell-Prüfungen bestanden: Parameterbindung und vollständiger Build.'
+$localTests = Join-Path $PSScriptRoot 'test_local_tools.py'
+if (Test-Path -LiteralPath $localTests -PathType Leaf) {
+    $testPython = Get-Command python -ErrorAction SilentlyContinue
+    if (!$testPython) { $testPython = Get-Command python3 -ErrorAction Stop }
+    & $testPython.Source -B -m unittest discover -s $PSScriptRoot -p test_local_tools.py
+    if ($LASTEXITCODE -ne 0) { throw 'Die Verhaltenstests der lokalen Werkzeuge sind fehlgeschlagen.' }
+}

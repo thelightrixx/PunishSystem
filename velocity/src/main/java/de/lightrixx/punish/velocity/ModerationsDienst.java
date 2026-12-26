@@ -22,15 +22,21 @@ public final class ModerationsDienst {
     public record Ereignis(UUID uuid, HistoryEntry history) {
     }
 
-    public record Eintrag(long zeit, String autor, String typ, long referenz, String text) {
+    public record Eintrag(long zeit, String autor, String typ, long referenz, String text, long revision) {
+        public Eintrag(long zeit, String autor, String typ, long referenz, String text) {
+            this(zeit, autor, typ, referenz, text, 0L);
+        }
+
         Map<String, Object> alsMap() {
-            return Map.of("zeit", zeit, "autor", autor, "typ", typ, "referenz", referenz, "text", text);
+            return Map.of("zeit", zeit, "autor", autor, "typ", typ, "referenz", referenz, "text", text,
+                    "revision", revision);
         }
 
         static Eintrag lesen(Map<String, Object> map) {
             Objects.requireNonNull(map, "Ein Falleintrag ist unlesbar.");
             return new Eintrag(Karten.zahl(map, "zeit", 0), Karten.text(map, "autor", ""),
-                    Karten.text(map, "typ", ""), Karten.zahl(map, "referenz", 0), Karten.text(map, "text", ""));
+                    Karten.text(map, "typ", ""), Karten.zahl(map, "referenz", 0), Karten.text(map, "text", ""),
+                    Karten.zahl(map, "revision", 0));
         }
     }
 
@@ -203,12 +209,10 @@ public final class ModerationsDienst {
         if (fall.geschlossen()) {
             throw new IllegalStateException("Den Fall zuerst wieder öffnen.");
         }
-        if (fall.eintraege().size() >= 500) {
-            throw new IllegalStateException("Der Fall enthält bereits 500 Einträge.");
-        }
         if (referenz > 0 && fall.eintraege().stream().anyMatch(e -> e.typ().equals(typ) && e.referenz() == referenz)) {
             return fall;
         }
+        pruefePlatz(fall);
         List<Eintrag> liste = new ArrayList<>(fall.eintraege());
         liste.add(new Eintrag(zeit.getAsLong(), autor, typ, referenz, text(inhalt, 2000)));
         Fall neu = new Fall(fall.id(), fall.uuid(), fall.name(), fall.titel(), fall.erstellt(), false,
@@ -222,37 +226,76 @@ public final class ModerationsDienst {
         if (fall.geschlossen() == geschlossen) {
             return;
         }
+        pruefePlatz(fall);
         List<Eintrag> liste = new ArrayList<>(fall.eintraege());
         liste.add(new Eintrag(zeit.getAsLong(), autor, "STATUS", 0, geschlossen ? "Geschlossen" : "Wieder geöffnet"));
         speichern(new Fall(fall.id(), fall.uuid(), fall.name(), fall.titel(), fall.erstellt(), geschlossen,
                 fall.regel(), fall.stufe(), fall.angewendet(), liste));
     }
 
-    public synchronized void report(ReportRecord report) {
-        if (!SpeicherTransaktion.istGesichert(fallTeilnehmer)) {
-            bestaetigt(() -> { report(report); return null; });
-            return;
-        }
-        Fall fall = fallBestand().values().stream().filter(f -> f.eintraege().stream()
-                .anyMatch(e -> e.typ().equals("REPORT") && e.referenz() == report.id())).findFirst().orElse(null);
-        if (fall == null) {
-            fall = erstellen(report.zielUuid(), report.zielName(), report.grund(), report.reporterName());
-            eintrag(fall.id(), report.reporterName(), "REPORT", report.id(),
-                    "Report #" + report.id() + " auf " + report.server() + ": " + report.grund());
-        } else {
-            systemEintrag(fall.id(), report.bearbeiter().isBlank() ? "System" : report.bearbeiter(), "REPORT-STATUS", 0,
-                    "Report #" + report.id() + ": " + report.status().name() + " " + report.closeGrund());
+    private static void pruefePlatz(Fall fall) {
+        if (fall.eintraege().size() >= 500) {
+            throw new IllegalStateException("Fall #" + fall.id() + " enthält bereits 500 Einträge.");
         }
     }
 
-    private void systemEintrag(long id, String autor, String typ, long referenz, String text) {
-        Fall f = fall(id);
-        if (f.eintraege().size() >= 500) {
-            LOG.warn("Systemverweis {} #{} passt nicht mehr in Fall #{}; Spielerakte prüfen.", typ, referenz, id);
-            return;
+    public synchronized Map<Long, Long> reportRevisionen() {
+        Map<Long, Long> bestaetigt = new java.util.HashMap<>();
+        for (var fall : fallBestand().values()) {
+            Map<Long, Long> stand = new java.util.HashMap<>();
+            for (var e : fall.eintraege()) {
+                if (e.typ().equals("REPORT")) {
+                    stand.putIfAbsent(e.referenz(), e.revision());
+                } else if (e.typ().equals("REPORT-STATUS") && stand.containsKey(e.referenz())) {
+                    stand.merge(e.referenz(), e.revision(), Math::max);
+                }
+            }
+            stand.forEach((id, revision) -> bestaetigt.merge(id, revision, Math::min));
         }
+        return Map.copyOf(bestaetigt);
+    }
+
+    public synchronized void report(ReportRecord report) {
+        var voll = new ArrayList<Long>();
+        bestaetigt(() -> {
+            List<Fall> faelle = fallBestand().values().stream()
+                    .filter(f -> f.uuid().equals(report.zielUuid()))
+                    .filter(f -> f.eintraege().stream().anyMatch(e ->
+                            e.typ().equals("REPORT") && e.referenz() == report.id())).toList();
+            if (faelle.isEmpty()) {
+                Fall fall = erstellen(report.zielUuid(), report.zielName(), report.grund(), report.reporterName());
+                systemEintrag(fall.id(), report.reporterName(), "REPORT", report.id(),
+                        "Report #" + report.id() + " auf " + report.server() + ": " + report.grund(),
+                        Math.min(1L, report.revision()));
+                faelle = List.of(fall(fall.id()));
+            }
+            for (var fall : faelle) {
+                long stand = fall.eintraege().stream().filter(e -> e.referenz() == report.id()
+                        && (e.typ().equals("REPORT") || e.typ().equals("REPORT-STATUS")))
+                        .mapToLong(Eintrag::revision).max().orElse(0L);
+                if (stand >= report.revision()) {
+                    continue;
+                }
+                if (fall.eintraege().size() >= 500) {
+                    voll.add(fall.id());
+                    continue;
+                }
+                systemEintrag(fall.id(), report.bearbeiter().isBlank() ? "System" : report.bearbeiter(),
+                        "REPORT-STATUS", report.id(), "Report #" + report.id() + ": "
+                                + report.status().name() + " " + report.closeGrund(), report.revision());
+            }
+            return null;
+        });
+        if (!voll.isEmpty()) {
+            throw new IllegalStateException("Kein Platz für Reportstatus in Fallakte(n) " + voll);
+        }
+    }
+
+    private void systemEintrag(long id, String autor, String typ, long referenz, String text, long revision) {
+        Fall f = fall(id);
+        pruefePlatz(f);
         var eintraege = new ArrayList<>(f.eintraege());
-        eintraege.add(new Eintrag(zeit.getAsLong(), autor, typ, referenz, text));
+        eintraege.add(new Eintrag(zeit.getAsLong(), autor, typ, referenz, text, revision));
         speichern(new Fall(f.id(), f.uuid(), f.name(), f.titel(), f.erstellt(), f.geschlossen(),
                 f.regel(), f.stufe(), f.angewendet(), eintraege));
     }
@@ -266,7 +309,7 @@ public final class ModerationsDienst {
                 if (uuid.equals(e.uuid())) {
                     var h = e.history();
                     systemEintrag(f.id(), h.ausfuehrer(), "KORREKTUR", h.id(),
-                            "Korrektur zu History #" + ursprung + ": " + h.typ().anzeigename() + " · " + h.grund());
+                            "Korrektur zu History #" + ursprung + ": " + h.typ().anzeigename() + " · " + h.grund(), 0L);
                 }
             }
         }
@@ -371,7 +414,24 @@ public final class ModerationsDienst {
                 p.text(), p.beobachtung(), p.status(), p.bearbeiter(), aktionen));
     }
 
+    public synchronized void korrekturErledigt(long id, long historyId) {
+        var p = pruefung(id);
+        var aktualisiert = p.aktionen().stream().map(aktion -> {
+            if (Karten.zahl(aktion, "history", 0) != historyId) {
+                return aktion;
+            }
+            var kopie = new LinkedHashMap<>(aktion);
+            kopie.put("korrigiert", true);
+            return Map.copyOf(kopie);
+        }).toList();
+        speichern(new Pruefung(p.id(), p.uuid(), p.name(), p.zeit(), p.kanal(), p.quelle(), p.score(), p.hash(),
+                p.text(), p.beobachtung(), p.status(), p.bearbeiter(), aktualisiert));
+    }
+
     public synchronized boolean korrekturNoetig(Pruefung ausloeser, Map<String, Object> aktion) {
+        if (Karten.wahr(aktion, "korrigiert", false)) {
+            return false;
+        }
         List<Object> belege = Karten.liste(aktion, "treffer-ids");
         if (!belege.isEmpty()) {
             long verbleibend = 0;
@@ -449,7 +509,8 @@ public final class ModerationsDienst {
     }
 
     static String text(String roh, int maximum) {
-        if (roh == null || roh.isBlank() || roh.length() > maximum || roh.chars().anyMatch(c -> c < 32)) {
+        if (roh == null || roh.isBlank() || roh.codePointCount(0, roh.length()) > maximum
+                || roh.codePoints().anyMatch(Character::isISOControl)) {
             throw new IllegalArgumentException("Text fehlt, ist zu lang oder enthält Steuerzeichen (max. " + maximum + ").");
         }
         return roh.trim();
@@ -459,6 +520,6 @@ public final class ModerationsDienst {
         if (roh == null) {
             return "";
         }
-        return roh.length() <= maximum ? roh : roh.substring(0, maximum);
+        return roh.codePointCount(0, roh.length()) <= maximum ? roh : roh.substring(0, roh.offsetByCodePoints(0, maximum));
     }
 }

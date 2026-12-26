@@ -57,6 +57,26 @@ class PlayerCacheAltsTest {
     }
 
     @Test
+    void vorschlaegeBeachtenAusschluesseLimitUndUmbenennung(@TempDir File ordner) {
+        try (CachePaar paar = neuerCache(ordner)) {
+            var cache = paar.cache();
+            var id = UUID.randomUUID();
+            cache.aktualisieren(new CachedPlayer(id, "Team", "1.2.3.4", 1000L));
+            for (String name : List.of("Teich", "TEICH", "Tee", "Anders")) {
+                cache.aktualisieren(new CachedPlayer(UUID.randomUUID(), name, "1.2.3.4", 1000L));
+            }
+            var auswahl = cache.namensvorschlaege("tE", java.util.Set.of("tEAm"), 25);
+            assertEquals(List.of("tee", "teich"), auswahl.stream()
+                    .map(n -> n.toLowerCase(java.util.Locale.ROOT)).sorted().toList());
+            assertEquals(1, cache.namensvorschlaege("te", java.util.Set.of(), 1).size());
+            assertTrue(cache.namensvorschlaege("te", java.util.Set.of(), 0).isEmpty());
+            cache.aktualisieren(new CachedPlayer(id, "Neu", "1.2.3.4", 2000L));
+            assertTrue(cache.namensvorschlaege("tea", java.util.Set.of(), 10).isEmpty());
+            assertEquals(List.of("Neu"), cache.namensvorschlaege("ne", java.util.Set.of(), 10));
+        }
+    }
+
+    @Test
     void gleicheIp_findetAlleAlts(@TempDir File ordner) {
         try (CachePaar paar = neuerCache(ordner)) {
             PlayerCache cache = paar.cache();

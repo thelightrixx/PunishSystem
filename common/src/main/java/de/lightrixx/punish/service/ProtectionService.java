@@ -375,56 +375,58 @@ public final class ProtectionService {
         if (ausfuehrerUuid.equals(zielUuid)) {
             return false;
         }
-        int ausfuehrerGewicht = rangGewichtFuer(ausfuehrerUuid);
-        int zielGewicht = rangGewichtFuer(zielUuid);
-        return zielGewicht > ausfuehrerGewicht;
+        var ausfuehrer = rangGewichtFuer(ausfuehrerUuid);
+        var ziel = rangGewichtFuer(zielUuid);
+        if (failClosed && (ausfuehrer.isEmpty() || ziel.isEmpty())) {
+            LOG.warn("Unvollständige Rangdaten für {} oder {}. Aktion vorerst gesperrt.",
+                    ausfuehrerUuid, zielUuid);
+            return true;
+        }
+        return ziel.orElse(0) > ausfuehrer.orElse(0);
     }
 
-    int rangGewichtFuer(UUID uuid) {
-        // Bewusst fail-open: Liefert diese Methode für beide Beteiligten 0 (Rangdaten
-        // unlesbar), greift die Rang-Hierarchie-Sperre nicht – verbleibender Schutz
-        // sind die Ignore-Prüfungen (istGeschuetzt), die fail-closed laufen.
+    private java.util.OptionalInt rangGewichtFuer(UUID uuid) {
         try {
-            java.util.OptionalInt lp = luckPerms.rangGewicht(uuid);
+            var lp = luckPerms.rangGewicht(uuid);
             if (lp.isPresent()) {
-                return Math.max(0, lp.getAsInt());
+                return java.util.OptionalInt.of(Math.max(0, lp.getAsInt()));
             }
-        } catch (Exception e) {
-            LOG.warn("Rang-Gewicht (LuckPerms) für {} nicht ladbar – Fallback.", uuid, e);
-        }
-        try {
-            Optional<OnlineSpieler> online = verzeichnis.onlineSpieler(uuid);
-            if (online.isPresent()) {
-                try {
-                    java.util.function.Predicate<String> hat = knoten -> {
-                        try {
-                            return verzeichnis.hatRecht(uuid, knoten);
-                        } catch (Exception ex) {
-                            return false;
-                        }
-                    };
-                    return de.lightrixx.punish.core.RangBuendel.maxGewichtFuer(hat);
-                } catch (Exception e) {
-                    return 0;
+            var rechte = de.lightrixx.punish.core.RangBuendel.rangRechte();
+            if (verzeichnis.onlineSpieler(uuid).isPresent()) {
+                int gewicht = 0;
+                for (var recht : rechte.entrySet()) {
+                    if (verzeichnis.hatRecht(uuid, recht.getKey())) {
+                        gewicht = Math.max(gewicht, recht.getValue());
+                    }
                 }
+                return java.util.OptionalInt.of(gewicht);
             }
-        } catch (Exception e) {
-            LOG.warn("Rang-Gewicht (Online-Rechte) für {} nicht ladbar – Fallback 0.", uuid, e);
-        }
-        try {
             var offline = offlineVerzeichnis.findeNachUuid(uuid);
-            if (offline.isPresent()) {
-                LuckPermsZugang.OfflineStatus admin = offlineVerzeichnis.istMainThread()
-                        ? luckPerms.offlineStatusCachedOnly(uuid, "punish.admin")
-                        : luckPerms.offlineStatusBlocking(uuid, "punish.admin");
-                if (admin == LuckPermsZugang.OfflineStatus.GESCHUETZT) {
-                    return de.lightrixx.punish.core.RangBuendel.gewichtFuerGruppe("admin");
+            if (offline.isPresent() && istNieGesehen(offline.get())) {
+                return java.util.OptionalInt.of(0);
+            }
+            if (!luckPerms.isAvailable()) {
+                return java.util.OptionalInt.empty();
+            }
+            var knoten = java.util.List.copyOf(rechte.keySet());
+            var status = luckPerms.offlineStatusFuerMehrere(uuid, knoten);
+            if (status.size() != knoten.size()) {
+                return java.util.OptionalInt.empty();
+            }
+            int gewicht = 0;
+            for (int i = 0; i < knoten.size(); i++) {
+                if (status.get(i) == null || status.get(i) == LuckPermsZugang.OfflineStatus.UNBEKANNT) {
+                    return java.util.OptionalInt.empty();
+                }
+                if (status.get(i) == LuckPermsZugang.OfflineStatus.GESCHUETZT) {
+                    gewicht = Math.max(gewicht, rechte.get(knoten.get(i)));
                 }
             }
-        } catch (Exception e) {
-            LOG.warn("Offline-Admin-Status für {} nicht ladbar – Fallback 0.", uuid, e);
+            return java.util.OptionalInt.of(gewicht);
+        } catch (RuntimeException e) {
+            LOG.warn("Rang für {} nicht vollständig ermittelbar.", uuid, e);
+            return java.util.OptionalInt.empty();
         }
-        return 0;
     }
 
     public boolean istSelbstbestrafung(BefehlsSender sender, UUID zielUuid) {

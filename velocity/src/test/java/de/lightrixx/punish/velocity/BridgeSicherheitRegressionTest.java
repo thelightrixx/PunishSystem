@@ -129,7 +129,9 @@ class BridgeSicherheitRegressionTest {
                 CommandManager.class, PunishVelocity.class, ProxyServer.class,
                 MessageService.class, String.class, List.class, PunishCommand.class);
         registrieren.setAccessible(true);
-        registrieren.invoke(null, manager, mock(PunishVelocity.class), proxy,
+        var plugin = mock(PunishVelocity.class);
+        when(plugin.guiBefehle()).thenReturn(new GuiBefehle());
+        registrieren.invoke(null, manager, plugin, proxy,
                 nachrichten, name, aliase, befehl);
     }
 
@@ -142,6 +144,7 @@ class BridgeSicherheitRegressionTest {
         when(builder.build()).thenReturn(meta);
         var befehl = mock(PunishCommand.class);
         when(befehl.sichtbarFuer(any())).thenReturn(true);
+        when(befehl.unterstuetztScope()).thenReturn(true);
         var proxy = mock(ProxyServer.class);
         var server = mock(com.velocitypowered.api.proxy.server.RegisteredServer.class);
         var info = mock(com.velocitypowered.api.proxy.server.ServerInfo.class);
@@ -187,6 +190,9 @@ class BridgeSicherheitRegressionTest {
     @Test
     @DisplayName("P1: BEFEHL_AUSFUEHREN-Allowlist blockt RCE (luckperms/op/stop)")
     void allowlistBlocktRce() {
+        assertEquals("punish.chatfilter.sync", BrueckenKanal.bridgeErlaubnisFuer("/chatfilter SYNC"));
+        assertEquals("punish.chatfilter", BrueckenKanal.bridgeErlaubnisFuer("chatfilter off"));
+        assertNull(BrueckenKanal.bridgeErlaubnisFuer("chatfilter sync off"));
         assertEquals("punish.pardon", BrueckenKanal.bridgeErlaubnisFuer("pardon Notch"));
         assertEquals("punish.pardon", BrueckenKanal.bridgeErlaubnisFuer("/pardon Notch"));
         assertEquals("punish.pardon", BrueckenKanal.bridgeErlaubnisFuer("unban Notch"));
@@ -390,6 +396,9 @@ class BridgeSicherheitRegressionTest {
             return true;
         });
         assertTrue(kanal.mutePushAn(server));
+        assertEquals(201L, typen.stream().filter(t -> t == de.lightrixx.punish.net.Protokoll.MUTE_SETZEN).count());
+        typen.clear();
+        assertTrue(kanal.mutePushAn(server));
         assertEquals(1L, typen.stream().filter(t -> t == de.lightrixx.punish.net.Protokoll.SYNC_BEGIN).count());
         assertEquals(verbleibend, typen.stream().filter(t -> t == de.lightrixx.punish.net.Protokoll.MUTE_SETZEN).count());
         assertEquals(de.lightrixx.punish.net.Protokoll.SYNC_END, typen.getLast());
@@ -573,6 +582,9 @@ class BridgeSicherheitRegressionTest {
                 .thenReturn(getrennt ? java.util.Optional.empty() : java.util.Optional.of(player));
         var config = mock(VelocityKonfiguration.class);
         when(config.verpassteBroadcastsAktiv()).thenReturn(true);
+        when(config.praefix()).thenReturn("[Test]");
+        when(config.verpasstePrefix()).thenReturn("[Verpasst] ");
+        when(config.verpassteKopf()).thenReturn("Nachsendung");
         var planer = mock(de.lightrixx.punish.core.AuftragsPlaner.class);
         var spielerCache = mock(de.lightrixx.punish.storage.PlayerCache.class);
         when(spielerCache.finden(uuid)).thenReturn(java.util.Optional.of(
@@ -600,11 +612,15 @@ class BridgeSicherheitRegressionTest {
         var aufgaben = org.mockito.ArgumentCaptor.forClass(Runnable.class);
         verify(planer, org.mockito.Mockito.times(3)).spaeter(aufgaben.capture(), eq(20L));
         aufgaben.getAllValues().getFirst().run();
-        org.mockito.ArgumentCaptor<java.util.List<de.lightrixx.punish.model.VerpassteNachricht>> teile =
-                org.mockito.ArgumentCaptor.captor();
-        verify(broadcast, org.mockito.Mockito.times(2)).liefereVerpassteNach(
-                org.mockito.ArgumentMatchers.eq(uuid), teile.capture());
-        assertEquals(5001, teile.getAllValues().stream().mapToInt(java.util.List::size).sum());
+        var texte = new java.util.ArrayList<String>();
+        org.mockito.Mockito.mockingDetails(player).getInvocations().stream()
+                .filter(aufruf -> aufruf.getMethod().getName().equals("sendMessage"))
+                .map(aufruf -> (net.kyori.adventure.text.Component) aufruf.getArgument(0))
+                .map(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()::serialize)
+                .forEach(texte::add);
+        assertFalse(texte.stream().anyMatch(text -> text.contains("Live")));
+        assertEquals(getrennt ? 0L : 5001L, texte.stream().filter(text -> text.contains("Eintrag ")).count());
+        assertEquals(getrennt ? 0L : 2L, texte.stream().filter(text -> text.contains("Nachsendung")).count());
         if (getrennt) {
             verify(ablage, org.mockito.Mockito.never()).cursorSetzen(any(), org.mockito.ArgumentMatchers.anyLong());
         } else {
@@ -700,6 +716,9 @@ class BridgeSicherheitRegressionTest {
         kanal.setBridgeSecrets(config.brueckenSecrets());
         when(lobby.sendPluginMessage(any(), any(byte[].class))).thenReturn(true);
         when(survival.sendPluginMessage(any(), any(byte[].class))).thenReturn(true);
+        kanal = org.mockito.Mockito.spy(kanal);
+        org.mockito.Mockito.doReturn(new Object()).when(kanal).transportSitzung(lobby);
+        org.mockito.Mockito.doReturn(new Object()).when(kanal).transportSitzung(survival);
         kanal.beantworteHello(lobby, "lobby", de.lightrixx.punish.net.Protokoll.VERSION,
                 "4.0", "bridge");
         kanal.beantworteHello(survival, "survival", de.lightrixx.punish.net.Protokoll.VERSION,

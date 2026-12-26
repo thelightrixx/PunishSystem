@@ -41,6 +41,9 @@ class ChatfilterSyncRechtTest {
     void syncMitNeuemRechtErlaubt() {
         when(sender.hatRecht("punish.chatfilter.sync")).thenReturn(true);
         assertTrue(befehl.hatRecht(sender, new String[]{"sync"}));
+        assertFalse(befehl.hatRecht(sender, new String[]{"sync", "off"}));
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("sync"),
+                befehl.vervollstaendigen(sender, new String[]{""}));
     }
 
     @Test

@@ -1,8 +1,11 @@
 package de.lightrixx.punish.storage;
 
+import de.lightrixx.punish.storage.mysql.MysqlTransaktion;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -28,6 +31,23 @@ public final class SpeicherTransaktion {
     private final List<Runnable> nachRollback = new ArrayList<>();
     private Throwable teilfehler;
     private boolean schreibt;
+    private final MysqlTransaktion mysql = new MysqlTransaktion();
+
+    private YamlJournal journal;
+
+    /** Unter der Dateisperre vor jeder Ersetzung oder Entfernung aufrufen. */
+    public static void sichereDatei(Path ziel) throws IOException {
+        SpeicherTransaktion tx = AKTUELL.get();
+        if (tx != null && tx.journal != null) {
+            if (tx.mysql.aktiv()) { throw new IOException("Gemischte SQL- und YAML-Aktion nicht zulässig."); }
+            tx.journal.sichern(ziel);
+        }
+    }
+
+    public static MysqlTransaktion mysql() {
+        SpeicherTransaktion tx = AKTUELL.get();
+        return tx == null ? null : tx.mysql;
+    }
 
     private interface Ruecknahme {
         Runnable wiederherstellen();
@@ -69,6 +89,7 @@ public final class SpeicherTransaktion {
         SpeicherTransaktion tx = new SpeicherTransaktion();
         T ergebnis;
         try {
+            tx.journal = io == null ? null : io.neuesJournal();
             AKTUELL.set(tx);
             try {
                 ergebnis = arbeit.get();
@@ -86,18 +107,31 @@ public final class SpeicherTransaktion {
                 // Archivierung kann die Arbeitskopie erst nach ihrem bestätigten
                 // Schreibauftrag kürzen. Auch diese Änderungen müssen sichtbar werden.
                 List<Runnable> uebernahmen = tx.sicherungen.values().stream().map(Ruecknahme::vorbereiten).toList();
+                if (tx.teilfehler != null) {
+                    throw new IllegalStateException("Schreibauftrag unvollständig.", tx.teilfehler);
+                }
+                if (tx.journal != null && tx.journal.aktiv()) {
+                    if (tx.mysql.aktiv()) { throw new IllegalStateException("Gemischte Speicheraktion."); }
+                    tx.journal.abschliessen();
+                }
+                tx.mysql.bestaetigen();
                 uebernahmen.forEach(Runnable::run);
             } catch (RuntimeException | Error fehler) {
+                // Vor dem ersten Write gibt es nichts zu kompensieren. SQL nimmt
+                // alle Änderungen gemeinsam zurück, ohne fremde Zeilen anzufassen.
+                boolean kompensieren = tx.schreibt && !tx.mysql.aktiv() && tx.journal == null;
                 tx.schreibt = true;
                 List<Runnable> kompensationen = new ArrayList<>();
                 // Erst alle Speicherstände zurücknehmen, dann die betroffenen
                 // Dateien/Zeilen kompensieren. Neuere Aktionen warten an StoreLock.
                 for (Ruecknahme sicherung : tx.sicherungen.values()) {
-                    kompensationen.add(sicherung.wiederherstellen());
+                    Runnable vorher = sicherung.wiederherstellen();
+                    if (kompensieren) { kompensationen.add(vorher); }
                 }
                 for (int i = tx.nachRollback.size() - 1; i >= 0; i--) {
                     kompensationen.add(tx.nachRollback.get(i));
                 }
+                if (tx.journal != null) { kompensationen.add(tx.journal::zuruecknehmen); }
                 for (Runnable kompensation : kompensationen) {
                     try {
                         kompensation.run();
@@ -114,6 +148,7 @@ public final class SpeicherTransaktion {
                 throw fehler;
             }
         } finally {
+            tx.mysql.close();
             AKTUELL.remove();
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -125,6 +160,12 @@ public final class SpeicherTransaktion {
             }
         }
         return ergebnis;
+    }
+
+    /** Zwischen Leerlaufprüfung und dem letzten Loader darf kein Login neue Schreibaufträge einreihen. */
+    public static AutoCloseable sperreFuerReload(IoExecutor io) {
+        sperreNachSchreibqueue(io);
+        return StoreLock.LOCK.writeLock()::unlock;
     }
 
     private static void sperreNachSchreibqueue(IoExecutor io) {
@@ -160,6 +201,7 @@ public final class SpeicherTransaktion {
             io.fuehreBestaetigtAus(auftrag);
         } else {
             Object key = schluessel == null ? new Object() : new SchreibSchluessel(io, schluessel);
+            tx.schreibauftraege.remove(key);
             tx.schreibauftraege.put(key, () -> io.fuehreBestaetigtAus(auftrag));
         }
         return true;

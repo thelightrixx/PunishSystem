@@ -39,6 +39,10 @@ public final class VelocityKonfiguration implements Konfiguration {
     private final VorschlagsKonfiguration vorschlaege = new VorschlagsKonfiguration(() -> abschnitt("vorschlaege"));
     private volatile Map<String, Object> konfiguration = Map.of();
     private volatile String letzterLadefehler = "";
+    private volatile long generation;
+    private List<ChatfilterStaffelService.Stufe> chatfilterStaffel = List.of();
+
+    long generation() { return generation; }
 
     public VelocityKonfiguration(ProxyServer proxy, File datenOrdner) {
         this.proxy = Objects.requireNonNull(proxy, "Der Proxy darf nicht null sein.");
@@ -46,11 +50,19 @@ public final class VelocityKonfiguration implements Konfiguration {
         this.generalDatei = new File(new File(datenOrdner, "config"), "general.yml");
     }
 
+    private VelocityKonfiguration(VelocityKonfiguration basis, Map<String, Object> kandidat) {
+        this.proxy = basis.proxy;
+        this.dateien = basis.dateien;
+        this.generalDatei = basis.generalDatei;
+        this.konfiguration = kandidat;
+    }
+
+
     public void sicherstellen() {
         dateien.sicherstellen();
     }
 
-    public void laden() {
+    public synchronized void laden() {
         try {
             migriereLegacyFallsNoetig();
         } catch (Exception e) {
@@ -63,22 +75,23 @@ public final class VelocityKonfiguration implements Konfiguration {
         }
         java.util.List<String> korrupt = new java.util.ArrayList<>();
         Map<String, Object> zusammen = dateien.laden(korrupt);
-        if (!korrupt.isEmpty() && !this.konfiguration.isEmpty()) {
-            letzterLadefehler = String.join(", ", korrupt)
-                    + " (Datei(en) unlesbar/leer – alter Config-Stand bleibt aktiv, siehe Log)";
-            LOG.error("Config-Load abgebrochen: {} – bisherige Konfiguration bleibt aktiv.", letzterLadefehler);
-            LOG.info("Die Konfiguration wurde NICHT neu geladen (korrupte Datei).");
-            return;
+        Map<String, Object> speicher = Karten.abschnitt(zusammen, "speicher");
+        if (speicher == null || !gueltigerSpeicher(speicher.get("typ"))) {
+            korrupt.add("general.yml (speicher.typ muss mysql oder yaml sein)");
+        }
+        try {
+            VpnBlocklistenDienst.pruefeKonfiguration(new VelocityKonfiguration(this, zusammen));
+        } catch (IllegalArgumentException e) {
+            korrupt.add("general.yml (vpn-schutz, bitte Modus, Quellen und Freigaben prüfen)");
         }
         if (!korrupt.isEmpty()) {
-            letzterLadefehler = String.join(", ", korrupt)
-                    + " (Datei(en) unlesbar/leer – es gelten die Jar-Defaults, siehe Log)";
-            LOG.error("Config-Load mit Fehlern: {} – es gelten die Jar-Defaults bis zur Korrektur.",
-                    letzterLadefehler);
-        } else {
-            letzterLadefehler = "";
+            letzterLadefehler = String.join(", ", korrupt);
+            LOG.error("Konfiguration nicht übernommen. Bitte diese Dateien prüfen und erneut laden: {}", letzterLadefehler);
+            return;
         }
+        letzterLadefehler = "";
         this.konfiguration = zusammen;
+        liesChatfilterStaffel();
         try {
             RangBuendel.ladenAusAbschnitt(Karten.abschnitt(zusammen, "rang-buendel"));
         } catch (Exception e) {
@@ -91,6 +104,7 @@ public final class VelocityKonfiguration implements Konfiguration {
         }
         pruefeConfigVersion();
         validiere();
+        generation++;
         LOG.info("Die Konfiguration wurde geladen (config/general.yml, messages.yml, screens.yml, broadcasts.yml).");
     }
 
@@ -487,49 +501,56 @@ public final class VelocityKonfiguration implements Konfiguration {
         return Math.min(minuten, 60L * 24L * 30L) * 60L * 1000L;
     }
 
-    public List<ChatfilterStaffelService.Stufe> chatfilterStaffel() {
-        List<ChatfilterStaffelService.Stufe> ergebnis = new ArrayList<>();
-        for (Object roh : Karten.liste(abschnitt("chatfilter"), "staffel")) {
-            Map<String, Object> eintrag = Karten.abschnitt(roh);
-            if (eintrag == null || eintrag.isEmpty()) {
-                continue;
-            }
-            long anzahlRoh = Karten.zahl(eintrag, "anzahl", 0L);
-            int anzahl = intImBereich(anzahlRoh, 0, "chatfilter.staffel.anzahl");
-            ChatfilterStaffelService.Aktion aktion =
-                    ChatfilterStaffelService.parseAktion(Karten.text(eintrag, "aktion", null));
-            if (anzahl < 1 || aktion == null) {
-                LOG.warn("chatfilter.staffel-Eintrag ungültig (anzahl>=1, aktion warn/mute), übersprungen.");
-                continue;
-            }
-            long dauer = 0L;
-            if (aktion == ChatfilterStaffelService.Aktion.MUTE) {
-                dauer = ChatfilterStaffelService.parseDauerMillis(
-                        Karten.text(eintrag, "dauer", "1h"), 0L);
-                if (dauer <= 0L) {
-                    LOG.warn("chatfilter.staffel mute ohne gültige dauer, übersprungen.");
-                    continue;
-                }
-                long max = muteMaxMinuten() * 60L * 1000L;
-                if (dauer > max) {
-                    LOG.warn("chatfilter.staffel mute-dauer über mute-max, gedeckelt.");
-                    dauer = max;
-                }
-            }
-            String grund = Karten.text(eintrag, "grund", null);
-            try {
-                ergebnis.add(new ChatfilterStaffelService.Stufe(anzahl, aktion, dauer, grund));
-            } catch (IllegalArgumentException e) {
-                LOG.warn("chatfilter.staffel-Eintrag ungültig, übersprungen.", e);
-            }
-        }
-        ergebnis.sort((a, b) -> Integer.compare(a.anzahl(), b.anzahl()));
-        if (ergebnis.isEmpty()) {
-            LOG.debug("chatfilter.staffel leer/ungültig, nutze Standard (5 Treffer -> Warn).");
-            return List.of(new ChatfilterStaffelService.Stufe(5,
+    public synchronized List<ChatfilterStaffelService.Stufe> chatfilterStaffel() {
+        return chatfilterStaffel;
+    }
+
+    private void liesChatfilterStaffel() {
+        Map<String, Object> chatfilter = abschnitt("chatfilter");
+        if (!chatfilter.containsKey("staffel")) {
+            chatfilterStaffel = List.of(new ChatfilterStaffelService.Stufe(5,
                     ChatfilterStaffelService.Aktion.WARN, 0L, null));
+            return;
         }
-        return List.copyOf(ergebnis);
+        if (!(chatfilter.get("staffel") instanceof List<?> liste)) {
+            LOG.warn("chatfilter.staffel muss eine Liste sein. Bisherige Staffel bleibt erhalten.");
+            return;
+        }
+        List<ChatfilterStaffelService.Stufe> ergebnis = new ArrayList<>();
+        for (int i = 0; i < liste.size(); i++) {
+            try {
+                Map<String, Object> eintrag = Karten.abschnitt(liste.get(i));
+                if (eintrag == null) {
+                    throw new IllegalArgumentException("Listeneintrag muss eine Zuordnung sein.");
+                }
+                int anzahl = Integer.parseInt(Karten.text(eintrag, "anzahl", "").trim());
+                ChatfilterStaffelService.Aktion aktion =
+                        ChatfilterStaffelService.parseAktion(Karten.text(eintrag, "aktion", null));
+                if (anzahl < 1 || aktion == null) {
+                    throw new IllegalArgumentException("anzahl muss positiv sein, aktion muss warn oder mute sein.");
+                }
+                long dauer = 0L;
+                if (aktion == ChatfilterStaffelService.Aktion.MUTE) {
+                    dauer = ChatfilterStaffelService.parseDauerMillis(Karten.text(eintrag, "dauer", null), 0L);
+                    if (dauer <= 0L) {
+                        throw new IllegalArgumentException("Mute braucht eine gültige positive dauer.");
+                    }
+                    long max = muteMaxMinuten() * 60L * 1000L;
+                    if (dauer > max) {
+                        LOG.warn("chatfilter.staffel[{}]: mute-dauer über mute-max, gedeckelt.", i + 1);
+                        dauer = max;
+                    }
+                }
+                ergebnis.add(new ChatfilterStaffelService.Stufe(anzahl, aktion, dauer,
+                        Karten.text(eintrag, "grund", null)));
+            } catch (IllegalArgumentException e) {
+                LOG.warn("chatfilter.staffel[{}] ungültig. Bisherige Staffel bleibt erhalten. {}",
+                        i + 1, e instanceof NumberFormatException ? "anzahl muss eine gültige Ganzzahl sein." : e.getMessage());
+                return;
+            }
+        }
+        ergebnis.sort(java.util.Comparator.comparingInt(ChatfilterStaffelService.Stufe::anzahl));
+        chatfilterStaffel = ergebnis.stream().distinct().toList();
     }
 
     @Override
@@ -938,6 +959,16 @@ public final class VelocityKonfiguration implements Konfiguration {
         return false;
     }
 
+    private static boolean gueltigerSpeicher(Object roh) {
+        if (!(roh instanceof String text) || text.isBlank()) { return false; }
+        try {
+            SpeicherTyp.ausWertStrikt(text);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     public SpeicherTyp speicherTyp() {
         Object roh = holeRoh("speicher", "typ");
         if (roh == null) {
@@ -1328,51 +1359,42 @@ public final class VelocityKonfiguration implements Konfiguration {
      * Schreibt netzwerk.bridge-secrets in die general.yml, ohne andere Zeilen
      * oder Kommentare anzutasten, und lädt die Konfiguration neu.
      */
-    public void speichereBrueckenSecrets(Map<String, String> secrets) {
+    public synchronized void speichereBrueckenSecrets(Map<String, String> secrets) {
         Objects.requireNonNull(secrets, "Die Secrets dürfen nicht null sein.");
         try {
-            String alt = java.nio.file.Files.readString(generalDatei.toPath(),
-                    java.nio.charset.StandardCharsets.UTF_8);
+            var pfad = generalDatei.toPath();
+            String alt = java.nio.file.Files.readString(pfad);
             String neu = ersetzeBridgeSecrets(alt, secrets);
-            de.lightrixx.punish.storage.DateiSicherung.aktualisiereKonfiguration(generalDatei.toPath(), alt, neu);
-            laden();
+            var fehler = new ArrayList<String>();
+            var kandidat = dateien.laden(fehler);
+            var speicher = Karten.abschnitt(kandidat, "speicher");
+            if (!fehler.isEmpty() || speicher == null || !gueltigerSpeicher(speicher.get("typ"))) {
+                throw new IllegalStateException("Setup abgebrochen. Zuerst alle Konfigurationsdateien prüfen.");
+            }
+            de.lightrixx.punish.storage.DateiSicherung.aktualisiereKonfiguration(pfad, alt, neu);
+            try {
+                laden();
+                if (!letzterLadefehler.isBlank() || !brueckenSecrets().equals(secrets)) {
+                    throw new IllegalStateException("Neue Bridge-Zuordnungen nicht vollständig übernommen.");
+                }
+            } catch (RuntimeException fehlerBeimLaden) {
+                try {
+                    String aktuell = java.nio.file.Files.readString(pfad);
+                    if (aktuell.equals(neu)) {
+                        de.lightrixx.punish.storage.DateiSicherung.aktualisiereKonfiguration(pfad, neu, alt);
+                    }
+                } catch (java.io.IOException e) {
+                    fehlerBeimLaden.addSuppressed(e);
+                }
+                throw fehlerBeimLaden;
+            }
         } catch (java.io.IOException e) {
             throw new IllegalStateException("general.yml konnte nicht geschrieben werden.", e);
         }
     }
 
     static String ersetzeBridgeSecrets(String text, Map<String, String> secrets) {
-        String nl = text.contains("\r\n") ? "\r\n" : "\n";
-        StringBuilder block = new StringBuilder("  bridge-secrets:");
-        if (secrets == null || secrets.isEmpty()) {
-            block.append(" {}");
-        } else {
-            var optionen = new org.yaml.snakeyaml.DumperOptions();
-            optionen.setDefaultScalarStyle(org.yaml.snakeyaml.DumperOptions.ScalarStyle.DOUBLE_QUOTED);
-            optionen.setSplitLines(false);
-            var yaml = new org.yaml.snakeyaml.Yaml(optionen);
-            for (Map.Entry<String, String> eintrag : new java.util.TreeMap<>(secrets).entrySet()) {
-                String name = ServerScope.normalisiereServerName(eintrag.getKey());
-                if (name == null) {
-                    throw new IllegalArgumentException("Ungültiger Servername: " + eintrag.getKey());
-                }
-                String secret = eintrag.getValue() == null ? "" : eintrag.getValue().trim();
-                if (secret.isEmpty()) {
-                    throw new IllegalArgumentException("Leeres Secret für " + name);
-                }
-                block.append(nl).append("    \"").append(name).append("\": ")
-                        .append(yaml.dump(secret).stripTrailing());
-            }
-        }
-        block.append(nl);
-        java.util.regex.Pattern muster = java.util.regex.Pattern.compile(
-                "(?m)^  bridge-secrets:[ \\t]*(?:\\{\\})?[ \\t]*(?:#.*)?"
-                        + "(?:\\R(?:    [^\\r\\n]*\\R?)*)?");
-        java.util.regex.Matcher treffer = muster.matcher(text);
-        if (!treffer.find()) {
-            throw new IllegalStateException("netzwerk.bridge-secrets fehlt in general.yml.");
-        }
-        return treffer.replaceFirst(java.util.regex.Matcher.quoteReplacement(block.toString()));
+        return BrueckenKonfiguration.ersetze(text, secrets);
     }
 
     @Override

@@ -8,7 +8,6 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,7 +27,7 @@ public final class BanCache {
             new java.util.concurrent.atomic.AtomicBoolean(false);
     private final java.util.concurrent.atomic.AtomicLong syncGeneration =
             new java.util.concurrent.atomic.AtomicLong(0L);
-    private final ConcurrentHashMap<UUID, ConcurrentHashMap<String, Protokoll.BanEintrag>> staged =
+    private ConcurrentHashMap<UUID, ConcurrentHashMap<String, Protokoll.BanEintrag>> staged =
             new ConcurrentHashMap<>();
 
     private static String scopeNorm(String scope) {
@@ -84,14 +83,9 @@ public final class BanCache {
         if (generation <= 0 || !syncGeneration.compareAndSet(generation, 0L)) {
             return;
         }
-        ConcurrentHashMap<UUID, ConcurrentHashMap<String, Protokoll.BanEintrag>> neu = new ConcurrentHashMap<>();
-        for (Map.Entry<UUID, ConcurrentHashMap<String, Protokoll.BanEintrag>> eintrag : staged.entrySet()) {
-            neu.put(eintrag.getKey(), new ConcurrentHashMap<>(eintrag.getValue()));
-        }
-        banns = neu;
-        staged.clear();
+        banns = staged;
+        staged = new ConcurrentHashMap<>();
         jeSynchronisiert.set(true);
-        LOG.debug("Ban-Cache ersetzt ({} Einträge).", anzahl(banns));
     }
 
     public void ersetzeAlle(Collection<Protokoll.BanEintrag> eintraege) {

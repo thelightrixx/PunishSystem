@@ -6,7 +6,9 @@ import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.core.SpielerVerzeichnis;
+import de.lightrixx.punish.model.BanRecord;
 import de.lightrixx.punish.model.HistoryType;
+import de.lightrixx.punish.model.ServerScope;
 import de.lightrixx.punish.model.VerstossRecord;
 import de.lightrixx.punish.model.VerstossStufe;
 import de.lightrixx.punish.storage.LogWriter;
@@ -16,6 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 public final class VerstossService {
@@ -59,6 +62,7 @@ public final class VerstossService {
         this.taskScheduler = Objects.requireNonNull(taskScheduler, "Der AuftragsPlaner darf nicht null sein.");
         this.verzeichnis = Objects.requireNonNull(verzeichnis, "Das Spielerverzeichnis darf nicht null sein.");
         this.protectionService = Objects.requireNonNull(protectionService, "Der ProtectionService darf nicht null sein.");
+        banService.mitAutoBannAblauf(autoBannService);
     }
 
     /**
@@ -96,8 +100,22 @@ public final class VerstossService {
 
     public VerstossRecord hinzufuegen(UUID zielUuid, String zielName, String grund, String ausfuehrer,
                                       VerstossStufe stufe, boolean silent, de.lightrixx.punish.core.BefehlsSender sender) {
+        return eintragen(zielUuid, zielName, grund, ausfuehrer, stufe, silent, sender, true).record();
+    }
+
+    record Ergebnis(VerstossRecord record, int punkte, int maximum) { }
+
+    Ergebnis ausWarn(UUID zielUuid, String zielName, String grund, String ausfuehrer,
+                     VerstossStufe stufe, boolean silent) {
+        return eintragen(zielUuid, zielName, grund, ausfuehrer, stufe, silent, null, false);
+    }
+
+    private Ergebnis eintragen(UUID zielUuid, String zielName, String grund, String ausfuehrer,
+                               VerstossStufe stufe, boolean silent,
+                               de.lightrixx.punish.core.BefehlsSender sender, boolean eigeneMeldung) {
         if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> hinzufuegen(zielUuid, zielName, grund, ausfuehrer, stufe, silent, sender));
+            return SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () ->
+                    eintragen(zielUuid, zielName, grund, ausfuehrer, stufe, silent, sender, eigeneMeldung));
         }
         try {
             if (!protectionService.istErlaubteSelbstbestrafung(sender, zielUuid)
@@ -113,19 +131,6 @@ public final class VerstossService {
         }
         VerstossStufe effektiveStufe = stufe == null ? standardStufe() : stufe;
         bereinigeVerfallene(zielUuid, zielName);
-
-        try {
-
-            var bestehender = banService.finden(zielUuid,
-                    de.lightrixx.punish.model.ServerScope.unbekannt());
-            if (bestehender.isPresent() && bestehender.get().autoBann()
-                    && bestehender.get().istAbgelaufen(System.currentTimeMillis())) {
-                autoBannService.behandleAutoBannAblauf(zielUuid, zielName);
-            }
-        } catch (Exception e) {
-            LOG.warn(
-                    "Auto-Bann-Vorab-Cleanup für {} fehlgeschlagen, zähle trotzdem.", zielUuid, e);
-        }
 
         if (istAutoBannAktiv(zielUuid)) {
             throw new AutoBannAktivException();
@@ -187,7 +192,9 @@ public final class VerstossService {
                     zielUuid, e);
         }
 
-        broadcasten(MessageKeys.BROADCAST_VERSTOSS_ADD, platzhalter, silent);
+        if (eigeneMeldung) {
+            broadcasten(MessageKeys.BROADCAST_VERSTOSS_ADD, platzhalter, silent);
+        }
         logWriter.schreiben(HistoryType.VERSTOSS_ADD, ausfuehrer, zielName,
                 "Grund: " + grund + ", Nummer: " + record.nummer() + ", Stufe: "
                         + effektiveStufe.schluessel());
@@ -200,7 +207,7 @@ public final class VerstossService {
                         zielUuid, punkte, maximum);
             }
         }
-        return record;
+        return new Ergebnis(record, punkte, maximum);
     }
 
     public boolean entfernen(UUID zielUuid, String zielName, int nummer, String ausfuehrer) {
@@ -274,6 +281,7 @@ public final class VerstossService {
         if (!SpeicherTransaktion.istAktiv()) {
             return SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> bearbeiten(zielUuid, zielName, nummer, neuerGrund, neueStufe, ausfuehrer, silent));
         }
+        bereinigeVerfallene(zielUuid, zielName);
         var bearbeitet = verstossRepository.bearbeiten(zielUuid, nummer, neuerGrund, neueStufe);
         if (bearbeitet.isEmpty()) {
             return false;
@@ -323,15 +331,25 @@ public final class VerstossService {
     }
 
     public boolean istAutoBannAktiv(UUID zielUuid) {
+        long jetzt = System.currentTimeMillis();
+        return autoBann(zielUuid).filter(bann -> bann.istAktiv(jetzt)).isPresent();
+    }
 
-        var bann = banService.finden(zielUuid,
-                de.lightrixx.punish.model.ServerScope.unbekannt());
-        return bann.isPresent() && bann.get().autoBann() && bann.get().istAktiv(System.currentTimeMillis());
+    private Optional<BanRecord> autoBann(UUID zielUuid) {
+        return banService.finden(zielUuid, ServerScope.global()).filter(BanRecord::autoBann)
+                .or(() -> banService.finden(zielUuid, ServerScope.unbekannt()).filter(BanRecord::autoBann));
     }
 
     public void autoBannErneutPruefen(UUID zielUuid, String zielName, String ausfuehrer) {
+        autoBannErneutPruefen(zielUuid, zielName, ausfuehrer, false);
+    }
+
+    public void autoBannErneutPruefen(UUID zielUuid, String zielName, String ausfuehrer, boolean silent) {
         if (!SpeicherTransaktion.istAktiv()) {
-            SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> { autoBannErneutPruefen(zielUuid, zielName, ausfuehrer); return null; });
+            SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> {
+                autoBannErneutPruefen(zielUuid, zielName, ausfuehrer, silent);
+                return null;
+            });
             return;
         }
         if (zielUuid == null) {
@@ -345,7 +363,7 @@ public final class VerstossService {
             int punkte = punkteOhneCleanup(zielUuid);
             if (punkte >= maximum) {
                 boolean autoErfolg = autoBannService.autoBann(zielUuid,
-                        zielName == null ? "" : zielName, ausfuehrer, punkte, maximum, false);
+                        zielName == null ? "" : zielName, ausfuehrer, punkte, maximum, silent);
                 if (!autoErfolg) {
                     LOG.info("Auto-Bann-Re-Evaluierung für {} (Punkte {}/{}) nicht vollzogen.",
                             zielUuid, punkte, maximum);
@@ -417,6 +435,7 @@ public final class VerstossService {
         if (!SpeicherTransaktion.istAktiv()) {
             return SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> leeren(zielUuid, zielName, ausfuehrer, silent));
         }
+        bereinigeVerfallene(zielUuid, zielName);
         List<VerstossRecord> entfernt = verstossRepository.zuruecksetzen(zielUuid);
         if (entfernt.isEmpty()) {
             return 0;
@@ -528,13 +547,10 @@ public final class VerstossService {
         }
         Objects.requireNonNull(zielUuid, "Die Spieler-UUID darf nicht null sein.");
         long jetzt = System.currentTimeMillis();
-        List<VerstossRecord> verfallen;
-        try {
-            verfallen = verstossRepository.entferneVerfallene(zielUuid, this::dauerFuer, jetzt);
-        } catch (Exception e) {
-            LOG.warn("Verfall-Cleanup für {} fehlgeschlagen, zähle mit Altbestand.", zielUuid, e);
-            return 0;
-        }
+        // Der Reset gehört zur alten Sperre. Er muss vor jeder Änderung des Punktestands stattfinden.
+        autoBann(zielUuid).filter(bann -> bann.istAbgelaufen(jetzt))
+                .ifPresent(autoBannService::behandleAutoBannAblauf);
+        List<VerstossRecord> verfallen = verstossRepository.entferneVerfallene(zielUuid, this::dauerFuer, jetzt);
         if (verfallen.isEmpty()) {
             return 0;
         }

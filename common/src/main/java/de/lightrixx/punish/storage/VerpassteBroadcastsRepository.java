@@ -1,5 +1,6 @@
 package de.lightrixx.punish.storage;
 
+import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.model.VerpassteNachricht;
 import de.lightrixx.punish.storage.mysql.MysqlSchema;
 import de.lightrixx.punish.storage.mysql.MysqlVerbindung;
@@ -137,6 +138,20 @@ public final class VerpassteBroadcastsRepository {
         return Optional.ofNullable(cursorBestand().get(uuid));
     }
 
+    public long cursorInitialisieren(UUID uuid, long offlineSeit) {
+        var vorhandenerStand = cursorFuer(uuid);
+        if (vorhandenerStand.isPresent()) {
+            return vorhandenerStand.get();
+        }
+        return dauerhaft(() -> {
+            long stand = cursorFuer(uuid).orElse(offlineSeit);
+            if (cursorFuer(uuid).isEmpty()) {
+                cursorSetzen(uuid, stand);
+            }
+            return stand;
+        });
+    }
+
     public void cursorSetzen(UUID uuid, long zeitstempel) {
         if (!SpeicherTransaktion.istGesichert(this)) {
             dauerhaft(() -> { cursorSetzen(uuid, zeitstempel); return null; });
@@ -158,6 +173,30 @@ public final class VerpassteBroadcastsRepository {
         } else {
             speichereAsync();
         }
+    }
+
+    public static boolean nurLive(String typ) {
+        return switch (typ) {
+            case MessageKeys.BROADCAST_CHATFILTER_TREFFER, MessageKeys.BROADCAST_BAN_IP,
+                 MessageKeys.BROADCAST_UNBAN_IP, MessageKeys.BROADCAST_IP_MUTE, MessageKeys.BROADCAST_IP_UNMUTE,
+                 MessageKeys.BROADCAST_IP_MUTE_EDIT, MessageKeys.BROADCAST_IP_TIMEOUT, MessageKeys.BROADCAST_IP_UNTIMEOUT,
+                 MessageKeys.BROADCAST_IP_TIMEOUT_EDIT, MessageKeys.BROADCAST_IP_KICK -> true;
+            default -> false;
+        };
+    }
+
+    /** Alte Klartextmeldungen dürfen nach einer Umstellung nicht mehr nachgesendet werden. */
+    public int entferneSensibleNachsendungen() {
+        if (bestand().values().stream().noneMatch(n -> nurLive(n.typ()))) { return 0; }
+        return dauerhaft(() -> {
+            var ids = bestand().values().stream().filter(n -> nurLive(n.typ())).map(VerpassteNachricht::id).toList();
+            for (long id : ids) {
+                bestand().remove(id);
+                if (mysql != null) { ioExecutor.ausfuehren(() -> loescheEintragNachMysql(id)); }
+            }
+            if (mysql == null && !ids.isEmpty()) { speichereAsync(); }
+            return ids.size();
+        });
     }
 
     public int beschneidenAelterAls(long grenze) {
@@ -190,7 +229,13 @@ public final class VerpassteBroadcastsRepository {
     }
 
     public List<VerpassteNachricht> momentaufnahme() {
-        return List.copyOf(bestand().values());
+        // Auch vor dem Stichtag erzeugte, noch nicht veröffentlichte Einträge abwarten.
+        StoreLock.LOCK.readLock().lock();
+        try {
+            return List.copyOf(bestand().values());
+        } finally {
+            StoreLock.LOCK.readLock().unlock();
+        }
     }
 
     public Map<UUID, Long> cursorMomentaufnahme() {
