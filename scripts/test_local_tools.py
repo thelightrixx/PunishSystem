@@ -18,7 +18,7 @@ class LocalToolsTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="Werkzeuge mit Umlaut Ä ")
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name).resolve()
         self.caller = self.root / "Aufruf"
         self.caller.mkdir()
 
