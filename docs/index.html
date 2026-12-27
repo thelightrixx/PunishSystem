@@ -4335,16 +4335,17 @@ Verstöße: %punish_verstoss_punkte%</pre>
 <section class="page" id="changelogVersions" data-id="changelog" data-group="Betrieb" data-title="Changelog">
   <h1>Changelog</h1>
 <div class="command-tools" role="search" aria-label="Versionen filtern"><label for="changelogFilter">Versionen filtern</label><div class="command-filter-row"><input id="changelogFilter" type="search" placeholder="Version, Stichwort oder Kategorie" autocomplete="off" spellcheck="false" aria-controls="changelogVersions" aria-describedby="changelogFilterHint"><button type="button" id="changelogReset">Zurücksetzen</button></div><p id="changelogFilterHint">Mehrere Begriffe grenzen die Treffer ein.</p><p id="changelogCount" role="status"></p></div><p id="changelogEmpty" class="empty" hidden>Keine passenden Treffer. Filter zurücksetzen.</p>
-<h2 class="cl-entry" data-anchor="v4-7-0" data-cats="speicher netzwerk stabilitaet sicherheit chatfilter"><span class="cl-ver">v4.7.0</span> <span class="cl-title">Strafen und Verlauf gemeinsam speichern, Updates bis zum Neustart verfolgen</span></h2>
+<h2 class="cl-entry" data-anchor="v4-7-0" data-cats="speicher netzwerk stabilitaet sicherheit chatfilter"><span class="cl-ver">v4.7.0</span> <span class="cl-title">Großes Fehlerbehebungsupdate für Moderation, Speicherung und Bridge-Updates</span></h2>
 <p><time datetime="2026-12-26">26.12.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.0" target="_blank" rel="noopener">Release und Downloads</a></p>
 <ul class="cl-highlights">
-  <li>PunishSystem speichert Änderungen an Strafen und ihrem Verlauf gemeinsam. Nach einem Abbruch hilft bei YAML ein Journal beim Wiederanlauf. Bei MySQL schützt eine gemeinsame Transaktion vor halbfertigen Änderungen.</li>
+  <li>v4.7.0 behebt vor allem Fehler im Moderationsalltag. Ändert das Team den Strafgrund, bleibt die Restlaufzeit erhalten. Ein Stufenwechsel aktiviert abgelaufene Verstöße nicht mehr.</li>
+  <li>Veraltete Menüauswahlen und Bestätigungen können keine inzwischen ersetzte Strafe mehr aufheben. Bei ungültigen Auswahlen oder Lesefehlern erhält das Team einen Hinweis und kann die Ansicht neu laden.</li>
+  <li>Damit Strafen und Verlauf nach einem Abbruch übereinstimmen, speichert PunishSystem beide gemeinsam. Bei YAML hilft ein Journal beim Wiederanlauf. Bei MySQL schützt eine gemeinsame Transaktion vor unvollständigen Änderungen.</li>
   <li><code>/punish-update status</code> unterscheidet pro Backend zwischen einer bereitgestellten Datei und der laufenden Version. Fehlt eine aktuelle Meldung, bleibt der Stand sichtbar unbekannt. Nach einer Trennung kann die Bridge den Auftrag bei der Neuanmeldung erneut erhalten.</li>
-  <li>Eine alte Menüauswahl oder Bestätigung darf keine inzwischen ersetzte Strafe aufheben. Das Team sieht ungültige Auswahlen und Lesefehler und kann die Ansicht neu laden.</li>
 </ul>
 <details class="cl-details" data-anchor="v4-7-0-details"><summary>Moderation, Spielerdaten und Betrieb</summary>
 <ul>
-  <li>Spieler behalten bei einer Änderung des Grundes die verbleibende Strafzeit. Ein abgelaufener Verstoß lebt durch einen Stufenwechsel nicht wieder auf. Die globale Punkte-Eskalation berücksichtigt bestehende lokale Sperren, ohne sie zu löschen.</li>
+  <li>Die globale Punkte-Eskalation berücksichtigt bestehende lokale Sperren, ohne sie zu löschen.</li>
   <li>Reports und Fallakten gleichen ihren letzten Bearbeitungsstand ab. Die GUI blättert durch Gründe, Dauer und Server. Nach einem schnellen Wiederbeitritt berücksichtigt die Nachsendung schon zugestellte Teammeldungen.</li>
   <li>Bei aktivem Rangschutz können fehlende Rangdaten eine Aktion verhindern. Prüfe die Rechtequelle vor dem nächsten Versuch. Bei IP- und Massenbefehlen mit Bestätigung brauchst du zuerst die Vorschau. Bestätige sie einmalig mit demselben Konto innerhalb von 60 Sekunden. Passe Skripte entsprechend an.</li>
   <li>Der Strafabgleich übernimmt einen vollständigen Stand für die aktuelle Verbindung. Der Chatfilter prüft Modell und Vokabular zusammen. Bei Ladefehlern bleibt der bisherige nutzbare Stand erhalten. Die Verlaufssuche und TAB-Vorschläge kopieren weniger Daten aus großen Beständen.</li>
