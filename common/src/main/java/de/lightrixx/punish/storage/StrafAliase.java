@@ -1,7 +1,6 @@
 package de.lightrixx.punish.storage;
 
 import de.lightrixx.punish.model.ServerScope;
-
 import de.lightrixx.punish.storage.mysql.MysqlVerbindung;
 
 import java.sql.PreparedStatement;
@@ -9,6 +8,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
 /** Beibehaltung der physischen Primärschlüssel älterer SQL-Bestände ohne Umschreiben beim Laden. */
 final class StrafAliase {
@@ -32,7 +32,7 @@ final class StrafAliase {
 
     @FunctionalInterface
     interface Leser<T> {
-        T lesen(ResultSet zeile) throws Exception;
+        T lesen(ResultSet zeile) throws SQLException;
     }
 
     // Der Aufruf wird unmittelbar vor der Änderung in derselben SQL-Transaktion ausgeführt.
@@ -47,13 +47,13 @@ final class StrafAliase {
             binde(abfrage, ziel, scope);
             try (var zeilen = abfrage.executeQuery()) {
                 T vorhanden = zeilen.next() ? leser.lesen(zeilen) : null;
-                if (!java.util.Objects.equals(erwartet, vorhanden)) {
+                if (!Objects.equals(erwartet, vorhanden)) {
                     throw new IllegalStateException("Strafe wurde zwischenzeitlich geändert. Bestand neu laden.");
                 }
             }
         } catch (IllegalStateException konflikt) {
             throw konflikt;
-        } catch (Exception fehler) {
+        } catch (SQLException | IllegalArgumentException fehler) {
             throw new IllegalStateException("Revisionsprüfung in " + tabelle + " fehlgeschlagen.", fehler);
         }
     }

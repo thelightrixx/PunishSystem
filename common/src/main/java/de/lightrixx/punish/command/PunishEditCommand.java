@@ -1009,7 +1009,7 @@ public final class PunishEditCommand extends PunishCommand {
         try {
             String direkt = IpBanRecord.kanonisieren(eingabe.trim());
             return Optional.of(new IpZiel(direkt, null));
-        } catch (Exception e) {
+        } catch (IllegalArgumentException e) {
             LOG.debug("IP-Direktauflösung fehlgeschlagen.", e);
         }
         Optional<CachedPlayer> ziel = zielAufloesen(eingabe.trim());
@@ -1022,8 +1022,8 @@ public final class PunishEditCommand extends PunishCommand {
         }
         try {
             return Optional.of(new IpZiel(IpBanRecord.kanonisieren(ip), ziel.get()));
-        } catch (Exception e) {
-            LOG.debug("IP-Kanonisierung für '{}' fehlgeschlagen.", ip, e);
+        } catch (IllegalArgumentException e) {
+            LOG.debug("Gespeicherte IP konnte nicht normalisiert werden.", e);
             return Optional.empty();
         }
     }

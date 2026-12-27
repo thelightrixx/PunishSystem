@@ -45,7 +45,22 @@ jobs:
       - name: Alle Module bauen und testen
         run: |
           set -euo pipefail
-          mvn -B -ntp clean verify 2>&1 | tee mvn.log
+          if [[ "$RUNNER_OS" == Linux && "$(python -c 'import json; print(json.load(open("scripts/project.json"))["name"])')" == PunishSystem ]]; then
+            bash scripts/mysql-ci.sh 2>&1 | tee mvn.log
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            ./mvnw.cmd -B -ntp clean verify 2>&1 | tee mvn.log
+          else
+            bash mvnw -B -ntp clean verify 2>&1 | tee mvn.log
+          fi
+      - name: Testabdeckung und statische Analyse sichern
+        if: runner.os == 'Linux' && hashFiles('scripts/mysql-ci.sh') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: analyse
+          if-no-files-found: error
+          path: |
+            **/target/site/jacoco/
+            **/target/pmd.xml
       - name: Windows-Werkzeuge prüfen
         if: runner.os == 'Windows'
         shell: powershell

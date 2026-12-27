@@ -6,20 +6,31 @@ import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.core.OnlineSpieler;
 import de.lightrixx.punish.core.Permissions;
+import de.lightrixx.punish.core.SpielerVerzeichnis;
 import de.lightrixx.punish.model.CachedPlayer;
 import de.lightrixx.punish.model.HistoryType;
+import de.lightrixx.punish.model.IpBanRecord;
+import de.lightrixx.punish.model.ParseResult;
 import de.lightrixx.punish.model.ServerScope;
+import de.lightrixx.punish.net.Protokoll;
+import de.lightrixx.punish.service.Limits;
 import de.lightrixx.punish.service.MessageService;
 import de.lightrixx.punish.service.ProtectionService;
+import de.lightrixx.punish.storage.IoExecutor;
 import de.lightrixx.punish.storage.PlayerCache;
 import de.lightrixx.punish.util.TabHinweis;
+
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -34,11 +45,11 @@ public abstract class PunishCommand {
     protected static final Logger LOG = LoggerFactory.getLogger(PunishCommand.class);
 
     /**
-     * @deprecated Nutze {@link de.lightrixx.punish.service.Limits#MAX_GRUND_LAENGE}.
+     * @deprecated Nutze {@link Limits#MAX_GRUND_LAENGE}.
      */
     @Deprecated
     public static final int MAX_GRUND_LAENGE =
-            de.lightrixx.punish.service.Limits.MAX_GRUND_LAENGE;
+            Limits.MAX_GRUND_LAENGE;
 
     protected static final String BESTAETIGUNGS_ARGUMENT = "confirm";
 
@@ -46,10 +57,10 @@ public abstract class PunishCommand {
     protected final Konfiguration configManager;
     protected final ProtectionService protectionService;
     protected final PlayerCache playerCache;
-    protected final de.lightrixx.punish.core.SpielerVerzeichnis verzeichnis;
+    protected final SpielerVerzeichnis verzeichnis;
 
     protected final AuftragsPlaner taskScheduler;
-    private volatile de.lightrixx.punish.storage.IoExecutor ioExecutor;
+    private volatile IoExecutor ioExecutor;
 
     protected PunishCommand(MessageService messageService,
                             Konfiguration configManager,
@@ -71,7 +82,7 @@ public abstract class PunishCommand {
                             ProtectionService protectionService,
                             PlayerCache playerCache,
                             AuftragsPlaner taskScheduler,
-                            de.lightrixx.punish.core.SpielerVerzeichnis verzeichnis) {
+                            SpielerVerzeichnis verzeichnis) {
         this.messageService = Objects.requireNonNull(messageService);
         this.configManager = Objects.requireNonNull(configManager);
         this.protectionService = Objects.requireNonNull(protectionService);
@@ -144,7 +155,7 @@ public abstract class PunishCommand {
         return Optional.ofNullable(sender.spielerUuid());
     }
 
-    public void setIoExecutor(de.lightrixx.punish.storage.IoExecutor ioExecutor) {
+    public void setIoExecutor(IoExecutor ioExecutor) {
         this.ioExecutor = ioExecutor;
     }
 
@@ -153,13 +164,13 @@ public abstract class PunishCommand {
      * Das begrenzt das Queue-Wachstum an der Quelle, statt Schreibvorgänge zu verwerfen.
      */
     protected boolean blockiereBeiIoRueckstau(BefehlsSender sender) {
-        de.lightrixx.punish.storage.IoExecutor io = ioExecutor;
+        IoExecutor io = ioExecutor;
         if (io == null || !io.istUeberlastet()) {
             return false;
         }
         messageService.senden(sender, MessageKeys.MASSEN_IO_RUECKSTAU, Map.of(
                 "ausstehend", String.valueOf(io.anzahlAusstehend()),
-                "max", String.valueOf(de.lightrixx.punish.storage.IoExecutor.UEBERLAST_SCHWELLE)));
+                "max", String.valueOf(IoExecutor.UEBERLAST_SCHWELLE)));
         return true;
     }
 
@@ -302,7 +313,7 @@ public abstract class PunishCommand {
         Objects.requireNonNull(fortsetzung, "Die Fortsetzung darf nicht null sein.");
         Runnable aktion = sender instanceof RuecknahmeSender ruecknahme
                 ? () -> ruecknahme.ausfuehren(fortsetzung)
-                : sender instanceof de.lightrixx.punish.net.Protokoll.GuiRueckmeldung gui
+                : sender instanceof Protokoll.GuiRueckmeldung gui
                 ? () -> gui.ausfuehren(ziel.uuid(), fortsetzung) : fortsetzung;
         Runnable gesichert = () -> {
             try {
@@ -331,13 +342,13 @@ public abstract class PunishCommand {
             gesichert.run();
             return;
         }
-        java.util.Optional<ProtectionService.SchutzErgebnis> sofort;
+        Optional<ProtectionService.SchutzErgebnis> sofort;
         try {
             sofort = typ == null
                     ? protectionService.pruefeSchutzSofort(ziel.uuid())
                     : protectionService.pruefeSchutzSofort(ziel.uuid(), typ);
         } catch (Exception e) {
-            sofort = java.util.Optional.of(ProtectionService.SchutzErgebnis.UNSICHER);
+            sofort = Optional.of(ProtectionService.SchutzErgebnis.UNSICHER);
         }
         if (sofort.isPresent()) {
             if (schutzFehlerSenden(sender, ziel, sofort.get())) {
@@ -461,11 +472,11 @@ public abstract class PunishCommand {
     }
 
     public static String kategorieTooltip(String vorschlag) {
-        return de.lightrixx.punish.util.TabHinweis.kategorieTooltip(vorschlag);
+        return TabHinweis.kategorieTooltip(vorschlag);
     }
 
     public static boolean dauerFoermig(String vorschlag) {
-        return de.lightrixx.punish.util.TabHinweis.dauerFoermig(vorschlag);
+        return TabHinweis.dauerFoermig(vorschlag);
     }
 
     protected String tooltipFuerVorlage(String befehlSchluessel, String vorschlag) {
@@ -643,7 +654,7 @@ public abstract class PunishCommand {
         return vorschlaege;
     }
 
-    protected List<String> aktiveStrafNamen(int limit, java.util.Collection<String> aktiveNamen) {
+    protected List<String> aktiveStrafNamen(int limit, Collection<String> aktiveNamen) {
         if (limit <= 0 || aktiveNamen == null || aktiveNamen.isEmpty()) {
             return List.of();
         }
@@ -676,8 +687,8 @@ public abstract class PunishCommand {
         return Optional.empty();
     }
 
-    protected boolean istAblaufMoeglich(de.lightrixx.punish.model.ParseResult parsed) {
-        return parsed instanceof de.lightrixx.punish.model.ParseResult.Geltzeit;
+    protected boolean istAblaufMoeglich(ParseResult parsed) {
+        return parsed instanceof ParseResult.Geltzeit;
     }
 
     protected boolean istAblaufMoeglich(long dauerMillis) {
@@ -735,7 +746,7 @@ public abstract class PunishCommand {
             return "";
         }
         String normalisiert = roh.trim().replaceAll("\\s+", " ");
-        int max = de.lightrixx.punish.service.Limits.MAX_GRUND_LAENGE;
+        int max = Limits.MAX_GRUND_LAENGE;
         // In Code Points kürzen, damit ein Emoji am Ende nicht als halbes Surrogatpaar landet.
         if (normalisiert.codePointCount(0, normalisiert.length()) > max) {
             normalisiert = normalisiert.substring(0, normalisiert.offsetByCodePoints(0, max));
@@ -749,7 +760,7 @@ public abstract class PunishCommand {
         }
         String normalisiert = roh.trim().replaceAll("\\s+", " ");
         return normalisiert.codePointCount(0, normalisiert.length())
-                > de.lightrixx.punish.service.Limits.MAX_GRUND_LAENGE;
+                > Limits.MAX_GRUND_LAENGE;
     }
 
     protected void sendeKuerzungsHinweisWennNoetig(BefehlsSender sender, String roh) {
@@ -757,19 +768,19 @@ public abstract class PunishCommand {
             if (sender == null || roh == null || !wurdeGekuerzt(roh)) {
                 return;
             }
-            java.util.Map<String, String> platzhalter = new java.util.HashMap<>();
-            platzhalter.put("max", String.valueOf(de.lightrixx.punish.service.Limits.MAX_GRUND_LAENGE));
+            Map<String, String> platzhalter = new HashMap<>();
+            platzhalter.put("max", String.valueOf(Limits.MAX_GRUND_LAENGE));
             messageService.senden(sender, MessageKeys.GRUND_GEKUERZT, platzhalter);
         } catch (Exception e) {
             LOG.debug("Kürzungs-Hinweis konnte nicht gesendet werden.", e);
         }
     }
 
-    protected de.lightrixx.punish.model.ServerScope standardScope() {
+    protected ServerScope standardScope() {
         try {
             return configManager.standardScope();
         } catch (Exception e) {
-            return de.lightrixx.punish.model.ServerScope.unbekannt();
+            return ServerScope.unbekannt();
         }
     }
 
@@ -777,7 +788,7 @@ public abstract class PunishCommand {
         try {
             return configManager.serverName();
         } catch (Exception e) {
-            return de.lightrixx.punish.model.ServerScope.UNBEKANNT_WERT;
+            return ServerScope.UNBEKANNT_WERT;
         }
     }
 
@@ -795,11 +806,11 @@ public abstract class PunishCommand {
         return herkunftServer();
     }
 
-    protected java.util.List<String> bekannteServer() {
+    protected List<String> bekannteServer() {
         try {
             return configManager.bekannteServer();
         } catch (Exception e) {
-            return java.util.List.of();
+            return List.of();
         }
     }
 
@@ -836,7 +847,7 @@ public abstract class PunishCommand {
                 || !configManager.broadcastAktiv(broadcast)) {
             messageService.senden(sender, MessageKeys.STRAFE_BESTAETIGT,
                     Map.of("typ", typ.anzeigename(), "spieler", spieler, "scope", scope.anzeige()));
-        } else if (sender instanceof de.lightrixx.punish.net.Protokoll.GuiRueckmeldung gui) {
+        } else if (sender instanceof Protokoll.GuiRueckmeldung gui) {
             gui.meldung(MessageKeys.STRAFE_BESTAETIGT);
         }
     }
@@ -888,10 +899,10 @@ public abstract class PunishCommand {
             if (ergebnis == null || !ergebnis.hatteFlag() || ergebnis.scope() == null) {
                 return;
             }
-            if (ergebnis.scope().typ() != de.lightrixx.punish.model.ServerScope.Typ.SERVER) {
+            if (ergebnis.scope().typ() != ServerScope.Typ.SERVER) {
                 return;
             }
-            java.util.List<String> bekannt = bekannteServer();
+            List<String> bekannt = bekannteServer();
             if (bekannt == null || bekannt.isEmpty()) {
                 return;
             }
@@ -918,10 +929,10 @@ public abstract class PunishCommand {
             if (ergebnis == null || !ergebnis.hatteFlag() || ergebnis.scope() == null) {
                 return false;
             }
-            if (ergebnis.scope().typ() != de.lightrixx.punish.model.ServerScope.Typ.SERVER) {
+            if (ergebnis.scope().typ() != ServerScope.Typ.SERVER) {
                 return false;
             }
-            java.util.List<String> bekannt = bekannteServer();
+            List<String> bekannt = bekannteServer();
             if (bekannt == null || bekannt.isEmpty()) {
                 return false;
             }
@@ -946,7 +957,7 @@ public abstract class PunishCommand {
         return true;
     }
 
-    protected boolean blockiereBeiUnbekanntemScope(de.lightrixx.punish.core.BefehlsSender sender,
+    protected boolean blockiereBeiUnbekanntemScope(BefehlsSender sender,
                                                    ScopeParser.Ergebnis ergebnis) {
         if (blockiereBeiUngueltigemScope(sender, ergebnis)) {
             return true;
@@ -958,16 +969,16 @@ public abstract class PunishCommand {
         return true;
     }
 
-    protected void sendeScopeWarnungWennNoetig(de.lightrixx.punish.core.BefehlsSender sender,
+    protected void sendeScopeWarnungWennNoetig(BefehlsSender sender,
                                                ScopeParser.Ergebnis ergebnis) {
         try {
             if (sender == null || ergebnis == null || !ergebnis.hatteFlag() || ergebnis.scope() == null) {
                 return;
             }
-            if (ergebnis.scope().typ() != de.lightrixx.punish.model.ServerScope.Typ.SERVER) {
+            if (ergebnis.scope().typ() != ServerScope.Typ.SERVER) {
                 return;
             }
-            java.util.List<String> bekannt = bekannteServer();
+            List<String> bekannt = bekannteServer();
             if (bekannt == null || bekannt.isEmpty()) {
                 return;
             }
@@ -977,12 +988,12 @@ public abstract class PunishCommand {
                     return;
                 }
             }
-            java.util.Map<String, String> platzhalter = new java.util.HashMap<>();
+            Map<String, String> platzhalter = new HashMap<>();
             platzhalter.put("scope", neu == null ? "" : neu);
             platzhalter.put("bekannt", String.join(", ", bekannt));
             try {
                 messageService.senden(sender,
-                        de.lightrixx.punish.core.MessageKeys.SCOPE_UNBEKANNT_WARNUNG, platzhalter);
+                        MessageKeys.SCOPE_UNBEKANNT_WARNUNG, platzhalter);
             } catch (Exception e) {
                 LOG.debug("Scope-Ingame-Warnung konnte nicht gesendet werden.", e);
             }
@@ -1026,7 +1037,7 @@ public abstract class PunishCommand {
 
     protected static String massenBestaetigung(String label, String[] args) {
         // Nur den Bestätigungsplatz nach der Dauer belegen. Der übrige Text bleibt unverändert.
-        var teile = new ArrayList<>(java.util.Arrays.asList(args));
+        var teile = new ArrayList<>(Arrays.asList(args));
         teile.add(Math.min(1, teile.size()), BESTAETIGUNGS_ARGUMENT);
         return "/" + label + " " + String.join(" ", teile);
     }
@@ -1048,21 +1059,20 @@ public abstract class PunishCommand {
     private record IpAuswahl(String ip, UUID ziel, List<String> argumente, Object umfang) { }
     private record MassenAuswahl(List<String> argumente, ServerScope scope, boolean silent,
                                  String grund, List<?> kandidaten) { }
-    private record Vorschau(Object auswahl, long seit) { }
-    private final java.util.LinkedHashMap<Object, Vorschau> vorschauen = new java.util.LinkedHashMap<>();
+    private final BefehlsVorschauen vorschauen = new BefehlsVorschauen(System::nanoTime);
 
     // Jede Befehlsinstanz verwaltet höchstens eine kurzlebige Vorschau pro Ausführer.
     protected final boolean ipFreigegeben(BefehlsSender sender, String[] args, String ip,
                                          UUID ziel, Object umfang, boolean bestaetigt, boolean pflicht) {
         var auswahl = new IpAuswahl(ip, ziel, List.of(ohneBestaetigung(args)), umfang);
-        return freigegeben(sender, auswahl, bestaetigt, pflicht);
+        return vorschauen.freigegeben(sender, auswahl, bestaetigt, pflicht);
     }
 
     protected final boolean massenFreigegeben(BefehlsSender sender, String[] bereinigt, ServerScope scope,
                                               boolean silent, String grund, List<UUID> kandidaten) {
         var auswahl = new MassenAuswahl(List.of(ohneBestaetigung(bereinigt)), scope, silent, grund,
                 List.copyOf(kandidaten));
-        return freigegeben(sender, auswahl, istBestaetigt(bereinigt), true)
+        return vorschauen.freigegeben(sender, auswahl, istBestaetigt(bereinigt), true)
                 && hatRecht(sender, bereinigt) && (!silent || darfSilent(sender));
     }
 
@@ -1072,31 +1082,8 @@ public abstract class PunishCommand {
         var argumente = List.of(bereinigt);
         var auswahl = new MassenAuswahl(bestaetigt ? argumente.subList(1, argumente.size()) : argumente,
                 filter, silent, grund, List.copyOf(kandidaten));
-        return freigegeben(sender, auswahl, bestaetigt, true)
+        return vorschauen.freigegeben(sender, auswahl, bestaetigt, true)
                 && hatRecht(sender, bereinigt) && (!silent || darfSilent(sender));
-    }
-
-    private boolean freigegeben(BefehlsSender sender, Object auswahl, boolean bestaetigt, boolean pflicht) {
-        Object schluessel = sender.abstandsSchluessel();
-        if (schluessel == null) {
-            schluessel = sender;
-        }
-        synchronized (vorschauen) {
-            long jetzt = System.nanoTime();
-            vorschauen.values().removeIf(v -> jetzt - v.seit() >= 60_000_000_000L);
-            Vorschau vorher = vorschauen.remove(schluessel);
-            if (bestaetigt) {
-                return vorher != null && vorher.auswahl().equals(auswahl);
-            }
-            if (!pflicht) {
-                return true;
-            }
-            if (vorschauen.size() >= 256) {
-                vorschauen.pollFirstEntry();
-            }
-            vorschauen.put(schluessel, new Vorschau(auswahl, jetzt));
-            return false;
-        }
     }
 
     protected Optional<CachedPlayer> ipSpieler(String eingabe) {
@@ -1113,7 +1100,7 @@ public abstract class PunishCommand {
                 continue;
             }
             try {
-                if (ip.equals(de.lightrixx.punish.model.IpBanRecord.kanonisieren(online.ip()))) {
+                if (ip.equals(IpBanRecord.kanonisieren(online.ip()))) {
                     konten.add(online.uuid());
                 }
             } catch (IllegalArgumentException e) {

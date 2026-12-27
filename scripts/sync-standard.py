@@ -11,6 +11,7 @@ from project_tools import config, project_path
 
 FILES = [
     ".editorconfig", ".gitattributes", ".gitignore", ".mvn/jvm.config", "build_all_jars.bat",
+    "mvnw", "mvnw.cmd", ".mvn/wrapper/maven-wrapper.properties",
     ".github/workflows/build.yml", ".github/workflows/pages.yml",
     "scripts/build.ps1", "scripts/bump-build.ps1", "scripts/project_tools.py", "scripts/test_project_tools.py",
     "scripts/check-version.py", "scripts/check-docs.py", "scripts/prepare-release.py", "scripts/set-version.py",

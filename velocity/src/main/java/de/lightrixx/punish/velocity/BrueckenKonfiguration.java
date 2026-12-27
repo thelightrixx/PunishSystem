@@ -1,22 +1,64 @@
 package de.lightrixx.punish.velocity;
 
 import de.lightrixx.punish.model.ServerScope;
+import de.lightrixx.punish.storage.Karten;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.nodes.MappingNode;
+import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.NodeTuple;
 import org.yaml.snakeyaml.nodes.ScalarNode;
+import org.yaml.snakeyaml.nodes.Tag;
 
 import java.io.StringReader;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** Ersetzt nur das markierte Mapping. Zeilen außerhalb bleiben einschließlich Kommentaren unverändert. */
 final class BrueckenKonfiguration {
+    private static final Logger LOG = LoggerFactory.getLogger(BrueckenKonfiguration.class);
+
     private BrueckenKonfiguration() { }
 
+    static Map<String, String> leseSecrets(Map<String, Object> netzwerk) {
+        try {
+            Map<String, Object> roh = Karten.abschnitt(netzwerk, "bridge-secrets");
+            Map<String, String> ergebnis = new LinkedHashMap<>();
+            if (roh != null) {
+                for (Map.Entry<String, Object> eintrag : roh.entrySet()) {
+                    String name = ServerScope.normalisiereServerName(eintrag.getKey());
+                    if (name == null) {
+                        LOG.warn("netzwerk.bridge-secrets: ungültiger Servername '{}' ignoriert.",
+                                eintrag.getKey());
+                        continue;
+                    }
+                    String secret = eintrag.getValue() == null ? ""
+                            : String.valueOf(eintrag.getValue()).trim();
+                    if (secret.isEmpty()) {
+                        continue;
+                    }
+                    ergebnis.put(name, secret);
+                }
+            }
+            if (ergebnis.isEmpty()) {
+                String alt = Karten.text(netzwerk, "tunnel-secret", null);
+                if (alt != null && !alt.isBlank()) {
+                    LOG.warn("netzwerk.tunnel-secret wird auf dem Proxy nicht mehr verwendet. "
+                            + "Bitte netzwerk.bridge-secrets mit einem eigenen Secret je Bridge setzen.");
+                }
+            }
+            return Map.copyOf(ergebnis);
+        } catch (RuntimeException e) {
+            LOG.warn("netzwerk.bridge-secrets konnte nicht gelesen werden.", e);
+            return Map.of();
+        }
+    }
+
+    /** Ersetzt nur das markierte Mapping. Zeilen außerhalb bleiben einschließlich Kommentaren unverändert. */
     static String ersetze(String text, Map<String, String> secrets) {
         var optionen = new LoaderOptions();
         optionen.setAllowDuplicateKeys(false);
@@ -55,7 +97,7 @@ final class BrueckenKonfiguration {
         if (anfang <= 0 || anfang > ende) { throw new IllegalStateException("Unklarer YAML-Abschnitt."); }
         StringBuilder block = new StringBuilder();
         if (normalisiert.isEmpty() || ((MappingNode) netz).getFlowStyle() == DumperOptions.FlowStyle.FLOW) {
-            block.append(' ').append(yaml.dumpAs(normalisiert, org.yaml.snakeyaml.nodes.Tag.MAP,
+            block.append(' ').append(yaml.dumpAs(normalisiert, Tag.MAP,
                     DumperOptions.FlowStyle.FLOW).stripTrailing());
         } else {
             var einzug = " ".repeat(paar.getKeyNode().getStartMark().getColumn() + 2);
@@ -81,7 +123,7 @@ final class BrueckenKonfiguration {
         ((Map<Object, Object>) netz).put("bridge-secrets", werte);
     }
 
-    private static NodeTuple feld(org.yaml.snakeyaml.nodes.Node knoten, String name) {
+    private static NodeTuple feld(Node knoten, String name) {
         if (knoten instanceof MappingNode map) {
             for (var paar : map.getValue()) {
                 if (paar.getKeyNode() instanceof ScalarNode key && name.equals(key.getValue())) { return paar; }

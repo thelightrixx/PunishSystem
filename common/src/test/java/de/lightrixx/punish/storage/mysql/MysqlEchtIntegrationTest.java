@@ -338,6 +338,7 @@ class MysqlEchtIntegrationTest {
     @Test
     @DisplayName("Alle Strafarten überstehen den echten MySQL-Rundlauf feldgenau")
     void alleStrafartenRundlauf() throws Exception {
+        long ablauf = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(1);
         UUID global = UUID.fromString("11111111-1111-4111-8111-111111111111");
         UUID server = UUID.fromString("22222222-2222-4222-8222-222222222222");
         UUID unbekannt = UUID.fromString("33333333-3333-4333-8333-333333333333");
@@ -348,19 +349,19 @@ class MysqlEchtIntegrationTest {
         assertTrue(banns.bannenWennFrei(new BanRecord(global, "Globaler", TRICKY, "Mod Ü",
                 1_700_000_000_000L, null, false, ServerScope.global())));
         assertTrue(banns.bannenWennFrei(new BanRecord(server, "Server-Spieler", "Grund", "Konsole",
-                1_700_000_000_001L, 1_800_000_000_000L, true, ServerScope.server("lobby-1"))));
+                1_700_000_000_001L, ablauf, true, ServerScope.server("lobby-1"))));
         assertTrue(banns.bannenWennFrei(new BanRecord(unbekannt, "Unbekannter", "",
                 "Mod", 1_700_000_000_002L, Long.MAX_VALUE, false, ServerScope.unbekannt())));
 
         MuteRepository mutes = new MuteRepository(mysql, io);
         mutes.laden();
         assertTrue(mutes.mutenWennFrei(new MuteRecord(server, "Spieler", TRICKY, "Mod",
-                1_700_000_000_000L, 1_800_000_000_000L, ServerScope.server("skyblock"))));
+                1_700_000_000_000L, ablauf, ServerScope.server("skyblock"))));
 
         TimeoutRepository timeouts = new TimeoutRepository(mysql, io);
         timeouts.laden();
         assertTrue(timeouts.timeoutVerhaengenWennFrei(new TimeoutRecord(global, "Spieler", TRICKY, "Mod",
-                1_700_000_000_000L, 1_800_000_000_000L, ServerScope.global())));
+                1_700_000_000_000L, ablauf, ServerScope.global())));
 
         FreezeRepository freezes = new FreezeRepository(mysql, io);
         freezes.laden();
@@ -372,17 +373,17 @@ class MysqlEchtIntegrationTest {
         assertTrue(ipBanns.bannenWennFrei(new IpBanRecord("::1", TRICKY, "Mod",
                 1_700_000_000_000L, null, ServerScope.global())));
         assertTrue(ipBanns.bannenWennFrei(new IpBanRecord("10.0.0.5", "Grund", "Mod",
-                1_700_000_000_001L, 1_800_000_000_000L, ServerScope.server("lobby"))));
+                1_700_000_000_001L, ablauf, ServerScope.server("lobby"))));
 
         IpMuteRepository ipMutes = new IpMuteRepository(mysql, io);
         ipMutes.laden();
         assertTrue(ipMutes.mutenWennFrei(new IpMuteRecord("::ffff:10.0.0.9", TRICKY, "Mod",
-                1_700_000_000_000L, 1_800_000_000_000L, ServerScope.server("lobby"))));
+                1_700_000_000_000L, ablauf, ServerScope.server("lobby"))));
 
         IpTimeoutRepository ipTimeouts = new IpTimeoutRepository(mysql, io);
         ipTimeouts.laden();
         assertTrue(ipTimeouts.timeoutVerhaengenWennFrei(new IpTimeoutRecord("192.168.1.1", TRICKY,
-                "Mod", 1_700_000_000_000L, 1_800_000_000_000L, ServerScope.global())));
+                "Mod", 1_700_000_000_000L, ablauf, ServerScope.global())));
 
         WarnRepository warns = new WarnRepository(mysql, io);
         warns.laden();
@@ -402,7 +403,7 @@ class MysqlEchtIntegrationTest {
         HistoryRepository history = new HistoryRepository(mysql, io);
         history.laden();
         history.hinzufuegenNeu(HistoryType.BAN, "Mod", global, "Spieler", TRICKY,
-                1_800_000_000_000L, "global", "lobby");
+                ablauf, "global", "lobby");
         history.hinzufuegenNeu(HistoryType.PARDON, "Admin", global, "Spieler", "Grund",
                 null, "global", "lobby");
         for (int i = 0; i < 25; i++) {

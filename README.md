@@ -1,4 +1,4 @@
-# PunishSystem v4.7.0
+# PunishSystem v4.7.1
 
 PunishSystem moderiert ein Minecraft-Netzwerk mit Velocity und Paper oder Purpur. Der Proxy verwaltet Befehle, Konfiguration und Strafdaten; je eine Bridge auf den Backends setzt die Strafen durch und ergänzt Menüs, Chatfilter und PlaceholderAPI.
 
@@ -18,7 +18,7 @@ Die 1.21-Bridge behält ihre bisherige API-Kennung `1.21` und wird gegen Paper 1
 
 Beide Bridge-JARs enthalten die optionale ONNX-Laufzeit für Linux und Windows auf x64. Nutze unter Linux ARM64 oder macOS den [Chatfilter](docs/index.html#/chatfilter/einrichten) mit Wortliste.
 
-Richte zuerst den Speicher auf dem Proxy ein: MySQL ab 8.4 ist die Vorgabe, YAML die Alternative. Jede Bridge braucht ein eigenes Tunnel-Secret, das auf Proxy und Backend übereinstimmt. Die [Installation](docs/index.html#/installation) enthält alle Dateipfade und Beispiele. Mit `/punish-setup check` und `/punish-diagnostics` prüfst du die Einrichtung.
+Richte zuerst den Speicher auf dem Proxy ein: Verwende für Netzwerke MySQL ab 8.4. Der ältere YAML-Modus ist veraltet und für Einzelserver weiterhin nutzbar. Jede Bridge braucht ein eigenes Tunnel-Secret, das auf Proxy und Backend übereinstimmt. Die [Installation](docs/index.html#/installation) enthält alle Dateipfade und Beispiele. Mit `/punish-setup check` und `/punish-diagnostics` prüfst du die Einrichtung.
 
 ## Benutzen
 
@@ -28,7 +28,7 @@ Der [Schnellstart](docs/index.html#/schnellstart) führt durch einen Moderations
 
 ## Betrieb und Updates
 
-[v4.7.0](docs/index.html#/changelog/v4-7-0) speichert Strafen und Verlauf gemeinsam. Nach einem Update zeigt `/punish-update status`, welche Bridge die Datei bereitgestellt hat und welche Version tatsächlich läuft. Nutze die Menüs erst, wenn Proxy und Bridges gemeinsam aktualisiert sind. Bei IP- und Massenbefehlen mit Bestätigung brauchen auch Skripte zuerst eine Vorschau und müssen diese innerhalb von 60 Sekunden mit demselben Konto bestätigen.
+[v4.7.1](docs/index.html#/changelog/v4-7-1) prüft bei der Anmeldung einer Bridge den in Velocity registrierten Servernamen. Ist er nicht lesbar oder passt der angegebene Name nicht dazu, lehnt der Proxy die Anmeldung ab. Prüfe in diesem Fall die Servernamen in der Proxy- und Bridge-Konfiguration. Nach einem Update zeigt `/punish-update status`, welche Bridge die Datei bereitgestellt hat und welche Version tatsächlich läuft. Nutze die Menüs erst, wenn Proxy und Bridges gemeinsam aktualisiert sind. Bei IP- und Massenbefehlen mit Bestätigung brauchen auch Skripte zuerst eine Vorschau und müssen diese innerhalb von 60 Sekunden mit demselben Konto bestätigen.
 
 Plane ein gemeinsames Wartungsfenster für Proxy und Bridges. Sichere vor dem Wechsel die installierten JARs, alle Plugin-Ordner, die Update-Ordner und bei MySQL die zugehörige Datenbank. Halte den Spielerzugang geschlossen, bis der Proxy den erwarteten Speicher und alle Backend-Verbindungen bestätigt. Bei einer unterbrochenen Migration zuerst die gemeldete Quelle und den Zielbestand prüfen. Bewahre die YAML-Dateien unverändert auf.
 
@@ -52,11 +52,17 @@ Direkt zu den [ersten Schritten](docs/index.html#/schnellstart), [Befehlen](docs
 
 ## Download und eigener Build
 
-Im [Release v4.7.0](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.0) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation.
+Im [Release v4.7.1](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.1) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation.
 
 <!-- SHARED:readme-build -->
-Zum Bauen brauchst du JDK 25 oder neuer und Python ab 3.10. Unter Windows führt `build_all_jars.bat nobump ci` alle Prüfungen aus und stellt die Ergebnisse in `dist/` bereit. Unter Linux und macOS kannst du mit Maven über `mvn clean verify` die Module bauen und testen. Ein Build erhöht keine Versionsnummer.
+Zum Bauen brauchst du JDK 25 oder neuer und Python ab 3.10. Unter Windows führt `build_all_jars.bat nobump ci` alle Prüfungen aus und stellt die Ergebnisse in `dist/` bereit. Unter Linux und macOS baust und testest du mit `./mvnw clean verify`, unter Windows auch mit `.\mvnw.cmd clean verify`. Der Wrapper lädt die festgelegte Maven-Version beim ersten Aufruf und prüft das Archiv. Ein Build erhöht keine Versionsnummer.
 <!-- /SHARED:readme-build -->
+
+Mit `./mvnw -Pcoverage clean verify` oder unter Windows mit `.\scripts\build.ps1 -Coverage` prüfst du zusätzlich PMD sowie Mindestwerte für Zeilen- und Zweigabdeckung pro Modul. Die Berichte liegen unter `<Modul>/target/site/jacoco/` und `<Modul>/target/pmd.xml`.
+
+Die Linux-CI startet MySQL 8.4 in einem eigenen Container und prüft unter anderem die Migration, Verbindungsabbrüche und fehlende Rechte. Für einen lokalen Lauf mit Docker, Bash, Python, OpenSSL, curl und sha256sum verwende `RUNNER_TEMP="$(mktemp -d)" bash scripts/mysql-ci.sh`. **Die Datenbanktests leeren Tabellen.** Verwende für eigene Tests mit `PUNISH_IT_*` nur eine leere, isolierte Testdatenbank.
+
+Die CI prüft die Tokenisierung mit dem Referenzvokabular und führt eigene kleine Testmodelle mit ONNX aus. Die zusätzlichen Tests des externen Modells benötigen lokale Pfade in `PUNISH_CHATFILTER_MODELL` und `PUNISH_CHATFILTER_VOCAB`. Beachte die Lizenzhinweise in `scripts/chatfilter-modell-laden.ps1`.
 
 Falls die Ausgabe bereits ausgetauscht wurde und sich die Sperre nicht lösen lässt, nennt der Build beide Pfade. `dist/` enthält dann die neue Ausgabe. Im Sicherungsordner liegen gegebenenfalls `previous-dist` und die vorherigen lokalen JARs. Prüfe vor dem Auflösen von `release.lock`, dass kein Build mehr Dateien übergibt. Stelle bei einer Rückkehr die zusammengehörigen alten Dateien gemeinsam wieder her.
 

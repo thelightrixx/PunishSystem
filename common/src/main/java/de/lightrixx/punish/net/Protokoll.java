@@ -9,12 +9,13 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 public final class Protokoll {
-
-    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Protokoll.class);
 
     public static final String KANAL = "punish:main";
 
@@ -397,24 +398,7 @@ public final class Protokoll {
 
     public static byte[] hello(String serverName, String pluginVersion, String variante,
                                boolean vollSyncAngefordert, boolean strafSnapshot) throws IOException {
-        String version = kuerzeVersion(pluginVersion);
-        String v = variante == null ? "" : variante.trim();
-        if (v.length() > 32) {
-            v = v.substring(0, 32);
-        }
-        String varianteFinal = v;
-        String session = (strafSnapshot ? StrafSyncProtokoll.HELLO_PRAEFIX : "")
-                + java.util.UUID.randomUUID();
-        return nachricht(HELLO, out -> {
-            out.writeInt(VERSION);
-            out.writeUTF(serverName == null ? "unbekannt" : serverName);
-            out.writeUTF(version);
-            out.writeUTF(varianteFinal);
-            out.writeUTF(session);
-            if (vollSyncAngefordert) {
-                out.writeBoolean(true);
-            }
-        });
+        return AnmeldeProtokoll.hello(serverName, pluginVersion, variante, vollSyncAngefordert, strafSnapshot);
     }
 
     public record Hello(int protokollVersion, String serverName, String pluginVersion,
@@ -434,49 +418,7 @@ public final class Protokoll {
     }
 
     public static Hello leseHello(DataInput in) throws IOException {
-        int version = in.readInt();
-        String name = "unbekannt";
-        try {
-            name = in.readUTF();
-        } catch (Exception e) {
-            LOG.debug("HELLO ohne Servernamen (Legacy-Format toleriert).", e);
-        }
-        String pluginVersion = "";
-        try {
-            pluginVersion = in.readUTF();
-        } catch (Exception e) {
-            LOG.debug("HELLO ohne Plugin-Version (Legacy-Format toleriert).", e);
-        }
-        String variante = "";
-        try {
-            variante = in.readUTF();
-        } catch (Exception e) {
-            LOG.debug("HELLO ohne Variante (Legacy-Format toleriert).", e);
-        }
-        String sessionId = "";
-        try {
-            sessionId = in.readUTF();
-        } catch (Exception e) {
-            LOG.debug("HELLO ohne Session-ID (Legacy-Format toleriert).", e);
-        }
-        boolean vollSyncAngefordert;
-        try {
-            vollSyncAngefordert = in.readBoolean();
-        } catch (java.io.EOFException e) {
-            vollSyncAngefordert = false;
-        }
-        return new Hello(version, name == null ? "unbekannt" : name,
-                pluginVersion == null ? "" : pluginVersion.trim(),
-                variante == null ? "" : variante.trim(),
-                sessionId == null ? "" : sessionId.trim(), vollSyncAngefordert);
-    }
-
-    private static String kuerzeVersion(String version) {
-        if (version == null) {
-            return "";
-        }
-        String getrimmt = version.trim().replace('\r', ' ').replace('\n', ' ').trim();
-        return getrimmt.length() > 64 ? getrimmt.substring(0, 64) : getrimmt;
+        return AnmeldeProtokoll.leseHello(in);
     }
 
     public static byte[] muteSync(List<MuteEintrag> eintraege) throws IOException {
@@ -723,44 +665,11 @@ public final class Protokoll {
     }
 
     public static byte[] chatfilterTreffer(ChatfilterTreffer treffer) throws IOException {
-        Objects.requireNonNull(treffer, "treffer");
-        return nachricht(CHATFILTER_TREFFER, out -> {
-            schreibeUuid(out, treffer.uuid());
-            out.writeUTF(treffer.name());
-            out.writeUTF(treffer.kanal());
-            out.writeUTF(treffer.quelle());
-            out.writeDouble(treffer.bewertung());
-            out.writeUTF(treffer.textHash());
-            out.writeUTF(treffer.text());
-            out.writeLong(treffer.zeitpunkt());
-            out.writeBoolean(treffer.beobachtung());
-        });
+        return ChatfilterProtokoll.chatfilterTreffer(treffer);
     }
 
     public static ChatfilterTreffer leseChatfilterTreffer(DataInput in) throws IOException {
-        UUID uuid = leseUuid(in);
-        if (uuid == null) {
-            throw new IOException("ChatfilterTreffer ohne UUID");
-        }
-        try {
-            String name = in.readUTF();
-            String kanal = in.readUTF();
-            String quelle = in.readUTF();
-            double score = in.readDouble();
-            String hash = in.readUTF();
-            String text = in.readUTF();
-            long zeit = in.readLong();
-            boolean beobachtung;
-            try {
-                beobachtung = in.readBoolean();
-            } catch (java.io.EOFException e) {
-                // Ältere Bridges senden noch kein Beobachtungskennzeichen.
-                beobachtung = false;
-            }
-            return new ChatfilterTreffer(uuid, name, kanal, quelle, score, hash, text, zeit, beobachtung);
-        } catch (IllegalArgumentException e) {
-            throw new IOException("Ungültiger ChatfilterTreffer: " + e.getMessage(), e);
-        }
+        return ChatfilterProtokoll.leseChatfilterTreffer(in);
     }
 
     public record ChatfilterSteuerung(int filterModus, int kiModus) {
@@ -788,41 +697,19 @@ public final class Protokoll {
     }
 
     public static byte[] chatfilterSteuerung(Boolean filterAn, Boolean kiAn) throws IOException {
-        return nachricht(CHATFILTER_STEUERUNG, out -> {
-            out.writeByte(modus(filterAn));
-            out.writeByte(modus(kiAn));
-        });
-    }
-
-    private static int modus(Boolean an) {
-        if (an == null) {
-            return 0;
-        }
-        return an ? 2 : 1;
+        return ChatfilterProtokoll.chatfilterSteuerung(filterAn, kiAn);
     }
 
     public static ChatfilterSteuerung leseChatfilterSteuerung(DataInput in) throws IOException {
-        try {
-            return new ChatfilterSteuerung(in.readUnsignedByte(), in.readUnsignedByte());
-        } catch (IllegalArgumentException e) {
-            throw new IOException("Ungültige ChatfilterSteuerung: " + e.getMessage(), e);
-        }
+        return ChatfilterProtokoll.leseChatfilterSteuerung(in);
     }
 
     public static byte[] chatfilterWort(String wort) throws IOException {
-        String sauber = wort == null ? "" : wort.trim();
-        return nachricht(CHATFILTER_WORT, out -> out.writeUTF(sauber));
+        return ChatfilterProtokoll.chatfilterWort(wort);
     }
 
     public static String leseChatfilterWort(DataInput in) throws IOException {
-        String wort = in.readUTF();
-        if (wort == null || wort.isBlank() || wort.length() > MAX_CHATFILTER_WORT) {
-            throw new IOException("Ungültiges Chatfilter-Wort.");
-        }
-        if (wort.contains("\n") || wort.contains("\r")) {
-            throw new IOException("Ungültiges Chatfilter-Wort.");
-        }
-        return wort.trim();
+        return ChatfilterProtokoll.leseChatfilterWort(in);
     }
 
     public static byte[] configReload() throws IOException {
@@ -832,19 +719,19 @@ public final class Protokoll {
 
     public record ModellStand(String modellHash, String vocabHash) {
         public ModellStand {
-            modellHash = normiereHash(modellHash);
-            vocabHash = normiereHash(vocabHash);
+            modellHash = TransferPruefung.normiereHash(modellHash);
+            vocabHash = TransferPruefung.normiereHash(vocabHash);
         }
     }
 
     public record ModellMeta(String dateiname, long groesse, String sha256,
                              int chunkGroesse, int anzahl) {
         public ModellMeta {
-            dateiname = pruefeModellDateiname(dateiname);
+            dateiname = TransferPruefung.pruefeModellDateiname(dateiname);
             if (groesse < 1 || groesse > MAX_MODELL_DATEI_BYTES) {
                 throw new IllegalArgumentException("groesse");
             }
-            sha256 = fordereHash(sha256);
+            sha256 = TransferPruefung.fordereHash(sha256);
             if (chunkGroesse < 4096 || chunkGroesse > MAX_MODELL_CHUNK_BYTES) {
                 throw new IllegalArgumentException("chunkGroesse");
             }
@@ -857,7 +744,7 @@ public final class Protokoll {
 
     public record ModellBlock(String dateiname, int index, byte[] daten) {
         public ModellBlock {
-            dateiname = pruefeModellDateiname(dateiname);
+            dateiname = TransferPruefung.pruefeModellDateiname(dateiname);
             if (index < 0 || index > 100000) {
                 throw new IllegalArgumentException("index");
             }
@@ -870,8 +757,8 @@ public final class Protokoll {
 
     public record ModellFertig(String dateiname, String sha256, long groesse) {
         public ModellFertig {
-            dateiname = pruefeModellDateiname(dateiname);
-            sha256 = fordereHash(sha256);
+            dateiname = TransferPruefung.pruefeModellDateiname(dateiname);
+            sha256 = TransferPruefung.fordereHash(sha256);
             if (groesse < 1 || groesse > MAX_MODELL_DATEI_BYTES) {
                 throw new IllegalArgumentException("groesse");
             }
@@ -880,46 +767,8 @@ public final class Protokoll {
 
     public record ModellQuittung(String dateiname, boolean erfolg) {
         public ModellQuittung {
-            dateiname = pruefeModellDateiname(dateiname);
+            dateiname = TransferPruefung.pruefeModellDateiname(dateiname);
         }
-    }
-
-    static String normiereHash(String hash) {
-        if (hash == null || hash.isBlank()) {
-            return "";
-        }
-        String sauber = hash.trim().toLowerCase(java.util.Locale.ROOT);
-        if (sauber.length() != 64 || !sauber.chars().allMatch(c ->
-                (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
-            throw new IllegalArgumentException("hash");
-        }
-        return sauber;
-    }
-
-    static String fordereHash(String hash) {
-        String sauber = normiereHash(hash);
-        if (sauber.isEmpty()) {
-            throw new IllegalArgumentException("hash");
-        }
-        return sauber;
-    }
-
-    static String pruefeModellDateiname(String name) {
-        if (name == null || name.isBlank() || name.length() > 64) {
-            throw new IllegalArgumentException("dateiname");
-        }
-        String sauber = name.trim();
-        if (sauber.contains("/") || sauber.contains("\\") || sauber.contains("..")) {
-            throw new IllegalArgumentException("dateiname");
-        }
-        boolean zeichenOk = sauber.chars().allMatch(c ->
-                (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-                        || c == '.' || c == '_' || c == '-');
-        String klein = sauber.toLowerCase(java.util.Locale.ROOT);
-        if (!zeichenOk || !(klein.endsWith(".onnx") || klein.endsWith(".txt"))) {
-            throw new IllegalArgumentException("dateiname");
-        }
-        return sauber;
     }
 
     public static byte[] modellStand(String modellHash, String vocabHash) throws IOException {
@@ -964,23 +813,23 @@ public final class Protokoll {
 
     public static final int MAX_TEXT_DATEI_BYTES = 256 * 1024;
 
-    public static final java.util.Set<String> TEXT_DATEINAMEN = java.util.Set.of(
+    public static final Set<String> TEXT_DATEINAMEN = Set.of(
             "general.yml", "messages.yml", "screens.yml", "broadcasts.yml", "gui.yml", "wortliste.txt");
 
     public record TextStand(String paketHash) {
         public TextStand {
-            paketHash = normiereHash(paketHash);
+            paketHash = TransferPruefung.normiereHash(paketHash);
         }
     }
 
     public record TextMeta(String dateiname, long groesse, String sha256,
                              int chunkGroesse, int anzahl) {
         public TextMeta {
-            dateiname = pruefeTextDateiname(dateiname);
+            dateiname = TransferPruefung.pruefeTextDateiname(dateiname);
             if (groesse < 1 || groesse > MAX_TEXT_DATEI_BYTES) {
                 throw new IllegalArgumentException("groesse");
             }
-            sha256 = fordereHash(sha256);
+            sha256 = TransferPruefung.fordereHash(sha256);
             if (chunkGroesse < 1024 || chunkGroesse > MAX_MODELL_CHUNK_BYTES) {
                 throw new IllegalArgumentException("chunkGroesse");
             }
@@ -993,7 +842,7 @@ public final class Protokoll {
 
     public record TextBlock(String dateiname, int index, byte[] daten) {
         public TextBlock {
-            dateiname = pruefeTextDateiname(dateiname);
+            dateiname = TransferPruefung.pruefeTextDateiname(dateiname);
             if (index < 0 || index > 1000) {
                 throw new IllegalArgumentException("index");
             }
@@ -1006,29 +855,18 @@ public final class Protokoll {
 
     public record TextFertig(String paketHash) {
         public TextFertig {
-            paketHash = fordereHash(paketHash);
+            paketHash = TransferPruefung.fordereHash(paketHash);
         }
     }
 
     public record TextQuittung(String paketHash, boolean erfolg) {
         public TextQuittung {
-            paketHash = normiereHash(paketHash);
+            paketHash = TransferPruefung.normiereHash(paketHash);
         }
     }
 
-    public static String textPaketHash(java.util.Map<String, byte[]> dateien) {
+    public static String textPaketHash(Map<String, byte[]> dateien) {
         return TransferProtokoll.textPaketHash(dateien);
-    }
-
-    static String pruefeTextDateiname(String name) {
-        if (name == null || name.isBlank() || name.length() > 64) {
-            throw new IllegalArgumentException("dateiname");
-        }
-        String sauber = name.trim();
-        if (!TEXT_DATEINAMEN.contains(sauber)) {
-            throw new IllegalArgumentException("dateiname");
-        }
-        return sauber;
     }
 
     public static byte[] textStand(String paketHash) throws IOException {
@@ -1073,7 +911,7 @@ public final class Protokoll {
 
     public static final long MAX_UPDATE_DATEI_BYTES = 64L * 1024L * 1024L;
 
-    public static final java.util.Set<String> UPDATE_VARIANTEN = java.util.Set.of("bridge", "bridge-1.21");
+    public static final Set<String> UPDATE_VARIANTEN = Set.of("bridge", "bridge-1.21");
 
     public record UpdateStand(String version, String variante, String vorgemerkt, String quelle) {
         public UpdateStand(String version, String variante) {
@@ -1082,30 +920,30 @@ public final class Protokoll {
 
         public UpdateStand {
             if (vorgemerkt == null || vorgemerkt.length() > 64
-                    || !java.util.Set.of("keine", "unbekannt", "unklar").contains(vorgemerkt)
+                    || !Set.of("keine", "unbekannt", "unklar").contains(vorgemerkt)
                     && !de.lightrixx.punish.util.PluginVersion.istGueltig(vorgemerkt)) {
                 throw new IllegalArgumentException("Ungültige Vormerkung.");
             }
-            if (!java.util.Set.of("HTTPS", "Proxy", "Datei", "unbekannt").contains(quelle)) {
+            if (!Set.of("HTTPS", "Proxy", "Datei", "unbekannt").contains(quelle)) {
                 throw new IllegalArgumentException("Ungültige Update-Quelle.");
             }
             version = version == null ? "" : version.trim();
             if (version.length() > 64) {
                 version = version.substring(0, 64);
             }
-            variante = variante == null ? "" : variante.trim().toLowerCase(java.util.Locale.ROOT);
+            variante = variante == null ? "" : variante.trim().toLowerCase(Locale.ROOT);
         }
     }
 
     public record UpdateMeta(String variante, String version, long groesse, String sha256,
                              int chunkGroesse, int anzahl) {
         public UpdateMeta {
-            variante = normiereUpdateVariante(variante);
-            version = normiereUpdateVersion(version);
+            variante = TransferPruefung.normiereUpdateVariante(variante);
+            version = TransferPruefung.normiereUpdateVersion(version);
             if (groesse < 1 || groesse > MAX_UPDATE_DATEI_BYTES) {
                 throw new IllegalArgumentException("groesse");
             }
-            sha256 = fordereHash(sha256);
+            sha256 = TransferPruefung.fordereHash(sha256);
             if (chunkGroesse < 4096 || chunkGroesse > MAX_MODELL_CHUNK_BYTES) {
                 throw new IllegalArgumentException("chunkGroesse");
             }
@@ -1118,7 +956,7 @@ public final class Protokoll {
 
     public record UpdateBlock(String variante, int index, byte[] daten) {
         public UpdateBlock {
-            variante = normiereUpdateVariante(variante);
+            variante = TransferPruefung.normiereUpdateVariante(variante);
             if (index < 0 || index > 100000) {
                 throw new IllegalArgumentException("index");
             }
@@ -1131,9 +969,9 @@ public final class Protokoll {
 
     public record UpdateFertig(String variante, String version, String sha256, long groesse) {
         public UpdateFertig {
-            variante = normiereUpdateVariante(variante);
-            version = normiereUpdateVersion(version);
-            sha256 = fordereHash(sha256);
+            variante = TransferPruefung.normiereUpdateVariante(variante);
+            version = TransferPruefung.normiereUpdateVersion(version);
+            sha256 = TransferPruefung.fordereHash(sha256);
             if (groesse < 1 || groesse > MAX_UPDATE_DATEI_BYTES) {
                 throw new IllegalArgumentException("groesse");
             }
@@ -1142,39 +980,9 @@ public final class Protokoll {
 
     public record UpdateQuittung(String variante, String version, boolean erfolg) {
         public UpdateQuittung {
-            variante = variante == null ? "" : variante.trim().toLowerCase(java.util.Locale.ROOT);
+            variante = variante == null ? "" : variante.trim().toLowerCase(Locale.ROOT);
             version = version == null ? "" : version.trim();
         }
-    }
-
-    static String normiereUpdateVariante(String variante) {
-        if (variante == null || variante.isBlank()) {
-            throw new IllegalArgumentException("variante");
-        }
-        String sauber = variante.trim().toLowerCase(java.util.Locale.ROOT);
-        if (!UPDATE_VARIANTEN.contains(sauber)) {
-            throw new IllegalArgumentException("variante");
-        }
-        return sauber;
-    }
-
-    static String normiereUpdateVersion(String version) {
-        if (version == null || version.isBlank()) {
-            throw new IllegalArgumentException("version");
-        }
-        String sauber = version.trim();
-        if (sauber.length() > 64) {
-            throw new IllegalArgumentException("version");
-        }
-        for (int i = 0; i < sauber.length(); i++) {
-            char c = sauber.charAt(i);
-            boolean ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
-                    || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_' || c == '+';
-            if (!ok) {
-                throw new IllegalArgumentException("version");
-            }
-        }
-        return sauber;
     }
 
     public static byte[] updateStand(UpdateStand stand) throws IOException {
@@ -1241,7 +1049,7 @@ public final class Protokoll {
             if (typ == null || typ.isBlank()) {
                 typ = GUI_STATUS;
             }
-            typ = typ.trim().toUpperCase(java.util.Locale.ROOT);
+            typ = typ.trim().toUpperCase(Locale.ROOT);
             if (ziel == null) {
                 ziel = "";
             }
@@ -1492,32 +1300,11 @@ public final class Protokoll {
 
     public static byte[] helloAck(int proxyVersion, String kanonischerServerName,
                                   String proxyPluginVersion, String sessionId, boolean strafSnapshot) throws IOException {
-        String name = kanonischerServerName == null ? "" : kanonischerServerName.trim();
-        if (name.length() > 32) {
-            name = name.substring(0, 32);
-        }
-        String finalName = name;
-        String finalVersion = kuerzeVersion(proxyPluginVersion);
-        String finalSession = kuerzeVersion(sessionId);
-        return nachricht(HELLO_ACK, out -> {
-            out.writeInt(proxyVersion);
-            out.writeUTF(finalName);
-            out.writeUTF(finalVersion);
-            out.writeUTF(finalSession);
-            if (strafSnapshot) {
-                out.writeBoolean(true);
-            }
-        });
+        return AnmeldeProtokoll.helloAck(proxyVersion, kanonischerServerName, proxyPluginVersion, sessionId, strafSnapshot);
     }
 
     public static int leseHelloAck(DataInput in) throws IOException {
-        int version = in.readInt();
-        try {
-            in.readUTF();
-        } catch (Exception e) {
-            LOG.debug("HELLO_ACK ohne Servernamen (Legacy-Format toleriert).", e);
-        }
-        return version;
+        return AnmeldeProtokoll.leseHelloAck(in);
     }
 
     public record HelloAck(int proxyVersion, String kanonischerServerName, String proxyPluginVersion,
@@ -1538,33 +1325,7 @@ public final class Protokoll {
     }
 
     public static HelloAck leseHelloAckMitName(DataInput in) throws IOException {
-        int version = in.readInt();
-        String name = "";
-        try {
-            name = in.readUTF();
-        } catch (Exception e) {
-            LOG.debug("HELLO_ACK ohne Servernamen (Legacy-Format toleriert).", e);
-        }
-        String pluginVersion = "";
-        try {
-            pluginVersion = in.readUTF();
-        } catch (Exception e) {
-            LOG.debug("HELLO_ACK ohne Plugin-Version (Legacy-Format toleriert).", e);
-        }
-        String sessionId = "";
-        try {
-            sessionId = in.readUTF();
-        } catch (java.io.EOFException e) {
-            LOG.debug("HELLO_ACK ohne Session-ID (Legacy-Format toleriert).", e);
-        }
-        boolean strafSnapshot = false;
-        try {
-            strafSnapshot = in.readBoolean();
-        } catch (java.io.EOFException e) {
-            // Ein bisheriger Proxy beendet das ACK nach der Session-ID.
-        }
-        return new HelloAck(version, name == null ? "" : name.trim(),
-                pluginVersion == null ? "" : pluginVersion.trim(), sessionId.trim(), strafSnapshot);
+        return AnmeldeProtokoll.leseHelloAckMitName(in);
     }
 
     public static byte[] syncBegin(long generation) throws IOException {

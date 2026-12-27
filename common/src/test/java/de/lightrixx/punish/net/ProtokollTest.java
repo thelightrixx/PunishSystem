@@ -11,6 +11,28 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProtokollTest {
 
     @Test
+    void alteAnmeldungOhneZusatzfelderBleibtLesbar() throws IOException {
+        var paket = Protokoll.nachricht(Protokoll.HELLO, out -> {
+            out.writeInt(7);
+            out.writeUTF("Löbby");
+        });
+        assertEquals(new Protokoll.Hello(7, "Löbby", ""),
+                Protokoll.leseHello(Protokoll.paket(paket).nutzdaten()));
+    }
+
+    @Test
+    void abgebrocheneFelderSindKeineAlteAnmeldung() throws IOException {
+        for (byte[] feld : List.of(new byte[]{0}, new byte[]{0, 3, 65}, new byte[]{0, 1, (byte) 0xff})) {
+            var paket = Protokoll.nachricht(Protokoll.HELLO, out -> {
+                out.writeInt(Protokoll.VERSION);
+                out.write(feld);
+            });
+            assertThrows(IOException.class, () -> Protokoll.leseHello(Protokoll.paket(paket).nutzdaten()));
+            assertThrows(IOException.class, () -> Protokoll.leseHelloAckMitName(Protokoll.paket(paket).nutzdaten()));
+        }
+    }
+
+    @Test
     void helloRoundtrip() throws Exception {
         byte[] paket = Protokoll.hello("lobby");
         Protokoll.Paket gelesen = Protokoll.paket(paket);

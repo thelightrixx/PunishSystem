@@ -2,23 +2,26 @@
   "reference": "PunishSystem",
   "schema": 2,
   "files": {
-    ".editorconfig": "c6fd565fabbcfcf99e6b3e43e21631756874c9318bfea4c4ce1ad6f95b2a5104",
-    ".gitattributes": "2f46122ab7d494da04046ea8d1f049b742b9fd20e38edd342eea26f4003dec2e",
+    ".editorconfig": "41478e3cc1d1f12c9bed0f56c8de243ffd985785dbc29453dda3015b6149dc54",
+    ".gitattributes": "7d7c36109ecc03008a977042971fcc5f21ff79dea82fff7eb05491e36c052aca",
     ".gitignore": "31c0a7c9b88306932730a377288df779044eacb64147aef2d814fac93ddfcf06",
     ".mvn/jvm.config": "6619ff0ae052fc39851eab0ae4d264394ea837e185ba525b78805a8267ca7872",
     "build_all_jars.bat": "aa62eca9b59862760c52c165d034cf64f7b18581090fe8468aa498aeaf77f9ad",
-    ".github/workflows/build.yml": "748585b285690e8cdb0f488af1582019adaaa2f7785630941ff206be11cf920c",
+    "mvnw": "cae96cef89ebea3531221f4ae17c23cf8edf67d00eae8306d4186ae1bbed4d02",
+    "mvnw.cmd": "4a361e1374a3e5ad6d03e18e9adc0cf181ac5058ac6203b76f0ba3b456b56481",
+    ".mvn/wrapper/maven-wrapper.properties": "bb0b8f16b2661c3676ed5a6a15f5b11d864460c4e77cfb50c583f54708f944e7",
+    ".github/workflows/build.yml": "27693aa10adea898c092cb41b734c5eacdaf5d210ae15ab5610504f0988104af",
     ".github/workflows/pages.yml": "bc2a93867500e340d1c4e784bb4db3be6979e9f39a0915340ba4a300fbb35720",
-    "scripts/build.ps1": "48d9c98e8ac73cb8ea4d0002b89fd63ba1bfe898f347ebb2ff66ed788dcf37b0",
+    "scripts/build.ps1": "32fdfa2332fd3b8c162df56de92015ed1319f577404881098c40a5d32a2660a0",
     "scripts/bump-build.ps1": "2d641a5337147a0c637ddd9b164ec89601da3124a05e3ce8f3c6a713806ce8aa",
-    "scripts/project_tools.py": "8a251db8bbbeebc8bec4e11cecebb228550a9847f459185887178ce2cc156398",
-    "scripts/test_project_tools.py": "f67fa8d2c3a5cad14609dff558eb4e2137a84e095710f87da44aa00cdf6b9ee7",
+    "scripts/project_tools.py": "1ecd4c6d2ade57ce2a9b38b9f588337ecc8e53ef1b6270b2cbe98ea823cdea3a",
+    "scripts/test_project_tools.py": "62ff9b7fd6e96dff24223437720f826736670f14192132f74bd322ff56cabe37",
     "scripts/check-version.py": "ae131c3228ace7e46f5d3b9755223e0a5ec4ad375e08856a4a6480fec318c397",
     "scripts/check-docs.py": "e5591186e6ba6095b2eef013c8c3ad45e1e6552b42e187e31afd8ee9bf83f0a5",
     "scripts/prepare-release.py": "58d4f3a821f2215827a1d3290e127dbcf150a0ec47726b80cb3f20f5c7609cce",
     "scripts/set-version.py": "c32df5ed37a5133aa92b7d7e17514e09c87d7e237da18a64426d82976daa736c",
-    "scripts/check-standard.py": "820b00971657c5d5acd4775390db947c26b6f080226a01cc46268b4333211f97",
-    "scripts/sync-standard.py": "696ab0a44e9c2b7f3f70301bbae94f74515f1ac8f3908dad3b125d87caed4344",
+    "scripts/check-standard.py": "9ab73044f7149041d6b836b448870c3c4b4f59da28b77054b6a4b67d73f7d5e0",
+    "scripts/sync-standard.py": "d462ff77dcf434a94dade452cf9115ebc96b0b3ded8c91b16dc20ca51cb49291",
     "scripts/documentation.py": "5cf8a2183d62e8eb53481f162b96315bd9566267206cb30c3e1fadd0ec2ad28f",
     "scripts/test-tools.ps1": "a26597486090627c6deb1b73a60ad399f81b33e2907729895dd0c5e2195aa343",
     "scripts/command_standard.py": "45a7791c254ebad0afc1c615d14197506db156648edcb3e9d1f93b256f00c4a3",
@@ -42,6 +45,6 @@
   "readmeFragments": {
     "readme-update-note": "1e13a2359f10ba0db42c7b5cb06ca5c1f45520070e55971a0f4d300d365f3d7a",
     "readme-help": "e02fa4d11ef9867f16e692ae449706078d1fc669ebb298f6188666e8829880ba",
-    "readme-build": "25ea87844fcd47c5fe7614148532810a7abe53aa2343a0a9e2c0a1fc5dfc619b"
+    "readme-build": "f8db3bda849659cb70842c8e4de7cd1043bca05eff3a1c1e68bf71050493473b"
   }
 }

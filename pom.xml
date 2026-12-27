@@ -3,7 +3,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>de.lightrixx</groupId>
   <artifactId>punish-parent</artifactId>
-  <version>v4.7.0</version>
+  <version>v4.7.1</version>
   <packaging>pom</packaging>
   <name>PunishSystem (Parent)</name>
   <description>Moderation für Velocity und Paper/Purpur mit Strafen, Faellen, Reports und Chatfilter.</description>
@@ -35,10 +35,12 @@
     <mysql.version>26.10.0</mysql.version>
     <onnx.version>1.30.0</onnx.version>
     <paper.version>26.1.2.build.74-stable</paper.version>
-    <paper.legacy.version>1.21.8-R0.1-SNAPSHOT</paper.legacy.version>
+    <paper.legacy.version>1.21.8-R0.1-20250906.215025-55</paper.legacy.version>
     <api.version>26.1</api.version>
     <jar.suffix>paper</jar.suffix>
     <jacocoArgLine />
+    <coverage.lines>0.53</coverage.lines>
+    <coverage.branches>0.43</coverage.branches>
     <jacoco.version>0.8.16</jacoco.version>
   </properties>
   <repositories>
@@ -46,17 +48,15 @@
       <id>papermc</id>
       <url>https://repo.papermc.io/repository/maven-public/</url>
     </repository>
-    <repository>
-      <id>velocity-snapshots</id>
-      <url>https://repo.velocitypowered.com/snapshots/</url>
-    </repository>
-    <repository>
-      <id>velocity-releases</id>
-      <url>https://repo.velocitypowered.com/releases/</url>
-    </repository>
   </repositories>
   <dependencyManagement>
     <dependencies>
+      <!-- Vom Velocity-API-POM angeforderter Snapshot, fest auf den geprüften Build gesetzt. -->
+      <dependency>
+        <groupId>com.velocitypowered</groupId>
+        <artifactId>velocity-brigadier</artifactId>
+        <version>1.0.0-20261110.144108-12</version>
+      </dependency>
       <dependency>
         <groupId>net.kyori</groupId>
         <artifactId>adventure-bom</artifactId>
@@ -185,6 +185,23 @@
       <build>
         <plugins>
           <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-pmd-plugin</artifactId>
+            <version>3.28.0</version>
+            <configuration>
+              <targetJdk>21</targetJdk>
+              <linkXRef>false</linkXRef>
+              <rulesets><ruleset>${maven.multiModuleProjectDirectory}/.mvn/pmd.xml</ruleset></rulesets>
+              <printFailingErrors>true</printFailingErrors>
+            </configuration>
+            <executions>
+              <execution>
+                <phase>verify</phase>
+                <goals><goal>check</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
             <groupId>org.jacoco</groupId>
             <artifactId>jacoco-maven-plugin</artifactId>
             <version>${jacoco.version}</version>
@@ -209,6 +226,22 @@
                 <goals>
                   <goal>report</goal>
                 </goals>
+              </execution>
+              <execution>
+                <id>mindestabdeckung</id>
+                <phase>verify</phase>
+                <goals><goal>check</goal></goals>
+                <configuration>
+                  <rules>
+                    <rule>
+                      <element>BUNDLE</element>
+                      <limits>
+                        <limit><counter>LINE</counter><value>COVEREDRATIO</value><minimum>${coverage.lines}</minimum></limit>
+                        <limit><counter>BRANCH</counter><value>COVEREDRATIO</value><minimum>${coverage.branches}</minimum></limit>
+                      </limits>
+                    </rule>
+                  </rules>
+                </configuration>
               </execution>
             </executions>
           </plugin>

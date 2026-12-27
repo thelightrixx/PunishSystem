@@ -12,9 +12,11 @@ import java.io.File;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +24,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 public final class TimeoutRepository {
 
@@ -67,7 +72,7 @@ public final class TimeoutRepository {
         return SpeicherTransaktion.karte(this, timeouts);
     }
 
-    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+    public <T> T dauerhaft(Supplier<T> arbeit) {
         return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
             SpeicherTransaktion.sichereArbeitskarte(this, timeouts, (vorher, geaendert) -> {
             if (mysql == null) {
@@ -90,12 +95,12 @@ public final class TimeoutRepository {
 
     public void laden() {
         try {
-            boolean idle = ioExecutor.warteAufIdle(5, java.util.concurrent.TimeUnit.SECONDS);
+            boolean idle = ioExecutor.warteAufIdle(5, TimeUnit.SECONDS);
             if (!idle) {
                 LOG.warn("Timeout-Reload ohne Idle-Barriere (Queue={}) – stale-Save-Race möglich.",
                         ioExecutor.anzahlAusstehend());
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Idle-Wait vor Timeout-Reload übersprungen.", e);
         }
         if (mysql != null) {
@@ -107,9 +112,9 @@ public final class TimeoutRepository {
             int alteGroesse = bestand().size();
             YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
             Map<String, Object> daten = ladeStatus.daten();
-            java.util.concurrent.ConcurrentHashMap<StrafSchluessel, TimeoutRecord> tmp = new java.util.concurrent.ConcurrentHashMap<>();
-            java.util.concurrent.ConcurrentHashMap<String, Object> tmpRoh = new java.util.concurrent.ConcurrentHashMap<>();
-            java.util.HashMap<StrafSchluessel, String> quelle = new java.util.HashMap<>();
+            ConcurrentHashMap<StrafSchluessel, TimeoutRecord> tmp = new ConcurrentHashMap<>();
+            ConcurrentHashMap<String, Object> tmpRoh = new ConcurrentHashMap<>();
+            HashMap<StrafSchluessel, String> quelle = new HashMap<>();
             for (String schluessel : daten.keySet()) {
                 if (schluessel.startsWith("quarantaene") && schluessel.contains("|")) {
                     Object roh = daten.get(schluessel);
@@ -129,7 +134,7 @@ public final class TimeoutRepository {
                         if (roh != null) {
                             tmpRoh.put(schluessel, roh);
                         }
-                    } catch (Exception e) {
+                    } catch (RuntimeException e) {
                         LOG.debug("Quarantäne-Sicherung für '{}' fehlgeschlagen.", schluessel, e);
                     }
                     continue;
@@ -168,7 +173,7 @@ public final class TimeoutRepository {
                             if (roh != null) {
                                 tmpRoh.put(schluessel, roh);
                             }
-                        } catch (Exception e) {
+                        } catch (RuntimeException e) {
                             LOG.debug("Quarantäne-Sicherung für '{}' fehlgeschlagen.", schluessel, e);
                         }
                         continue;
@@ -200,7 +205,7 @@ public final class TimeoutRepository {
                             }
                         }
                     }
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     LOG.error("Der Timeout-Eintrag '{}' ist korrupt und wird QUARANTIERT (nicht gelöscht). "
                                     + "Bitte YAML prüfen/fixen – Eintrag wird bei jedem Save unverändert "
                                     + "zurückgeschrieben.",
@@ -210,7 +215,7 @@ public final class TimeoutRepository {
                         if (roh != null) {
                             tmpRoh.put(schluessel, roh);
                         }
-                    } catch (Exception sichernFehler) {
+                    } catch (RuntimeException sichernFehler) {
                         LOG.debug("Quarantäne-Sicherung für '{}' fehlgeschlagen.", schluessel, sichernFehler);
                     }
                 }
@@ -238,21 +243,21 @@ public final class TimeoutRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            java.util.Map<StrafSchluessel, TimeoutRecord> abgelaufen = new java.util.HashMap<>();
+            Map<StrafSchluessel, TimeoutRecord> abgelaufen = new HashMap<>();
             bestand().forEach((key, record) -> {
                 if (record.istAbgelaufen(jetztMillis)) {
                     abgelaufen.put(key, record);
                 }
             });
             int entfernt = 0;
-            for (java.util.Map.Entry<StrafSchluessel, TimeoutRecord> eintrag : abgelaufen.entrySet()) {
+            for (Map.Entry<StrafSchluessel, TimeoutRecord> eintrag : abgelaufen.entrySet()) {
                 if (bestand().remove(eintrag.getKey(), eintrag.getValue())) {
                     entfernt++;
                 }
             }
             if (entfernt > 0) {
                 if (mysql != null) {
-                    final java.util.List<StrafSchluessel> keys = java.util.List.copyOf(abgelaufen.keySet());
+                    final List<StrafSchluessel> keys = List.copyOf(abgelaufen.keySet());
                     abgelaufen.values().forEach(alt -> sichereRevision(alt, alt));
                     ioExecutor.ausfuehren(() -> loescheBatchNachMysql(keys));
                 } else {
@@ -295,8 +300,8 @@ public final class TimeoutRepository {
         }
     }
 
-    public java.util.Collection<TimeoutRecord> timeoutAlleWennFrei(
-            java.util.Collection<TimeoutRecord> neueTimeouts) {
+    public Collection<TimeoutRecord> timeoutAlleWennFrei(
+            Collection<TimeoutRecord> neueTimeouts) {
         if (!SpeicherTransaktion.istGesichert(this)) {
             return dauerhaft(() -> timeoutAlleWennFrei(neueTimeouts));
         }
@@ -327,7 +332,7 @@ public final class TimeoutRepository {
             }
             if (!gesetzt.isEmpty()) {
                 if (mysql != null) {
-                    final java.util.List<TimeoutRecord> batch = java.util.List.copyOf(gesetzt);
+                    final List<TimeoutRecord> batch = List.copyOf(gesetzt);
                     ioExecutor.ausfuehren(() -> upsertBatchNachMysql(batch));
                 } else {
                     speichern();
@@ -363,7 +368,7 @@ public final class TimeoutRepository {
     }
 
     public Optional<TimeoutRecord> timeoutAufhebenWenn(UUID spielerUuid, ServerScope scope,
-                                                      java.util.function.Predicate<TimeoutRecord> bedingung) {
+                                                      Predicate<TimeoutRecord> bedingung) {
         if (!SpeicherTransaktion.istGesichert(this)) {
             return dauerhaft(() -> timeoutAufhebenWenn(spielerUuid, scope, bedingung));
         }
@@ -448,7 +453,7 @@ public final class TimeoutRepository {
     }
 
     public Optional<TimeoutRecord> ersetzenWenn(UUID spielerUuid, ServerScope scope,
-                                                java.util.function.Predicate<TimeoutRecord> bedingung,
+                                                Predicate<TimeoutRecord> bedingung,
                                                 TimeoutRecord neu) {
         if (!SpeicherTransaktion.istGesichert(this)) {
             return dauerhaft(() -> ersetzenWenn(spielerUuid, scope, bedingung, neu));
@@ -481,18 +486,18 @@ public final class TimeoutRepository {
         }
     }
 
-    public java.util.Collection<TimeoutRecord> alle() {
+    public Collection<TimeoutRecord> alle() {
         return List.copyOf(bestand().values());
     }
 
     private void speichern() {
-        java.util.Collection<TimeoutRecord> snapshot = List.copyOf(bestand().values());
+        Collection<TimeoutRecord> snapshot = List.copyOf(bestand().values());
         if (mysql != null) {
             List<TimeoutRecord> kopie = List.copyOf(snapshot);
             ioExecutor.ausfuehren(() -> speichereNachMysql(kopie));
             return;
         }
-        java.util.Map<String, Object> rohSnapshot = new java.util.HashMap<>(rohQuarantaene);
+        Map<String, Object> rohSnapshot = new HashMap<>(rohQuarantaene);
         Map<String, Object> root = konfigurationErstellen(snapshot, rohSnapshot);
         ioExecutor.ausfuehrenMitSchluessel(datei.getName(), () -> yamlSpeicher.speichern(root, datei));
     }
@@ -530,27 +535,11 @@ public final class TimeoutRepository {
     private void ladeAusMysql() {
         StoreLock.LOCK.writeLock().lock();
         try {
-            ConcurrentHashMap<StrafSchluessel, TimeoutRecord> tmp = new ConcurrentHashMap<>();
-            StrafAliase neu = new StrafAliase();
-            try (Connection verbindung = mysql.verbindung();
-                 Statement statement = verbindung.createStatement();
-                 ResultSet ergebnis = statement.executeQuery(
-                         "SELECT uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am"
-                                 + " FROM " + MysqlSchema.T_TIMEOUTS)) {
-                while (ergebnis.next()) {
-                    TimeoutRecord timeout = zeileLesen(ergebnis);
-                    var key = StrafSchluessel.von(timeout.spielerUuid(), timeout.scope());
-                    if (tmp.putIfAbsent(key, timeout) != null) {
-                        throw new IllegalStateException("Mehrere SQL-Zeilen für denselben Strafschlüssel. Altbestand prüfen.");
-                    }
-                    neu.merke(timeout.spielerUuid().toString(), timeout.scope().speicherwert(),
-                            ergebnis.getString("uuid"), ergebnis.getString("scope"));
-                }
-            } catch (Exception e) {
-                throw new IllegalStateException("Timeouts konnten nicht aus MySQL geladen werden – Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
-            }
-            aliase = neu;
-            timeouts = tmp;
+            var neu = StrafMysql.spieler(mysql, "SELECT uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am"
+                    + " FROM " + MysqlSchema.T_TIMEOUTS, "Timeouts",
+                    TimeoutRepository::zeileLesen, timeout -> StrafSchluessel.von(timeout.spielerUuid(), timeout.scope()));
+            aliase = neu.aliase();
+            timeouts = neu.eintraege();
             LOG.info("Es wurden {} Timeouts aus MySQL geladen.", bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
@@ -558,12 +547,7 @@ public final class TimeoutRepository {
     }
 
     private void speichereNachMysql(Collection<TimeoutRecord> snapshot) {
-        Connection verbindung = null;
-        boolean autoCommit = true;
-        try {
-            verbindung = mysql.verbindung();
-            autoCommit = verbindung.getAutoCommit();
-            verbindung.setAutoCommit(false);
+        StrafMysql.schreiben(mysql, "Timeouts konnten nicht nach MySQL geschrieben werden.", verbindung -> {
             try (Statement loeschen = verbindung.createStatement()) {
                 loeschen.execute("DELETE FROM " + MysqlSchema.T_TIMEOUTS);
             }
@@ -586,38 +570,14 @@ public final class TimeoutRepository {
                 }
                 einfuegen.executeBatch();
             }
-            verbindung.commit();
-        } catch (Exception e) {
-            try {
-                if (verbindung != null) {
-                    verbindung.rollback();
-                }
-            } catch (Exception rollbackFehler) {
-                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
-            }
-            LOG.error("Timeouts konnten nicht nach MySQL geschrieben werden.", e);
-            throw new IllegalStateException("Timeouts konnten nicht nach MySQL geschrieben werden.", e);
-        } finally {
-            if (verbindung != null) {
-                try {
-                    verbindung.setAutoCommit(autoCommit);
-                } catch (Exception restoreFehler) {
-                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
-                }
-                try {
-                    verbindung.close();
-                } catch (Exception closeFehler) {
-                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
-                }
-            }
-        }
+        });
     }
 
 
     void upsertZeileNachMysql(TimeoutRecord eintrag) {
-        java.util.Objects.requireNonNull(eintrag, "Der Timeout darf nicht null sein.");
-        try (java.sql.Connection verbindung = mysql.verbindung();
-                java.sql.PreparedStatement upsert = verbindung.prepareStatement(
+        Objects.requireNonNull(eintrag, "Der Timeout darf nicht null sein.");
+        try (Connection verbindung = mysql.verbindung();
+                PreparedStatement upsert = verbindung.prepareStatement(
                         "INSERT INTO " + MysqlSchema.T_TIMEOUTS
                                 + " (uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am)"
                                 + " VALUES (?, ?, ?, ?, ?, ?, ?)"
@@ -631,86 +591,37 @@ public final class TimeoutRepository {
             upsert.setLong(6, eintrag.erstelltAm());
             upsert.setLong(7, eintrag.ablaufAm());
             upsert.executeUpdate();
-        } catch (Exception e) {
+        } catch (SQLException e) {
             LOG.error("Timeout-Zeile für {} konnte nicht nach MySQL geschrieben werden.",
                     eintrag.spielerUuid(), e);
             throw new IllegalStateException("Timeout-Zeile konnte nicht nach MySQL geschrieben werden.", e);
         }
     }
 
-    void loescheZeileNachMysql(java.util.UUID spielerUuid, ServerScope scope) {
-        java.util.Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
-        java.util.Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
-        try (java.sql.Connection verbindung = mysql.verbindung();
-                java.sql.PreparedStatement loeschen = verbindung.prepareStatement(
+    void loescheZeileNachMysql(UUID spielerUuid, ServerScope scope) {
+        Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
+        Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
+        try (Connection verbindung = mysql.verbindung();
+                PreparedStatement loeschen = verbindung.prepareStatement(
                         "DELETE FROM " + MysqlSchema.T_TIMEOUTS + " WHERE uuid = ? AND scope = ?")) {
             aliase.binde(loeschen, spielerUuid.toString(), scope.speicherwert());
             loeschen.executeUpdate();
-        } catch (Exception e) {
+        } catch (SQLException e) {
             LOG.error("Timeout-Zeile für {} konnte nicht aus MySQL gelöscht werden.", spielerUuid, e);
             throw new IllegalStateException("Timeout-Zeile konnte nicht aus MySQL gelöscht werden.", e);
         }
     }
 
-    void loescheBatchNachMysql(java.util.Collection<StrafSchluessel> keys) {
-        if (keys == null || keys.isEmpty()) {
-            return;
-        }
-        java.sql.Connection verbindung = null;
-        boolean autoCommit = true;
-        try {
-            verbindung = mysql.verbindung();
-            autoCommit = verbindung.getAutoCommit();
-            verbindung.setAutoCommit(false);
-            try (java.sql.PreparedStatement loeschen = verbindung.prepareStatement(
-                    "DELETE FROM " + MysqlSchema.T_TIMEOUTS + " WHERE uuid = ? AND scope = ?")) {
-                for (StrafSchluessel key : keys) {
-                    if (key == null) {
-                        continue;
-                    }
-                    aliase.binde(loeschen, key.uuid().toString(), key.scope());
-                    loeschen.addBatch();
-                }
-                loeschen.executeBatch();
-            }
-            verbindung.commit();
-        } catch (Exception e) {
-            try {
-                if (verbindung != null) {
-                    verbindung.rollback();
-                }
-            } catch (Exception rollbackFehler) {
-                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
-            }
-            LOG.error("Timeout-Batch-Löschung ({} Zeilen) fehlgeschlagen.", keys.size(), e);
-            throw new IllegalStateException("Timeout-Batch-Löschung fehlgeschlagen.", e);
-        } finally {
-            if (verbindung != null) {
-                try {
-                    verbindung.setAutoCommit(autoCommit);
-                } catch (Exception restoreFehler) {
-                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
-                }
-                try {
-                    verbindung.close();
-                } catch (Exception closeFehler) {
-                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
-                }
-            }
-        }
+    void loescheBatchNachMysql(Collection<StrafSchluessel> keys) {
+        StrafMysql.loescheSpieler(mysql, MysqlSchema.T_TIMEOUTS, aliase, keys);
     }
 
-    void upsertBatchNachMysql(java.util.Collection<TimeoutRecord> records) {
+    void upsertBatchNachMysql(Collection<TimeoutRecord> records) {
         if (records == null || records.isEmpty()) {
             return;
         }
-        java.sql.Connection verbindung = null;
-        boolean autoCommit = true;
-        try {
-            verbindung = mysql.verbindung();
-            autoCommit = verbindung.getAutoCommit();
-            verbindung.setAutoCommit(false);
-            try (java.sql.PreparedStatement upsert = verbindung.prepareStatement(
+        StrafMysql.schreiben(mysql, "Timeout-Batch-Upsert fehlgeschlagen.", verbindung -> {
+            try (PreparedStatement upsert = verbindung.prepareStatement(
                     "INSERT INTO " + MysqlSchema.T_TIMEOUTS
                             + " (uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am)"
                             + " VALUES (?, ?, ?, ?, ?, ?, ?)"
@@ -731,34 +642,10 @@ public final class TimeoutRepository {
                 }
                 upsert.executeBatch();
             }
-            verbindung.commit();
-        } catch (Exception e) {
-            try {
-                if (verbindung != null) {
-                    verbindung.rollback();
-                }
-            } catch (Exception rollbackFehler) {
-                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
-            }
-            LOG.error("Timeout-Batch-Upsert ({} Zeilen) fehlgeschlagen.", records.size(), e);
-            throw new IllegalStateException("Timeout-Batch-Upsert fehlgeschlagen.", e);
-        } finally {
-            if (verbindung != null) {
-                try {
-                    verbindung.setAutoCommit(autoCommit);
-                } catch (Exception restoreFehler) {
-                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
-                }
-                try {
-                    verbindung.close();
-                } catch (Exception closeFehler) {
-                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
-                }
-            }
-        }
+        });
     }
 
-    private static TimeoutRecord zeileLesen(ResultSet ergebnis) throws Exception {
+    private static TimeoutRecord zeileLesen(ResultSet ergebnis) throws SQLException {
         return new TimeoutRecord(UUID.fromString(ergebnis.getString("uuid")),
                 ergebnis.getString("spieler_name"),
                 ergebnis.getString("grund"),
@@ -768,8 +655,8 @@ public final class TimeoutRepository {
                 StrafAliase.scope(ergebnis.getString("scope")));
     }
 
-    private Map<String, Object> konfigurationErstellen(java.util.Collection<TimeoutRecord> eintraege,
-                                                      java.util.Map<String, Object> rohQuarantaene) {
+    private Map<String, Object> konfigurationErstellen(Collection<TimeoutRecord> eintraege,
+                                                      Map<String, Object> rohQuarantaene) {
         Map<String, Object> root = new LinkedHashMap<>();
         for (TimeoutRecord timeout : eintraege) {
             String pfad = timeout.spielerUuid() + "|" + timeout.scope().speicherwert();
@@ -783,7 +670,7 @@ public final class TimeoutRepository {
             root.put(pfad, abschnitt);
         }
         if (rohQuarantaene != null) {
-            for (java.util.Map.Entry<String, Object> roh : rohQuarantaene.entrySet()) {
+            for (Map.Entry<String, Object> roh : rohQuarantaene.entrySet()) {
                 if (roh.getKey() == null) {
                     continue;
                 }
@@ -797,7 +684,7 @@ public final class TimeoutRepository {
                         }
                     }
                     root.put(ziel, roh.getValue());
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     LOG.warn("Quarantäne-Eintrag '{}' konnte nicht zurückgeschrieben werden.", roh.getKey(), e);
                 }
             }

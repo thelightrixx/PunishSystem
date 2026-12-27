@@ -12,9 +12,11 @@ import java.io.File;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +24,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 public final class MuteRepository {
 
@@ -67,7 +72,7 @@ public final class MuteRepository {
         return SpeicherTransaktion.karte(this, mutes);
     }
 
-    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+    public <T> T dauerhaft(Supplier<T> arbeit) {
         return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
             SpeicherTransaktion.sichereArbeitskarte(this, mutes, (vorher, geaendert) -> {
             if (mysql == null) {
@@ -90,12 +95,12 @@ public final class MuteRepository {
 
     public void laden() {
         try {
-            boolean idle = ioExecutor.warteAufIdle(5, java.util.concurrent.TimeUnit.SECONDS);
+            boolean idle = ioExecutor.warteAufIdle(5, TimeUnit.SECONDS);
             if (!idle) {
                 LOG.warn("Mute-Reload ohne Idle-Barriere (Queue={}) – stale-Save-Race möglich.",
                         ioExecutor.anzahlAusstehend());
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Idle-Wait vor Mute-Reload übersprungen.", e);
         }
         if (mysql != null) {
@@ -107,9 +112,9 @@ public final class MuteRepository {
             int alteGroesse = bestand().size();
             YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
             Map<String, Object> daten = ladeStatus.daten();
-            java.util.concurrent.ConcurrentHashMap<StrafSchluessel, MuteRecord> tmp = new java.util.concurrent.ConcurrentHashMap<>();
-            java.util.concurrent.ConcurrentHashMap<String, Object> tmpRoh = new java.util.concurrent.ConcurrentHashMap<>();
-            java.util.HashMap<StrafSchluessel, String> quelle = new java.util.HashMap<>();
+            ConcurrentHashMap<StrafSchluessel, MuteRecord> tmp = new ConcurrentHashMap<>();
+            ConcurrentHashMap<String, Object> tmpRoh = new ConcurrentHashMap<>();
+            HashMap<StrafSchluessel, String> quelle = new HashMap<>();
             for (String schluessel : daten.keySet()) {
                 if (schluessel.startsWith("quarantaene") && schluessel.contains("|")) {
                     Object roh = daten.get(schluessel);
@@ -129,7 +134,7 @@ public final class MuteRepository {
                         if (roh != null) {
                             tmpRoh.put(schluessel, roh);
                         }
-                    } catch (Exception e) {
+                    } catch (RuntimeException e) {
                         LOG.debug("Quarantäne-Sicherung für '{}' fehlgeschlagen.", schluessel, e);
                     }
                     continue;
@@ -168,7 +173,7 @@ public final class MuteRepository {
                             if (roh != null) {
                                 tmpRoh.put(schluessel, roh);
                             }
-                        } catch (Exception e) {
+                        } catch (RuntimeException e) {
                             LOG.debug("Quarantäne-Sicherung für '{}' fehlgeschlagen.", schluessel, e);
                         }
                         continue;
@@ -200,7 +205,7 @@ public final class MuteRepository {
                             }
                         }
                     }
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     LOG.error("Der Mute-Eintrag '{}' ist korrupt und wird QUARANTIERT (nicht gelöscht). "
                                     + "Bitte YAML prüfen/fixen – Eintrag wird bei jedem Save unverändert "
                                     + "zurückgeschrieben.",
@@ -210,7 +215,7 @@ public final class MuteRepository {
                         if (roh != null) {
                             tmpRoh.put(schluessel, roh);
                         }
-                    } catch (Exception sichernFehler) {
+                    } catch (RuntimeException sichernFehler) {
                         LOG.debug("Quarantäne-Sicherung für '{}' fehlgeschlagen.", schluessel, sichernFehler);
                     }
                 }
@@ -238,21 +243,21 @@ public final class MuteRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            java.util.Map<StrafSchluessel, MuteRecord> abgelaufen = new java.util.HashMap<>();
+            Map<StrafSchluessel, MuteRecord> abgelaufen = new HashMap<>();
             bestand().forEach((key, record) -> {
                 if (record.istAbgelaufen(jetztMillis)) {
                     abgelaufen.put(key, record);
                 }
             });
             int entfernt = 0;
-            for (java.util.Map.Entry<StrafSchluessel, MuteRecord> eintrag : abgelaufen.entrySet()) {
+            for (Map.Entry<StrafSchluessel, MuteRecord> eintrag : abgelaufen.entrySet()) {
                 if (bestand().remove(eintrag.getKey(), eintrag.getValue())) {
                     entfernt++;
                 }
             }
             if (entfernt > 0) {
                 if (mysql != null) {
-                    final java.util.List<StrafSchluessel> keys = java.util.List.copyOf(abgelaufen.keySet());
+                    final List<StrafSchluessel> keys = List.copyOf(abgelaufen.keySet());
                     abgelaufen.values().forEach(alt -> sichereRevision(alt, alt));
                     ioExecutor.ausfuehren(() -> loescheBatchNachMysql(keys));
                 } else {
@@ -295,7 +300,7 @@ public final class MuteRepository {
         }
     }
 
-    public java.util.Collection<MuteRecord> mutenAlleWennFrei(java.util.Collection<MuteRecord> neueMutes) {
+    public Collection<MuteRecord> mutenAlleWennFrei(Collection<MuteRecord> neueMutes) {
         if (!SpeicherTransaktion.istGesichert(this)) {
             return dauerhaft(() -> mutenAlleWennFrei(neueMutes));
         }
@@ -326,7 +331,7 @@ public final class MuteRepository {
             }
             if (!gesetzt.isEmpty()) {
                 if (mysql != null) {
-                    final java.util.List<MuteRecord> batch = java.util.List.copyOf(gesetzt);
+                    final List<MuteRecord> batch = List.copyOf(gesetzt);
                     ioExecutor.ausfuehren(() -> upsertBatchNachMysql(batch));
                 } else {
                     speichern();
@@ -362,7 +367,7 @@ public final class MuteRepository {
     }
 
     public Optional<MuteRecord> entmutenWenn(UUID spielerUuid, ServerScope scope,
-                                             java.util.function.Predicate<MuteRecord> bedingung) {
+                                             Predicate<MuteRecord> bedingung) {
         if (!SpeicherTransaktion.istGesichert(this)) {
             return dauerhaft(() -> entmutenWenn(spielerUuid, scope, bedingung));
         }
@@ -447,7 +452,7 @@ public final class MuteRepository {
     }
 
     public Optional<MuteRecord> ersetzenWenn(UUID spielerUuid, ServerScope scope,
-                                             java.util.function.Predicate<MuteRecord> bedingung,
+                                             Predicate<MuteRecord> bedingung,
                                              MuteRecord neu) {
         if (!SpeicherTransaktion.istGesichert(this)) {
             return dauerhaft(() -> ersetzenWenn(spielerUuid, scope, bedingung, neu));
@@ -480,18 +485,18 @@ public final class MuteRepository {
         }
     }
 
-    public java.util.Collection<MuteRecord> alle() {
+    public Collection<MuteRecord> alle() {
         return List.copyOf(bestand().values());
     }
 
     private void speichern() {
-        java.util.Collection<MuteRecord> snapshot = List.copyOf(bestand().values());
+        Collection<MuteRecord> snapshot = List.copyOf(bestand().values());
         if (mysql != null) {
             List<MuteRecord> kopie = List.copyOf(snapshot);
             ioExecutor.ausfuehren(() -> speichereNachMysql(kopie));
             return;
         }
-        java.util.Map<String, Object> rohSnapshot = new java.util.HashMap<>(rohQuarantaene);
+        Map<String, Object> rohSnapshot = new HashMap<>(rohQuarantaene);
         Map<String, Object> root = konfigurationErstellen(snapshot, rohSnapshot);
         ioExecutor.ausfuehrenMitSchluessel(datei.getName(), () -> yamlSpeicher.speichern(root, datei));
     }
@@ -529,27 +534,11 @@ public final class MuteRepository {
     private void ladeAusMysql() {
         StoreLock.LOCK.writeLock().lock();
         try {
-            ConcurrentHashMap<StrafSchluessel, MuteRecord> tmp = new ConcurrentHashMap<>();
-            StrafAliase neu = new StrafAliase();
-            try (Connection verbindung = mysql.verbindung();
-                 Statement statement = verbindung.createStatement();
-                 ResultSet ergebnis = statement.executeQuery(
-                         "SELECT uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am"
-                                 + " FROM " + MysqlSchema.T_MUTES)) {
-                while (ergebnis.next()) {
-                    MuteRecord mute = zeileLesen(ergebnis);
-                    var key = StrafSchluessel.von(mute.spielerUuid(), mute.scope());
-                    if (tmp.putIfAbsent(key, mute) != null) {
-                        throw new IllegalStateException("Mehrere SQL-Zeilen für denselben Strafschlüssel. Altbestand prüfen.");
-                    }
-                    neu.merke(mute.spielerUuid().toString(), mute.scope().speicherwert(),
-                            ergebnis.getString("uuid"), ergebnis.getString("scope"));
-                }
-            } catch (Exception e) {
-                throw new IllegalStateException("Mutes konnten nicht aus MySQL geladen werden – Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
-            }
-            aliase = neu;
-            mutes = tmp;
+            var neu = StrafMysql.spieler(mysql, "SELECT uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am"
+                    + " FROM " + MysqlSchema.T_MUTES, "Mutes",
+                    MuteRepository::zeileLesen, mute -> StrafSchluessel.von(mute.spielerUuid(), mute.scope()));
+            aliase = neu.aliase();
+            mutes = neu.eintraege();
             LOG.info("Es wurden {} Mutes aus MySQL geladen.", bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
@@ -565,7 +554,7 @@ public final class MuteRepository {
     }
 
     void upsertZeileNachMysql(MuteRecord mute) {
-        java.util.Objects.requireNonNull(mute, "Der Mute darf nicht null sein.");
+        Objects.requireNonNull(mute, "Der Mute darf nicht null sein.");
         try (Connection verbindung = mysql.verbindung();
                 PreparedStatement upsert = verbindung.prepareStatement(
                         "INSERT INTO " + MysqlSchema.T_MUTES
@@ -581,85 +570,36 @@ public final class MuteRepository {
             upsert.setLong(6, mute.erstelltAm());
             upsert.setLong(7, mute.ablaufAm());
             upsert.executeUpdate();
-        } catch (Exception e) {
+        } catch (SQLException e) {
             LOG.error("Mute-Zeile für {} konnte nicht nach MySQL geschrieben werden.",
                     mute.spielerUuid(), e);
             throw new IllegalStateException("Mute-Zeile konnte nicht nach MySQL geschrieben werden.", e);
         }
     }
 
-    void loescheZeileNachMysql(java.util.UUID spielerUuid, ServerScope scope) {
-        java.util.Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
-        java.util.Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
+    void loescheZeileNachMysql(UUID spielerUuid, ServerScope scope) {
+        Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
+        Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         try (Connection verbindung = mysql.verbindung();
                 PreparedStatement loeschen = verbindung.prepareStatement(
                         "DELETE FROM " + MysqlSchema.T_MUTES + " WHERE uuid = ? AND scope = ?")) {
             aliase.binde(loeschen, spielerUuid.toString(), scope.speicherwert());
             loeschen.executeUpdate();
-        } catch (Exception e) {
+        } catch (SQLException e) {
             LOG.error("Mute-Zeile für {} konnte nicht aus MySQL gelöscht werden.", spielerUuid, e);
             throw new IllegalStateException("Mute-Zeile konnte nicht aus MySQL gelöscht werden.", e);
         }
     }
 
-    void loescheBatchNachMysql(java.util.Collection<StrafSchluessel> keys) {
-        if (keys == null || keys.isEmpty()) {
-            return;
-        }
-        Connection verbindung = null;
-        boolean autoCommit = true;
-        try {
-            verbindung = mysql.verbindung();
-            autoCommit = verbindung.getAutoCommit();
-            verbindung.setAutoCommit(false);
-            try (PreparedStatement loeschen = verbindung.prepareStatement(
-                    "DELETE FROM " + MysqlSchema.T_MUTES + " WHERE uuid = ? AND scope = ?")) {
-                for (StrafSchluessel key : keys) {
-                    if (key == null) {
-                        continue;
-                    }
-                    aliase.binde(loeschen, key.uuid().toString(), key.scope());
-                    loeschen.addBatch();
-                }
-                loeschen.executeBatch();
-            }
-            verbindung.commit();
-        } catch (Exception e) {
-            try {
-                if (verbindung != null) {
-                    verbindung.rollback();
-                }
-            } catch (Exception rollbackFehler) {
-                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
-            }
-            LOG.error("Mute-Batch-Löschung ({} Zeilen) fehlgeschlagen.", keys.size(), e);
-            throw new IllegalStateException("Mute-Batch-Löschung fehlgeschlagen.", e);
-        } finally {
-            if (verbindung != null) {
-                try {
-                    verbindung.setAutoCommit(autoCommit);
-                } catch (Exception restoreFehler) {
-                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
-                }
-                try {
-                    verbindung.close();
-                } catch (Exception closeFehler) {
-                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
-                }
-            }
-        }
+    void loescheBatchNachMysql(Collection<StrafSchluessel> keys) {
+        StrafMysql.loescheSpieler(mysql, MysqlSchema.T_MUTES, aliase, keys);
     }
 
-    void upsertBatchNachMysql(java.util.Collection<MuteRecord> records) {
+    void upsertBatchNachMysql(Collection<MuteRecord> records) {
         if (records == null || records.isEmpty()) {
             return;
         }
-        Connection verbindung = null;
-        boolean autoCommit = true;
-        try {
-            verbindung = mysql.verbindung();
-            autoCommit = verbindung.getAutoCommit();
-            verbindung.setAutoCommit(false);
+        StrafMysql.schreiben(mysql, "Mute-Batch-Upsert fehlgeschlagen.", verbindung -> {
             try (PreparedStatement upsert = verbindung.prepareStatement(
                     "INSERT INTO " + MysqlSchema.T_MUTES
                             + " (uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am)"
@@ -681,40 +621,11 @@ public final class MuteRepository {
                 }
                 upsert.executeBatch();
             }
-            verbindung.commit();
-        } catch (Exception e) {
-            try {
-                if (verbindung != null) {
-                    verbindung.rollback();
-                }
-            } catch (Exception rollbackFehler) {
-                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
-            }
-            LOG.error("Mute-Batch-Upsert ({} Zeilen) fehlgeschlagen.", records.size(), e);
-            throw new IllegalStateException("Mute-Batch-Upsert fehlgeschlagen.", e);
-        } finally {
-            if (verbindung != null) {
-                try {
-                    verbindung.setAutoCommit(autoCommit);
-                } catch (Exception restoreFehler) {
-                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
-                }
-                try {
-                    verbindung.close();
-                } catch (Exception closeFehler) {
-                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
-                }
-            }
-        }
+        });
     }
 
     void speichereVollNachMysql(Collection<MuteRecord> snapshot) {
-        Connection verbindung = null;
-        boolean autoCommit = true;
-        try {
-            verbindung = mysql.verbindung();
-            autoCommit = verbindung.getAutoCommit();
-            verbindung.setAutoCommit(false);
+        StrafMysql.schreiben(mysql, "Mutes konnten nicht nach MySQL geschrieben werden.", verbindung -> {
             try (Statement loeschen = verbindung.createStatement()) {
                 loeschen.execute("DELETE FROM " + MysqlSchema.T_MUTES);
             }
@@ -737,34 +648,10 @@ public final class MuteRepository {
                 }
                 einfuegen.executeBatch();
             }
-            verbindung.commit();
-        } catch (Exception e) {
-            try {
-                if (verbindung != null) {
-                    verbindung.rollback();
-                }
-            } catch (Exception rollbackFehler) {
-                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
-            }
-            LOG.error("Mutes konnten nicht nach MySQL geschrieben werden.", e);
-            throw new IllegalStateException("Mutes konnten nicht nach MySQL geschrieben werden.", e);
-        } finally {
-            if (verbindung != null) {
-                try {
-                    verbindung.setAutoCommit(autoCommit);
-                } catch (Exception restoreFehler) {
-                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
-                }
-                try {
-                    verbindung.close();
-                } catch (Exception closeFehler) {
-                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
-                }
-            }
-        }
+        });
     }
 
-    private static MuteRecord zeileLesen(ResultSet ergebnis) throws Exception {
+    private static MuteRecord zeileLesen(ResultSet ergebnis) throws SQLException {
         return new MuteRecord(UUID.fromString(ergebnis.getString("uuid")),
                 ergebnis.getString("spieler_name"),
                 ergebnis.getString("grund"),
@@ -774,8 +661,8 @@ public final class MuteRepository {
                 StrafAliase.scope(ergebnis.getString("scope")));
     }
 
-    private Map<String, Object> konfigurationErstellen(java.util.Collection<MuteRecord> eintraege,
-                                                      java.util.Map<String, Object> rohQuarantaene) {
+    private Map<String, Object> konfigurationErstellen(Collection<MuteRecord> eintraege,
+                                                      Map<String, Object> rohQuarantaene) {
         Map<String, Object> root = new LinkedHashMap<>();
         for (MuteRecord mute : eintraege) {
             String pfad = mute.spielerUuid() + "|" + mute.scope().speicherwert();
@@ -789,7 +676,7 @@ public final class MuteRepository {
             root.put(pfad, abschnitt);
         }
         if (rohQuarantaene != null) {
-            for (java.util.Map.Entry<String, Object> roh : rohQuarantaene.entrySet()) {
+            for (Map.Entry<String, Object> roh : rohQuarantaene.entrySet()) {
                 if (roh.getKey() == null) {
                     continue;
                 }
@@ -803,7 +690,7 @@ public final class MuteRepository {
                         }
                     }
                     root.put(ziel, roh.getValue());
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     LOG.warn("Quarantäne-Eintrag '{}' konnte nicht zurückgeschrieben werden.", roh.getKey(), e);
                 }
             }

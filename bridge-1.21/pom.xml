@@ -4,7 +4,7 @@
   <parent>
     <groupId>de.lightrixx</groupId>
     <artifactId>punish-parent</artifactId>
-    <version>v4.7.0</version>
+    <version>v4.7.1</version>
   </parent>
   <artifactId>punish-bridge-1.21</artifactId>
   <packaging>jar</packaging>
@@ -63,7 +63,7 @@
     <testSourceDirectory>${project.build.directory}/generated-test-sources/bridge</testSourceDirectory>
     <resources>
       <resource>
-        <directory>src/main/resources</directory>
+        <directory>${project.basedir}/../bridge/src/main/resources</directory>
         <filtering>false</filtering>
         <excludes>
           <exclude>plugin.yml</exclude>
@@ -191,6 +191,9 @@
                   <artifact>*:*</artifact>
                   <excludes>
                     <exclude>META-INF/maven/**</exclude>
+                    <exclude>META-INF/MANIFEST.MF</exclude>
+                    <exclude>module-info.class</exclude>
+                    <exclude>META-INF/versions/*/module-info.class</exclude>
                     <exclude>META-INF/*.SF</exclude>
                     <exclude>META-INF/*.DSA</exclude>
                     <exclude>META-INF/*.RSA</exclude>

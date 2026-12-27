@@ -2,7 +2,6 @@ package de.lightrixx.punish.velocity;
 
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -84,7 +83,7 @@ class TunnelAllowlistVollstaendigkeitTest {
         assertTrue(befehle.size() >= 30, modul + ": zu wenige Befehle geparst (" + befehle.size() + ")");
         List<String> fehler = new ArrayList<>();
         for (BefehlEintrag eintrag : befehle.values()) {
-            String erlaubt = BrueckenKanal.bridgeErlaubnisFuer(eintrag.name());
+            String erlaubt = BrueckenBefehle.bridgeErlaubnisFuer(eintrag.name());
             if (LOKAL_NUR_BRIDGE.contains(eintrag.name())) {
                 if (erlaubt != null) {
                     fehler.add("/" + eintrag.name()
@@ -144,24 +143,10 @@ class TunnelAllowlistVollstaendigkeitTest {
         assertTrue(abweichungen.isEmpty(), "Permission-/Alias-Drift:\n" + String.join("\n", abweichungen));
     }
 
-    @SuppressWarnings("unchecked")
-    private static Map<String, String> allowlist() {
-        try {
-            Field feld = BrueckenKanal.class.getDeclaredField("ERLAUBTE_BRIDGE_BEFEHLE");
-            feld.setAccessible(true);
-            Object wert = feld.get(null);
-            assertNotNull(wert, "Allowlist ist null");
-            return (Map<String, String>) wert;
-        } catch (Exception e) {
-            fail("Allowlist nicht lesbar: " + e);
-            return Map.of();
-        }
-    }
-
     @Test
     void aliaseWidersprechenDerAllowlistNicht() {
         Map<String, BefehlEintrag> befehle = befehle(pluginYml("bridge"));
-        Map<String, String> allowlist = allowlist();
+        Map<String, String> allowlist = BrueckenBefehle.ERLAUBTE_BRIDGE_BEFEHLE;
         List<String> fehler = new ArrayList<>();
         for (BefehlEintrag eintrag : befehle.values()) {
             if (LOKAL_NUR_BRIDGE.contains(eintrag.name())) {
@@ -194,22 +179,22 @@ class TunnelAllowlistVollstaendigkeitTest {
             alleNamen.addAll(eintrag.aliase());
         }
         List<String> tot = new ArrayList<>();
-        for (String schluessel : allowlist().keySet()) {
+        for (String schluessel : BrueckenBefehle.ERLAUBTE_BRIDGE_BEFEHLE.keySet()) {
             if (!alleNamen.contains(schluessel)) {
                 tot.add(schluessel);
             }
         }
         assertTrue(tot.isEmpty(),
                 "Allowlist-Einträge ohne Befehl/Alias in plugin.yml: " + tot);
-        assertTrue(BrueckenKanal.bridgeErlaubnisFuer("ban") != null);
-        assertTrue(BrueckenKanal.bridgeErlaubnisFuer("psversion") != null);
-        assertTrue(BrueckenKanal.bridgeErlaubnisFuer("unban") != null);
+        assertTrue(BrueckenBefehle.bridgeErlaubnisFuer("ban") != null);
+        assertTrue(BrueckenBefehle.bridgeErlaubnisFuer("psversion") != null);
+        assertTrue(BrueckenBefehle.bridgeErlaubnisFuer("unban") != null);
     }
 
     @Test
     void punishReloadNichtInAllowlist() {
-        assertTrue(BrueckenKanal.bridgeErlaubnisFuer("punish-reload") == null,
+        assertTrue(BrueckenBefehle.bridgeErlaubnisFuer("punish-reload") == null,
                 "punish-reload hat keinen Bridge-Befehl und darf nicht tunneln (B-008)");
-        assertTrue(BrueckenKanal.bridgeErlaubnisFuer("punish-reload confirm") == null);
+        assertTrue(BrueckenBefehle.bridgeErlaubnisFuer("punish-reload confirm") == null);
     }
 }

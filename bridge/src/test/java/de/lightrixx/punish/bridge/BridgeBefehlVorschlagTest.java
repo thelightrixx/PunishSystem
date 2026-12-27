@@ -69,6 +69,19 @@ class BridgeBefehlVorschlagTest {
     }
 
     @Test
+    void fehlerBeiSchutzpruefungBlendetSpielerAus() {
+        var sender = senderMitRecht("punish.mute");
+        var mute = new BridgeBefehlWeiterleitung(mock(KanalClient.class), "mute", "punish.mute", true);
+        var ziel = mock(org.bukkit.entity.Player.class);
+        when(ziel.getName()).thenReturn("TeamName");
+        when(ziel.hasPermission(anyString())).thenThrow(new IllegalStateException());
+        try (var bukkit = org.mockito.Mockito.mockStatic(org.bukkit.Bukkit.class)) {
+            bukkit.when(org.bukkit.Bukkit::getOnlinePlayers).thenReturn(List.of(ziel));
+            assertEquals(List.of(), mute.vorschlaege(sender, new String[]{"Te"}));
+        }
+    }
+
+    @Test
     void warteAufBestaetigungNurBeiAktiverPflicht() {
         var config = mock(BridgeKonfiguration.class);
         when(config.grundListe("mute")).thenReturn(List.of("Spam"));

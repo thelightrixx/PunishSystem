@@ -2,17 +2,21 @@ package de.lightrixx.punish.net;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** Optionaler Proxy-Listener. Unbekannte Backends erhalten keine authentifizierte Sitzung. */
@@ -26,7 +30,7 @@ public final class DirektServer implements AutoCloseable {
     private final Semaphore plaetze;
 
     public DirektServer(String host, int port, int maximum, Function<String, TunnelSitzung> sitzungen,
-                        BiConsumer<String, byte[]> empfang, java.util.function.Consumer<String> anmeldung) throws IOException {
+                        BiConsumer<String, byte[]> empfang, Consumer<String> anmeldung) throws IOException {
         plaetze = new Semaphore(Math.clamp(maximum, 1, 256));
         listener = new ServerSocket();
         try {
@@ -50,7 +54,7 @@ public final class DirektServer implements AutoCloseable {
                     Socket socket = listener.accept();
                     if (!plaetze.tryAcquire()) { socket.close(); continue; }
                     sockets.add(socket);
-                    anmeldeFristen.put(socket, System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10));
+                    anmeldeFristen.put(socket, System.nanoTime() + TimeUnit.SECONDS.toNanos(10));
                     Thread.ofVirtual().name("punish-tunnel-lesen").start(() -> {
                         String name = null;
                         DirektVerbindung verbindung = null;
@@ -85,8 +89,9 @@ public final class DirektServer implements AutoCloseable {
                             plaetze.release();
                         }
                     });
-                } catch (java.net.SocketTimeoutException e) {
+                } catch (SocketTimeoutException e) {
                     // Die Annahmeschleife prüft auch ohne neue Verbindungen absolute Anmeldefristen.
+                    continue;
                 } catch (IOException e) {
                     if (!geschlossen.get()) { LOG.warn("Direkttunnel kann keine Verbindung annehmen.", e); }
                 }

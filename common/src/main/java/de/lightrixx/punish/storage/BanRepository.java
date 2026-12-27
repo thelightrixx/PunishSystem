@@ -16,7 +16,9 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +28,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 public final class BanRepository {
 
@@ -91,7 +94,7 @@ public final class BanRepository {
         return SpeicherTransaktion.karte(this, banns);
     }
 
-    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+    public <T> T dauerhaft(Supplier<T> arbeit) {
         return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
             SpeicherTransaktion.sichereArbeitskarte(this, banns, (vorher, geaendert) -> {
             if (mysql == null) {
@@ -114,12 +117,12 @@ public final class BanRepository {
 
     public void laden() {
         try {
-            boolean idle = ioExecutor.warteAufIdle(5, java.util.concurrent.TimeUnit.SECONDS);
+            boolean idle = ioExecutor.warteAufIdle(5, TimeUnit.SECONDS);
             if (!idle) {
                 LOG.warn("Ban-Reload ohne Idle-Barriere (Queue={}) – stale-Save-Race möglich.",
                         ioExecutor.anzahlAusstehend());
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Idle-Wait vor Ban-Reload übersprungen.", e);
         }
         if (mysql != null) {
@@ -131,9 +134,9 @@ public final class BanRepository {
             int alteGroesse = bestand().size();
             YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
             Map<String, Object> daten = ladeStatus.daten();
-        java.util.concurrent.ConcurrentHashMap<StrafSchluessel, BanRecord> tmp = new java.util.concurrent.ConcurrentHashMap<>();
-        java.util.concurrent.ConcurrentHashMap<String, Object> tmpRoh = new java.util.concurrent.ConcurrentHashMap<>();
-        java.util.HashMap<StrafSchluessel, String> quelle = new java.util.HashMap<>();
+        ConcurrentHashMap<StrafSchluessel, BanRecord> tmp = new ConcurrentHashMap<>();
+        ConcurrentHashMap<String, Object> tmpRoh = new ConcurrentHashMap<>();
+        HashMap<StrafSchluessel, String> quelle = new HashMap<>();
         for (String schluessel : daten.keySet()) {
             if (schluessel.startsWith("quarantaene") && schluessel.contains("|")) {
                 Object roh = daten.get(schluessel);
@@ -153,7 +156,7 @@ public final class BanRepository {
                     if (roh != null) {
                         tmpRoh.put(schluessel, roh);
                     }
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     LOG.debug("Quarantäne-Sicherung für '{}' fehlgeschlagen.", schluessel, e);
                 }
                 continue;
@@ -209,7 +212,7 @@ public final class BanRepository {
                         }
                     }
                 }
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.error("Der Bann-Eintrag '{}' ist korrupt und wird QUARANTIERT (nicht gelöscht). "
                                 + "Bitte YAML prüfen/fixen – Eintrag wird bei jedem Save unverändert "
                                 + "zurückgeschrieben.",
@@ -219,7 +222,7 @@ public final class BanRepository {
                     if (roh != null) {
                         tmpRoh.put(schluessel, roh);
                     }
-                } catch (Exception sichernFehler) {
+                } catch (RuntimeException sichernFehler) {
                     LOG.debug("Quarantäne-Sicherung für '{}' fehlgeschlagen.", schluessel, sichernFehler);
                 }
             }
@@ -245,14 +248,14 @@ public final class BanRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            java.util.Map<StrafSchluessel, BanRecord> abgelaufen = new java.util.HashMap<>();
+            Map<StrafSchluessel, BanRecord> abgelaufen = new HashMap<>();
             bestand().forEach((key, record) -> {
                 if (record.istAbgelaufen(jetztMillis)) {
                     abgelaufen.put(key, record);
                 }
             });
             int entfernt = 0;
-            for (java.util.Map.Entry<StrafSchluessel, BanRecord> eintrag : abgelaufen.entrySet()) {
+            for (Map.Entry<StrafSchluessel, BanRecord> eintrag : abgelaufen.entrySet()) {
 
                 if (bestand().remove(eintrag.getKey(), eintrag.getValue())) {
                     entfernt++;
@@ -335,7 +338,7 @@ public final class BanRepository {
             try {
                 speichernDauerhaft();
                 return BannPersistenz.ERFOLG;
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 bestand().remove(key, bann);
                 LOG.error("Bann für {} konnte nicht dauerhaft gespeichert werden.",
                         bann.spielerUuid(), e);
@@ -440,7 +443,7 @@ public final class BanRepository {
                     speichernDauerhaft();
                 }
                 return true;
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 bestand().putIfAbsent(key, entfernt);
                 LOG.error("Bann-Rollback für {} konnte nicht dauerhaft gespeichert werden.",
                         spielerUuid, e);
@@ -471,7 +474,7 @@ public final class BanRepository {
 
     private void speichernDauerhaft() {
         Collection<BanRecord> snapshot = List.copyOf(bestand().values());
-        java.util.Map<String, Object> rohSnapshot = new java.util.HashMap<>(rohQuarantaene);
+        Map<String, Object> rohSnapshot = new HashMap<>(rohQuarantaene);
         Map<String, Object> root = konfigurationErstellen(snapshot, rohSnapshot);
         yamlSpeicher.speichern(root, datei);
     }
@@ -551,9 +554,9 @@ public final class BanRepository {
                 return List.of();
             }
 
-            java.util.Map<StrafSchluessel, BanRecord> snap = new java.util.HashMap<>(bestand());
+            Map<StrafSchluessel, BanRecord> snap = new HashMap<>(bestand());
             List<BanRecord> entfernt = new ArrayList<>(snap.size());
-            for (java.util.Map.Entry<StrafSchluessel, BanRecord> eintrag : snap.entrySet()) {
+            for (Map.Entry<StrafSchluessel, BanRecord> eintrag : snap.entrySet()) {
                 BanRecord record = eintrag.getValue();
                 if (filter != null && (record == null || !record.scope().equals(filter))) {
                     continue;
@@ -640,7 +643,7 @@ public final class BanRepository {
 
     private void speichern() {
         Collection<BanRecord> snapshot = List.copyOf(bestand().values());
-        java.util.Map<String, Object> rohSnapshot = new java.util.HashMap<>(rohQuarantaene);
+        Map<String, Object> rohSnapshot = new HashMap<>(rohQuarantaene);
         Map<String, Object> root = konfigurationErstellen(snapshot, rohSnapshot);
         ioExecutor.ausfuehrenMitSchluessel(datei.getName(), () -> yamlSpeicher.speichern(root, datei));
     }
@@ -678,25 +681,10 @@ public final class BanRepository {
     private void ladeAusMysql() {
         StoreLock.LOCK.writeLock().lock();
         try {
-            ConcurrentHashMap<StrafSchluessel, BanRecord> tmp = new ConcurrentHashMap<>();
-            StrafAliase neu = new StrafAliase();
-            try (Connection verbindung = mysql.verbindung();
-                 Statement statement = verbindung.createStatement();
-                 ResultSet ergebnis = statement.executeQuery(MYSQL_BANN_LESEN)) {
-                while (ergebnis.next()) {
-                    BanRecord bann = zeileLesen(ergebnis);
-                    var key = StrafSchluessel.von(bann.spielerUuid(), bann.scope());
-                    if (tmp.putIfAbsent(key, bann) != null) {
-                        throw new IllegalStateException("Mehrere SQL-Zeilen für denselben Strafschlüssel. Altbestand prüfen.");
-                    }
-                    neu.merke(bann.spielerUuid().toString(), bann.scope().speicherwert(),
-                            ergebnis.getString("uuid"), ergebnis.getString("scope"));
-                }
-            } catch (Exception e) {
-                throw new IllegalStateException("Banns konnten nicht aus MySQL geladen werden – Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
-            }
-            aliase = neu;
-            banns = tmp;
+            var neu = StrafMysql.spieler(mysql, MYSQL_BANN_LESEN, "Banns",
+                    BanRepository::zeileLesen, bann -> StrafSchluessel.von(bann.spielerUuid(), bann.scope()));
+            aliase = neu.aliase();
+            banns = neu.eintraege();
             LOG.info("Es wurden {} Banns aus MySQL geladen.", bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
@@ -750,7 +738,7 @@ public final class BanRepository {
                     }
                 }
                 verbindung.commit();
-            } catch (Exception e) {
+            } catch (SQLException | RuntimeException e) {
                 try {
                     verbindung.rollback();
                 } catch (SQLException rollbackFehler) {
@@ -758,7 +746,7 @@ public final class BanRepository {
                 }
                 throw e;
             }
-        } catch (Exception e) {
+        } catch (SQLException e) {
             LOG.error("Banns konnten nicht nach MySQL geschrieben werden.", e);
             throw new IllegalStateException("Banns konnten nicht nach MySQL geschrieben werden.", e);
         }
@@ -802,42 +790,12 @@ public final class BanRepository {
 
     private void schreibeZeile(BanRecord bann, String sql) {
         Objects.requireNonNull(bann, "Der Bann darf nicht null sein.");
-        Connection verbindung = null;
-        boolean autoCommit = true;
-        try {
-            verbindung = mysql.verbindung();
-            autoCommit = verbindung.getAutoCommit();
-            verbindung.setAutoCommit(false);
+        StrafMysql.schreiben(mysql, "Bann-Zeile konnte nicht nach MySQL geschrieben werden.", verbindung -> {
             try (PreparedStatement upsert = verbindung.prepareStatement(sql)) {
                 bindeUpsert(upsert, bann);
                 upsert.executeUpdate();
             }
-            verbindung.commit();
-        } catch (Exception e) {
-            try {
-                if (verbindung != null) {
-                    verbindung.rollback();
-                }
-            } catch (Exception rollbackFehler) {
-                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
-            }
-            LOG.error("Bann-Zeile für {} konnte nicht nach MySQL geschrieben werden.",
-                    bann.spielerUuid(), e);
-            throw new IllegalStateException("Bann-Zeile konnte nicht nach MySQL geschrieben werden.", e);
-        } finally {
-            if (verbindung != null) {
-                try {
-                    verbindung.setAutoCommit(autoCommit);
-                } catch (Exception restoreFehler) {
-                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
-                }
-                try {
-                    verbindung.close();
-                } catch (Exception closeFehler) {
-                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
-                }
-            }
-        }
+        });
     }
 
     void loescheZeileNachMysql(UUID spielerUuid, ServerScope scope) {
@@ -847,7 +805,7 @@ public final class BanRepository {
                 PreparedStatement loeschen = verbindung.prepareStatement(MYSQL_BANN_LOESCHEN)) {
             aliase.binde(loeschen, spielerUuid.toString(), scope.speicherwert());
             loeschen.executeUpdate();
-        } catch (Exception e) {
+        } catch (SQLException e) {
             LOG.error("Bann-Zeile für {} konnte nicht aus MySQL gelöscht werden.", spielerUuid, e);
             throw new IllegalStateException("Bann-Zeile konnte nicht aus MySQL gelöscht werden.", e);
         }
@@ -861,7 +819,7 @@ public final class BanRepository {
                 loeschen.addBatch();
             }
             int[] zaehler = loeschen.executeBatch();
-            if (zaehler.length != records.size() || java.util.Arrays.stream(zaehler).anyMatch(n -> n != 1)) {
+            if (zaehler.length != records.size() || Arrays.stream(zaehler).anyMatch(n -> n != 1)) {
                 throw new IllegalStateException("Bannbestand hat sich geändert. Bestand neu laden.");
             }
         } catch (SQLException e) {
@@ -869,44 +827,15 @@ public final class BanRepository {
         }
     }
 
-    void upsertBatchNachMysql(java.util.Collection<BanRecord> records) {
+    void upsertBatchNachMysql(Collection<BanRecord> records) {
         if (records == null || records.isEmpty()) {
             return;
         }
-        Connection verbindung = null;
-        boolean autoCommit = true;
-        try {
-            verbindung = mysql.verbindung();
-            autoCommit = verbindung.getAutoCommit();
-            verbindung.setAutoCommit(false);
+        StrafMysql.schreiben(mysql, "Bann-Batch-Upsert fehlgeschlagen.", verbindung -> {
             try (PreparedStatement upsert = verbindung.prepareStatement(MYSQL_BANN_UPSERT)) {
                 schreibeUpsertBatch(upsert, records);
             }
-            verbindung.commit();
-        } catch (Exception e) {
-            try {
-                if (verbindung != null) {
-                    verbindung.rollback();
-                }
-            } catch (Exception rollbackFehler) {
-                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
-            }
-            LOG.error("Bann-Batch-Upsert ({} Zeilen) fehlgeschlagen.", records.size(), e);
-            throw new IllegalStateException("Bann-Batch-Upsert fehlgeschlagen.", e);
-        } finally {
-            if (verbindung != null) {
-                try {
-                    verbindung.setAutoCommit(autoCommit);
-                } catch (Exception restoreFehler) {
-                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
-                }
-                try {
-                    verbindung.close();
-                } catch (Exception closeFehler) {
-                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
-                }
-            }
-        }
+        });
     }
 
     private void schreibeUpsertBatch(PreparedStatement upsert, Collection<BanRecord> records) throws SQLException {
@@ -952,7 +881,7 @@ public final class BanRepository {
     }
 
     private Map<String, Object> konfigurationErstellen(Collection<BanRecord> eintraege,
-                                                      java.util.Map<String, Object> rohQuarantaene) {
+                                                      Map<String, Object> rohQuarantaene) {
         Map<String, Object> root = new LinkedHashMap<>();
         for (BanRecord bann : eintraege) {
             String pfad = bann.spielerUuid() + "|" + bann.scope().speicherwert();
@@ -969,7 +898,7 @@ public final class BanRepository {
             root.put(pfad, abschnitt);
         }
         if (rohQuarantaene != null) {
-            for (java.util.Map.Entry<String, Object> roh : rohQuarantaene.entrySet()) {
+            for (Map.Entry<String, Object> roh : rohQuarantaene.entrySet()) {
                 if (roh.getKey() == null) {
                     continue;
                 }
@@ -983,7 +912,7 @@ public final class BanRepository {
                         }
                     }
                     root.put(ziel, roh.getValue());
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     LOG.warn("Quarantäne-Eintrag '{}' konnte nicht zurückgeschrieben werden.", roh.getKey(), e);
                 }
             }

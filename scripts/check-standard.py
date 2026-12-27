@@ -38,6 +38,13 @@ def check(root=ROOT):
         errors.append("Gemeinsame README-Texte weichen von der Vorlage ab.")
     check_structure(root, handbook)
     check_commands(root)
+    for source in root.glob("*/src/*/java/**/*.java"):
+        text = source.read_text(encoding="utf-8")
+        for number, line in enumerate(text.splitlines(), start=1):
+            if line.endswith((" ", "\t")) or line.startswith("\t"):
+                errors.append(f"{source.relative_to(root)}:{number} Einrückung oder Leerzeichen am Zeilenende prüfen.")
+        if text and not text.endswith("\n"):
+            errors.append(f"{source.relative_to(root)} Abschlusszeile fehlt.")
     if errors:
         raise ValueError("\n".join(errors))
     return len(standard["files"])

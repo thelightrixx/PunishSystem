@@ -1,18 +1,21 @@
 package de.lightrixx.punish.bridge;
 
 import de.lightrixx.punish.core.EditTypen;
-import de.lightrixx.punish.core.VorlagenRegeln;
+import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.RangBuendel;
-import de.lightrixx.punish.util.TabHinweis;
+import de.lightrixx.punish.core.VorlagenRegeln;
+import de.lightrixx.punish.model.ServerScope;
 import de.lightrixx.punish.storage.PlayerCache;
+import de.lightrixx.punish.util.TabHinweis;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -24,24 +27,18 @@ import java.util.UUID;
 
 public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabCompleter, TunnelVorschlag {
 
-    private static final org.slf4j.Logger LOG =
-            org.slf4j.LoggerFactory.getLogger(BridgeBefehlWeiterleitung.class);
+    private static final Logger LOG =
+            LoggerFactory.getLogger(BridgeBefehlWeiterleitung.class);
     private static final List<String> FALLBACK_DAUERN =
             List.of("10m", "1h", "6h", "1d", "7d", "30d", "perm");
     private static final List<String> FALLBACK_SERVER = List.of("lobby", "survival");
-    private static final int MAX_VORSCHLAEGE = 25;
 
     private final KanalClient kanal;
     private final String zielBefehl;
     private final String permission;
     private final boolean mitScopeVorschlag;
     private final BridgeKonfiguration config;
-    private volatile BanCache banCache;
-    private volatile MuteCache muteCache;
-    private volatile TimeoutCache timeoutCache;
-    private volatile IpMuteCache ipMuteCache;
-    private volatile FreezeCache freezeCache;
-    private volatile PlayerCache spielerCache;
+    private final SpielerVorschlaege ziele = new SpielerVorschlaege();
 
     public BridgeBefehlWeiterleitung(KanalClient kanal, String zielBefehl,
                                      String permission, boolean mitScopeVorschlag) {
@@ -60,18 +57,15 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
 
     public void mitStrafCaches(BanCache banCache, MuteCache muteCache,
                                TimeoutCache timeoutCache, IpMuteCache ipMuteCache) {
-        this.banCache = banCache;
-        this.muteCache = muteCache;
-        this.timeoutCache = timeoutCache;
-        this.ipMuteCache = ipMuteCache;
+        ziele.mitStrafCaches(banCache, muteCache, timeoutCache, ipMuteCache);
     }
 
     public void mitFreezeCache(FreezeCache freezeCache) {
-        this.freezeCache = freezeCache;
+        ziele.mitFreezeCache(freezeCache);
     }
 
     public void mitSpielerCache(PlayerCache spielerCache) {
-        this.spielerCache = spielerCache;
+        ziele.mitSpielerCache(spielerCache);
     }
 
     @Override
@@ -138,7 +132,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                     zielBefehl, nameFuerLog(sender), permission);
             try {
                 sender.sendMessage(prefixHinweis("Dazu hast du keine Berechtigung.", NamedTextColor.RED));
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.debug("Kein-Recht-Hinweis konnte nicht gesendet werden.", e);
             }
             return;
@@ -163,7 +157,8 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         UUID alsUuid = spieler.getUniqueId();
         try {
             kanal.sendeBefehl(alsUuid, zeile.toString());
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
+            LOG.debug("Weiterleitung von /{} an den Proxy fehlgeschlagen.", zielBefehl, e);
             sender.sendMessage(prefixHinweis("Der Proxy ist nicht erreichbar. Verbindung und Diagnose prüfen.", NamedTextColor.RED));
         }
     }
@@ -187,7 +182,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             return chatfilter(sender, args);
         }
         if (args == null || args.length == 0) {
-            return spielerVorschlag(sender, "");
+            return ziele.namen(sender, "");
         }
         String befehl = zielBefehl.trim().toLowerCase(Locale.ROOT);
         String aktuell = args[args.length - 1] == null ? "" : args[args.length - 1];
@@ -231,35 +226,33 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             case "timeout-all" -> muteTimeoutAll(sender, args, aktuell, "timeout");
             case "kick-all", "pardon-all", "unmute-all", "untimeout-all" ->
                     bestaetigungUndGrund(sender, args, aktuell, befehl);
-            case "pardon", "unmute", "untimeout", "unfreeze" -> entstrafe(sender, aktuell, befehl);
-            case "unban-ip" -> entstrafeIp(sender, aktuell, "unban-ip");
-            case "unmute-ip" -> entstrafeIp(sender, aktuell, "unmute-ip");
-            case "untimeout-ip" -> entstrafeIp(sender, aktuell, "untimeout-ip");
+            case "pardon", "unmute", "untimeout", "unfreeze" -> ziele.aktiveNamen(befehl, aktuell);
+            case "unban-ip", "unmute-ip", "untimeout-ip" -> ziele.aktiveIps(befehl, aktuell);
             case "verstoss" -> verstoss(sender, args, aktuell);
             case "warn" -> warn(sender, args, aktuell);
             case "punish" -> punishVorlagen(sender, args, aktuell);
             case "punish-note", "psnote" -> notiz(sender, args, aktuell);
             case "punish-status", "psstatus", "punish-history", "pshistory" ->
-                    statusHistory(befehl, sender, args, aktuell);
-            case "pscheck" -> args.length == 1 ? spielerVorschlag(sender, aktuell) : List.of();
+                    statusUndVerlauf(befehl, sender, args, aktuell);
+            case "pscheck" -> args.length == 1 ? ziele.namen(sender, aktuell) : List.of();
             case "alts" -> alts(args, aktuell, sender);
-            case "punish-delete-ip", "psdelete-ip", "psdeleteip" -> deleteIp(sender, aktuell);
+            case "punish-delete-ip", "psdelete-ip", "psdeleteip" -> ipLoeschen(sender, aktuell);
             case "punish-version", "psversion" -> args.length <= 1
                     ? TabHinweis.filtere(List.of("server", "proxy"), aktuell) : List.of();
             case "punish-help", "pshelp" -> List.of();
             case "punish-stats", "psstats" -> args.length <= 1
                     ? TabHinweis.filtere(List.of("7d", "30d", "90d", "all"), aktuell)
-                    : spielerVorschlag(sender, aktuell);
+                    : ziele.namen(sender, aktuell);
             case "punish-export", "psexport", "punish-search" -> List.of();
-            case "punish-katalog" -> args.length <= 1 ? spielerVorschlag(sender, aktuell)
+            case "punish-katalog" -> args.length <= 1 ? ziele.namen(sender, aktuell)
                     : args.length == 2 ? TabHinweis.filtere(config.strafkatalogRegeln(), aktuell) : endFlags(sender, aktuell);
             case "punish-fall" -> args.length <= 1
                     ? TabHinweis.filtere(List.of("list", "info", "create", "notiz", "beweis", "report", "strafe", "close", "reopen"), aktuell)
                     : args.length == 2 && (args[0].equalsIgnoreCase("create") || args[0].equalsIgnoreCase("list"))
-                            ? spielerVorschlag(sender, aktuell) : List.of();
+                            ? ziele.namen(sender, aktuell) : List.of();
             case "chatfilter-pruefung" -> args.length <= 1
                     ? TabHinweis.filtere(List.of("list", "info", "berechtigt", "fehlalarm", "korrektur"), aktuell) : List.of();
-            default -> args.length <= 2 ? spielerVorschlag(sender, aktuell) : endFlags(sender, aktuell);
+            default -> args.length <= 2 ? ziele.namen(sender, aktuell) : endFlags(sender, aktuell);
         };
     }
 
@@ -293,7 +286,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 if (dauer != null && ! dauer.isBlank()) {
                     return "Empf. Dauer: " + dauer.trim();
                 }
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.trace("Empfohlene Dauer konnte nicht gelesen werden.", e);
             }
         }
@@ -374,7 +367,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
     private List<String> strafeMitDauer(CommandSender sender, String[] args, String aktuell,
                                        String befehl) {
         if (args.length == 1) {
-            return spielerVorschlag(sender, aktuell);
+            return ziele.namen(sender, aktuell);
         }
         if (args.length == 2) {
             List<String> dauern = new ArrayList<>(dauernOhnePermFuer(befehl));
@@ -393,7 +386,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
     private List<String> grundAb(CommandSender sender, String[] args, String aktuell,
                                  String grundSchluessel, int abPosition) {
         if (args.length == 1) {
-            return spielerVorschlag(sender, aktuell);
+            return ziele.namen(sender, aktuell);
         }
         return grundOderEnde(sender, args, abPosition - 1, grundSchluessel);
     }
@@ -427,7 +420,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
 
     private List<String> punishVorlagen(CommandSender sender, String[] args, String aktuell) {
         if (args.length == 1) {
-            return spielerVorschlag(sender, aktuell);
+            return ziele.namen(sender, aktuell);
         }
         if (args.length == 2) {
             List<String> vorschlaege = new ArrayList<>(vorlagenNamen(sender));
@@ -449,7 +442,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 }
             }
             return namen;
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.trace("Vorlagen konnten nicht gelesen werden.", e);
             return List.of();
         }
@@ -460,14 +453,14 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             return null;
         }
         try {
-            for (de.lightrixx.punish.core.Konfiguration.Vorlage vorlage : config.vorlagen()) {
+            for (Konfiguration.Vorlage vorlage : config.vorlagen()) {
                 if (vorlage.grund() != null && vorlage.grund().trim().equalsIgnoreCase(vorschlag.trim())) {
                     return vorlage.dauer() == null || vorlage.dauer().isBlank()
                             ? String.valueOf(vorlage.befehl())
                             : vorlage.befehl() + " " + vorlage.dauer();
                 }
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.trace("Vorlagen-Hinweis konnte nicht gelesen werden.", e);
         }
         return null;
@@ -475,7 +468,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
 
     private List<String> kickNormal(CommandSender sender, String[] args, String aktuell) {
         if (args.length == 1) {
-            return spielerVorschlag(sender, aktuell);
+            return ziele.namen(sender, aktuell);
         }
         if (args.length == 2) {
             return grundUndEnde(sender, aktuell, "kick");
@@ -487,9 +480,9 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         if (args.length == 1) {
             Set<String> vorschlaege = new LinkedHashSet<>();
             if (hat(sender, "punish.alts")) {
-                vorschlaege.addAll(onlineIps(sender));
+                vorschlaege.addAll(ziele.onlineIps(sender));
             }
-            vorschlaege.addAll(spielerVorschlag(sender, aktuell));
+            vorschlaege.addAll(ziele.namen(sender, aktuell));
             return TabHinweis.filtere(new ArrayList<>(vorschlaege), aktuell);
         }
         if (args.length == 2) {
@@ -540,28 +533,6 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         return grundOderEnde(sender, args, pflicht ? 1 : 0, "kick-all".equals(befehl) ? "kick" : "ban");
     }
 
-    private List<String> entstrafe(CommandSender sender, String aktuell, String befehl) {
-        if (aktuell.startsWith("--") || (aktuell.startsWith("-") && ! aktuell.startsWith("--"))) {
-            return entstrafeFlags(sender, aktuell);
-        }
-        List<String> aktive = aktiveNamen(befehl, aktuell);
-        if (! aktive.isEmpty() || ! aktuell.isBlank()) {
-            return aktive;
-        }
-        return aktiveNamen(befehl, "");
-    }
-
-    private List<String> entstrafeIp(CommandSender sender, String aktuell, String befehl) {
-        if (aktuell.startsWith("--") || (aktuell.startsWith("-") && ! aktuell.startsWith("--"))) {
-            return entstrafeFlags(sender, aktuell);
-        }
-        List<String> aktive = aktiveIps(befehl, aktuell);
-        if (! aktive.isEmpty() || ! aktuell.isBlank()) {
-            return aktive;
-        }
-        return aktiveIps(befehl, "");
-    }
-
     private List<String> entstrafeFlags(CommandSender sender, String aktuell) {
         if (aktuell.startsWith("--")) {
             List<String> flags = new ArrayList<>(scopeVorschlaege());
@@ -569,124 +540,6 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             return TabHinweis.filtere(flags, aktuell);
         }
         return darfSilent(sender) ? TabHinweis.filtere(List.of("-s"), aktuell) : List.of();
-    }
-
-    private List<String> aktiveNamen(String befehl, String prefix) {
-        long jetzt = System.currentTimeMillis();
-        String gesucht = prefix == null ? "" : prefix.trim().toLowerCase(Locale.ROOT);
-        boolean aktiveVorhanden = false;
-        Set<String> namen = new LinkedHashSet<>();
-        try {
-            if ("pardon".equals(befehl) && banCache != null) {
-                for (var eintrag : banCache.alle()) {
-                    if (eintrag != null && eintrag.istAktiv(jetzt) && eintrag.name() != null
-                            && ! eintrag.name().isBlank()) {
-                        aktiveVorhanden = true;
-                        String name = eintrag.name().trim();
-                        if (gesucht.isEmpty() || name.toLowerCase(Locale.ROOT).startsWith(gesucht)) {
-                            namen.add(name);
-                        }
-                    }
-                    if (namen.size() >= 50) {
-                        break;
-                    }
-                }
-            } else if ("unmute".equals(befehl) && muteCache != null) {
-                for (var eintrag : muteCache.alle()) {
-                    if (eintrag != null && eintrag.istAktiv(jetzt) && eintrag.name() != null
-                            && ! eintrag.name().isBlank()) {
-                        aktiveVorhanden = true;
-                        String name = eintrag.name().trim();
-                        if (gesucht.isEmpty() || name.toLowerCase(Locale.ROOT).startsWith(gesucht)) {
-                            namen.add(name);
-                        }
-                    }
-                    if (namen.size() >= 50) {
-                        break;
-                    }
-                }
-            } else if ("untimeout".equals(befehl) && timeoutCache != null) {
-                for (var eintrag : timeoutCache.alle()) {
-                    if (eintrag != null && eintrag.istAktiv(jetzt) && eintrag.name() != null
-                            && ! eintrag.name().isBlank()) {
-                        aktiveVorhanden = true;
-                        String name = eintrag.name().trim();
-                        if (gesucht.isEmpty() || name.toLowerCase(Locale.ROOT).startsWith(gesucht)) {
-                            namen.add(name);
-                        }
-                    }
-                    if (namen.size() >= 50) {
-                        break;
-                    }
-                }
-            } else if ("unfreeze".equals(befehl) && freezeCache != null) {
-                for (var eintrag : freezeCache.alle()) {
-                    if (eintrag == null || !eintrag.istAktiv(jetzt) || eintrag.name().isBlank()) {
-                        continue;
-                    }
-                    aktiveVorhanden = true;
-                    String name = eintrag.name().trim();
-                    if (name.toLowerCase(Locale.ROOT).startsWith(gesucht)) {
-                        namen.add(name);
-                    }
-                    if (namen.size() >= 50) {
-                        break;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            LOG.trace("Aktive Strafnamen konnten nicht gelesen werden.", e);
-        }
-        List<String> gefiltert = TabHinweis.filtere(new ArrayList<>(namen), prefix);
-        if (! gefiltert.isEmpty()) {
-            gefiltert.sort(String.CASE_INSENSITIVE_ORDER);
-            return TabHinweis.begrenzeDistinct(gefiltert, MAX_VORSCHLAEGE);
-        }
-        if (aktiveVorhanden) {
-            return List.of();
-        }
-        return spielerVorschlagFallback(prefix);
-    }
-
-    private List<String> aktiveIps(String befehl, String prefix) {
-        long jetzt = System.currentTimeMillis();
-        String gesucht = prefix == null ? "" : prefix.trim().toLowerCase(Locale.ROOT);
-        Set<String> ips = new LinkedHashSet<>();
-        try {
-            if ("unmute-ip".equals(befehl) && ipMuteCache != null) {
-                for (var eintrag : ipMuteCache.alle()) {
-                    if (eintrag != null && eintrag.istAktiv(jetzt) && eintrag.ip() != null
-                            && ! eintrag.ip().isBlank()) {
-                        String ip = eintrag.ip().trim();
-                        if (gesucht.isEmpty() || ip.toLowerCase(Locale.ROOT).startsWith(gesucht)) {
-                            ips.add(ip);
-                        }
-                    }
-                    if (ips.size() >= MAX_VORSCHLAEGE) {
-                        break;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            LOG.trace("Aktive IP-Strafen konnten nicht gelesen werden.", e);
-        }
-        List<String> gefiltert = TabHinweis.filtere(new ArrayList<>(ips), prefix);
-        if (! gefiltert.isEmpty()) {
-            gefiltert.sort(String.CASE_INSENSITIVE_ORDER);
-            return TabHinweis.begrenzeDistinct(gefiltert, MAX_VORSCHLAEGE);
-        }
-        return List.of();
-    }
-
-    private List<String> spielerVorschlagFallback(String prefix) {
-        try {
-            Set<String> vorschlaege = new LinkedHashSet<>(filtereBestrafbareOnline(null, "", new LinkedHashSet<>()));
-            List<String> gefiltert = new ArrayList<>(TabHinweis.filtere(new ArrayList<>(vorschlaege), prefix));
-            gefiltert.sort(String.CASE_INSENSITIVE_ORDER);
-            return TabHinweis.begrenzeDistinct(gefiltert, MAX_VORSCHLAEGE);
-        } catch (Exception e) {
-            return List.of();
-        }
     }
 
     private List<String> verstoss(CommandSender sender, String[] args, String aktuell) {
@@ -705,7 +558,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         }
         String sub = args[0].toLowerCase(Locale.ROOT);
         if (args.length == 2) {
-            return spielerVorschlag(sender, aktuell);
+            return ziele.namen(sender, aktuell);
         }
         if ("add".equals(sub)) {
             List<String> gemischt = new ArrayList<>(TabHinweis.VERSTOSS_LEVEL_VORSCHLAEGE);
@@ -723,14 +576,14 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
     private List<String> warn(CommandSender sender, String[] args, String aktuell) {
         if (args.length == 1) {
             List<String> vorschlaege = new ArrayList<>(List.of("add", "delete", "list"));
-            vorschlaege.addAll(spielerVorschlag(sender, aktuell));
+            vorschlaege.addAll(ziele.namen(sender, aktuell));
             return TabHinweis.filtere(vorschlaege.stream().distinct().toList(), aktuell);
         }
         String sub = args[0].toLowerCase(Locale.ROOT);
         if (args.length == 2) {
             return switch (sub) {
-                case "add" -> spielerVorschlag(sender, aktuell);
-                case "delete", "list" -> spielerVorschlag(sender, aktuell);
+                case "add" -> ziele.namen(sender, aktuell);
+                case "delete", "list" -> ziele.namen(sender, aktuell);
                 default -> grundUndEndeOhneScope(sender, aktuell, "warn");
             };
         }
@@ -756,7 +609,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             return TabHinweis.filtere(List.of("add", "delete", "list"), aktuell);
         }
         if (args.length == 2) {
-            return spielerVorschlag(sender, aktuell);
+            return ziele.namen(sender, aktuell);
         }
         return darfSilent(sender) ? TabHinweis.filtere(List.of("-s"), aktuell) : List.of();
     }
@@ -850,7 +703,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         }
         int ziel = show ? 2 : 1;
         if (args.length == ziel + 1) {
-            return spielerVorschlag(sender, aktuell);
+            return ziele.namen(sender, aktuell);
         }
         // Nur der Proxy kennt die Fallnummern der Listeneinträge.
         if (show || (liste && args.length == ziel + 2)) {
@@ -873,7 +726,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         return TabHinweis.filtere(felder, aktuell);
     }
 
-    private List<String> statusHistory(String befehl, CommandSender sender, String[] args, String aktuell) {
+    private List<String> statusUndVerlauf(String befehl, CommandSender sender, String[] args, String aktuell) {
         List<String> filterNamen = filterNamen(befehl);
         boolean history = "punish-history".equals(befehl) || "pshistory".equals(befehl);
         String grundRecht = history ? "punish.history" : "punish.status";
@@ -896,7 +749,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                     return List.of();
                 }
                 List<String> namen = new ArrayList<>();
-                for (String n : spielerVorschlag(sender, aktuell.substring(trenner + 1))) {
+                for (String n : ziele.namen(sender, aktuell.substring(trenner + 1))) {
                     namen.add(praefix + n);
                 }
                 return TabHinweis.filtere(namen, aktuell);
@@ -909,7 +762,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             List<String> vorschlaege = new ArrayList<>();
             if (darfFremd || hat(sender, "punish.own")) { vorschlaege.add("self"); }
             if (hat(sender, grundRecht + ".server")) { vorschlaege.add("server"); }
-            if (darfFremd) { vorschlaege.addAll(spielerVorschlag(sender, aktuell)); }
+            if (darfFremd) { vorschlaege.addAll(ziele.namen(sender, aktuell)); }
             vorschlaege.add("filter:");
             if (darfFremd) { vorschlaege.add("player:"); }
             vorschlaege.add("page:");
@@ -1000,28 +853,27 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         return TabHinweis.filtere(werte, args == null || args.length == 0 ? "" : args[0]);
     }
 
-    private List<String> alts(String[] args, String aktuell, CommandSender sender) {        if (args.length == 1) {
-            return spielerVorschlag(sender, aktuell);
+    private List<String> alts(String[] args, String aktuell, CommandSender sender) {
+        if (args.length == 1) {
+            return ziele.namen(sender, aktuell);
         }
         List<String> flags = new ArrayList<>(scopeVorschlaege());
         flags.add("--unbekannt");
         return TabHinweis.filtere(flags, aktuell);
     }
 
-    private List<String> deleteIp(CommandSender sender, String aktuell) {
-        Set<String> vorschlaege = new LinkedHashSet<>(spielerVorschlag(sender, aktuell));
-        if (hat(sender, "punish.deleteip") || hat(sender, "punish.alts")) {
-            vorschlaege.addAll(onlineIps(sender));
-        }
+    private List<String> ipLoeschen(CommandSender sender, String aktuell) {
+        Set<String> vorschlaege = new LinkedHashSet<>(ziele.namen(sender, aktuell));
+        vorschlaege.addAll(ziele.onlineIps(sender));
         return TabHinweis.filtere(new ArrayList<>(vorschlaege), aktuell);
     }
 
     private List<String> scopeVorschlaege() {
         List<String> flags = new ArrayList<>(List.of("--global"));
         for (String server : serverNamen()) {
-            String normalisiert = de.lightrixx.punish.model.ServerScope.normalisiereServerName(server);
+            String normalisiert = ServerScope.normalisiereServerName(server);
             if (normalisiert != null) {
-                flags.add(de.lightrixx.punish.model.ServerScope.server(normalisiert).alsFlag());
+                flags.add(ServerScope.server(normalisiert).alsFlag());
             }
         }
         return flags;
@@ -1034,7 +886,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 if (server != null && ! server.isEmpty()) {
                     return server;
                 }
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.trace("Bekannte Server konnten nicht gelesen werden.", e);
             }
         }
@@ -1048,7 +900,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 if (dauern != null && ! dauern.isEmpty()) {
                     return dauern;
                 }
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.trace("Dauerliste konnte nicht gelesen werden.", e);
             }
             try {
@@ -1056,7 +908,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 if (dauern != null && ! dauern.isEmpty()) {
                     return dauern;
                 }
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.trace("Tab-Dauerliste konnte nicht gelesen werden.", e);
             }
         }
@@ -1070,7 +922,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 if (gruende != null && ! gruende.isEmpty()) {
                     return gruende;
                 }
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.trace("Grundliste konnte nicht gelesen werden.", e);
             }
             try {
@@ -1078,7 +930,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 if (gruende != null && ! gruende.isEmpty()) {
                     return gruende;
                 }
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.trace("Tab-Grundliste konnte nicht gelesen werden.", e);
             }
         }
@@ -1098,13 +950,13 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         return befehl;
     }
 
-    private static boolean hat(CommandSender sender, String permission) {
+    static boolean hat(CommandSender sender, String permission) {
         if (sender == null || permission == null || permission.isBlank()) {
             return false;
         }
         try {
             return RangBuendel.gewaehrt(sender::hasPermission, permission);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Permission-Check fehlgeschlagen.", e);
             return false;
         }
@@ -1117,180 +969,13 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             }
             String name = sender.getName();
             return name == null || name.isBlank() ? "?" : name;
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
+            LOG.trace("Name des Absenders nicht lesbar.", e);
             return "?";
         }
     }
 
     private static boolean darfSilent(CommandSender sender) {
         return hat(sender, "punish.allow-silent-syntax");
-    }
-
-    private static final List<String> IGNORE_KNOTEN = List.of(
-            "punish.ignore.*",
-            "punish.ignore.ban",
-            "punish.ignore.mute",
-            "punish.ignore.timeout",
-            "punish.ignore.freeze",
-            "punish.ignore.kick",
-            "punish.ignore.warn",
-            "punish.ignore.verstoss",
-            "punish.ignore.note",
-            "punish.ignore.alts",
-            "punish.ignore.report");
-
-    private static boolean istGeschuetzt(Player ziel) {
-        if (ziel == null) {
-            return true;
-        }
-        try {
-            for (String knoten : IGNORE_KNOTEN) {
-                try {
-                    if (ziel.hasPermission(knoten)) {
-                        return true;
-                    }
-                } catch (Exception e) {
-                    return false;
-                }
-            }
-            return false;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private List<String> spielerVorschlag(CommandSender sender, String prefix) {
-        String vergleich = prefix == null ? "" : prefix.trim().toLowerCase(Locale.ROOT);
-        Set<String> online = new LinkedHashSet<>();
-        Set<String> kombiniert = new LinkedHashSet<>(filtereBestrafbareOnline(sender, vergleich, online));
-        if (vergleich.length() >= 3 && kombiniert.size() < MAX_VORSCHLAEGE) {
-            for (String offline : offlineVorschlaege(sender, vergleich, online)) {
-                if (kombiniert.size() >= MAX_VORSCHLAEGE) {
-                    break;
-                }
-                kombiniert.add(offline);
-            }
-        }
-        List<String> ergebnis = new ArrayList<>(TabHinweis.filtere(new ArrayList<>(kombiniert), prefix));
-        ergebnis.sort(String.CASE_INSENSITIVE_ORDER);
-        return TabHinweis.begrenzeDistinct(ergebnis, MAX_VORSCHLAEGE);
-    }
-
-    private static List<String> filtereBestrafbareOnline(CommandSender sender, String vergleichRaw,
-                                                        Set<String> onlineNamen) {
-        String vergleich = vergleichRaw == null ? "" : vergleichRaw.trim().toLowerCase(Locale.ROOT);
-        String eigenerName = sender instanceof Player spieler ? spieler.getName() : null;
-        List<String> namen = new ArrayList<>();
-        try {
-            for (Player online : Bukkit.getOnlinePlayers()) {
-                if (online == null || online.getName() == null) {
-                    continue;
-                }
-                onlineNamen.add(online.getName().toLowerCase(Locale.ROOT));
-                if (eigenerName != null && online.getName().equalsIgnoreCase(eigenerName)) {
-                    continue;
-                }
-                if (istGeschuetzt(online)) {
-                    continue;
-                }
-                if (vergleich.isEmpty() || online.getName().toLowerCase(Locale.ROOT).startsWith(vergleich)) {
-                    namen.add(online.getName());
-                }
-                if (namen.size() >= MAX_VORSCHLAEGE) {
-                    break;
-                }
-            }
-        } catch (Exception e) {
-            LOG.trace("Online-Spieler konnten nicht gelesen werden.", e);
-        }
-        namen.sort(String.CASE_INSENSITIVE_ORDER);
-        return namen;
-    }
-
-    // Ein gemeinsamer Abruf pro Bridge. Bei jedem TAB nur Namen vergleichen, keine Profile lesen.
-    private static List<String> offlineNamen = List.of();
-    private static long offlineStand;
-
-    private static synchronized List<String> offlineSpielerMitCache() {
-        long jetzt = System.nanoTime();
-        if (offlineStand != 0 && jetzt - offlineStand < 30_000_000_000L) {
-            return offlineNamen;
-        }
-        try {
-            var frisch = new ArrayList<String>();
-            for (var offline : Bukkit.getOfflinePlayers()) {
-                if (offline == null) continue;
-                String name = offline.getName();
-                if (name != null && !name.isBlank()) frisch.add(name.trim());
-            }
-            offlineNamen = List.copyOf(frisch);
-            offlineStand = jetzt;
-        } catch (Exception e) {
-            LOG.debug("Offline-Spieler konnten nicht gelesen werden.", e);
-        }
-        return offlineNamen;
-    }
-
-    private List<String> offlineVorschlaege(CommandSender sender, String vergleich, Set<String> online) {
-        Set<String> klein = new LinkedHashSet<>(online);
-        if (sender instanceof Player spieler && spieler.getName() != null) {
-            klein.add(spieler.getName().toLowerCase(Locale.ROOT));
-        }
-        List<String> treffer = new ArrayList<>();
-        for (String name : offlineSpielerMitCache()) {
-            if (name.regionMatches(true, 0, vergleich, 0, vergleich.length())
-                    && klein.add(name.toLowerCase(Locale.ROOT))) {
-                treffer.add(name);
-                if (treffer.size() >= MAX_VORSCHLAEGE) {
-                    break;
-                }
-            }
-        }
-        PlayerCache cache = spielerCache;
-        if (treffer.size() < MAX_VORSCHLAEGE && cache != null) {
-            try {
-                treffer.addAll(cache.namensvorschlaege(vergleich, klein, MAX_VORSCHLAEGE - treffer.size()));
-            } catch (Exception e) {
-                LOG.trace("Spieler-Cache konnte nicht gelesen werden.", e);
-            }
-        }
-        treffer.sort(String.CASE_INSENSITIVE_ORDER);
-        return treffer;
-    }
-
-    private List<String> onlineIps(CommandSender sender) {
-        Set<String> ips = new LinkedHashSet<>();
-        boolean vollansicht = hat(sender, "punish.alts") || hat(sender, "punish.deleteip");
-        if (!vollansicht) {
-            return new ArrayList<>(ips);
-        }
-        try {
-            for (Player online : Bukkit.getOnlinePlayers()) {
-                if (online == null) {
-                    continue;
-                }
-                String roh = null;
-                try {
-                    var adresse = online.getAddress();
-                    if (adresse != null && adresse.getAddress() != null) {
-                        roh = adresse.getAddress().getHostAddress();
-                    }
-                } catch (Exception e) {
-                    LOG.trace("Online-IP konnte nicht gelesen werden.", e);
-                }
-                if (roh == null || roh.isBlank() || roh.equalsIgnoreCase("unbekannt")) {
-                    continue;
-                }
-                try {
-                    String kanonisch = de.lightrixx.punish.model.IpBanRecord.kanonisieren(roh.trim());
-                    ips.add(kanonisch);
-                } catch (Exception e) {
-                    LOG.trace("Online-IP konnte nicht kanonisiert werden.", e);
-                }
-            }
-        } catch (Exception e) {
-            LOG.trace("Online-IPs konnten nicht gelesen werden.", e);
-        }
-        return new ArrayList<>(ips);
     }
 }

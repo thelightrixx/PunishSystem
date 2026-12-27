@@ -4,12 +4,16 @@
   <parent>
     <groupId>de.lightrixx</groupId>
     <artifactId>punish-parent</artifactId>
-    <version>v4.7.0</version>
+    <version>v4.7.1</version>
   </parent>
   <artifactId>punish-velocity</artifactId>
   <packaging>jar</packaging>
   <name>PunishSystem (Velocity)</name>
   <description>Proxy-Plugin: zentrale Logik, Scopes, Login-Enforcement, Bridge-Kanal.</description>
+  <properties>
+    <coverage.lines>0.59</coverage.lines>
+    <coverage.branches>0.50</coverage.branches>
+  </properties>
   <dependencies>
     <dependency>
       <groupId>net.luckperms</groupId>
@@ -92,6 +96,9 @@
                   <artifact>*:*</artifact>
                   <excludes>
                     <exclude>META-INF/maven/**</exclude>
+                    <exclude>META-INF/MANIFEST.MF</exclude>
+                    <exclude>module-info.class</exclude>
+                    <exclude>META-INF/versions/*/module-info.class</exclude>
                     <exclude>META-INF/*.SF</exclude>
                     <exclude>META-INF/*.DSA</exclude>
                     <exclude>META-INF/*.RSA</exclude>

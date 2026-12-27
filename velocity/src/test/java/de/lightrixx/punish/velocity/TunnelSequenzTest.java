@@ -112,6 +112,39 @@ class TunnelSequenzTest {
     }
 
     @Test
+    void helloOhneLesbarenVelocityNamenErlaubtKeineBefehle() throws Exception {
+        var kanal = kanal();
+        var server = server("lobby");
+        var info = server.getServerInfo();
+        when(server.getServerInfo()).thenThrow(new IllegalStateException("Backend getrennt")).thenReturn(info);
+
+        kanal.beantworteHello(server, "lobby", Protokoll.VERSION, "v4.7.0", "bridge");
+
+        assertNull(kanal.sequenzPruefen(server, Protokoll.rahmeMitSequenz(
+                Protokoll.befehlAusfuehren(null, "mute Ziel 5m"), 1L)));
+    }
+
+    @Test
+    void abweichenderNameSetztEmpfangsstandNichtZurueck() throws Exception {
+        var kanal = kanal();
+        var server = server("lobby");
+        kanal.beantworteHello(server, "unbekannt", Protokoll.VERSION, "v4.7.0", "bridge");
+        byte[] befehl = Protokoll.rahmeMitSequenz(Protokoll.befehlAusfuehren(null, "mute Ziel 5m"), 1L);
+        assertNotNull(kanal.sequenzPruefen(server, befehl));
+
+        assertNull(kanal.sequenzPruefen(server, Protokoll.hello("survival", "v4.7.0", "bridge")));
+        assertNull(kanal.sequenzPruefen(server, befehl));
+    }
+
+    @Test
+    void ungueltigerVelocityNameBleibtAuchBeiPassenderMeldungGesperrt() throws Exception {
+        var kanal = kanal();
+        var server = server("global");
+        kanal.beantworteHello(server, "global", Protokoll.VERSION, "v4.7.0", "bridge");
+        assertNull(kanal.sequenzPruefen(server, Protokoll.hello("global", "v4.7.0", "bridge")));
+    }
+
+    @Test
     void helloOeffnetTor() throws Exception {
         BrueckenKanal kanal = kanal();
         RegisteredServer server = server("lobby");

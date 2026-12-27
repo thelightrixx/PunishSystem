@@ -60,6 +60,30 @@ class OnnxToxicityServiceTest {
         }
     }
 
+    @Test
+    void tokenizerUndAlleDreiTensorenErreichenDieNativeInferenz(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path ordner) throws Exception {
+        // Eigener ONNX-Testgraph (IR 8, Opset 13). Logits sind die Konstante 10 und
+        // ReduceSum(input_ids * attention_mask + token_type_ids) mit variabler Tokenzahl.
+        byte[] modell = java.util.Base64.getDecoder().decode(
+                "CAhCAhANOuECCioKCWlucHV0X2lkcwoOYXR0ZW50aW9uX21hc2sSCG1hc2tpZXJ0IgNNdWwKJAoI"
+                        + "bWFza2llcnQKDnRva2VuX3R5cGVfaWRzEgNpZHMiA0FkZAoXCgNpZHMSBXN1bW1lIglSZWR1Y2VT"
+                        + "dW0KKgoFYmFzaXMKBXN1bW1lEgV3ZXJ0ZSIGQ29uY2F0KgsKBGF4aXMYAaABAgogCgV3ZXJ0ZRIG"
+                        + "bG9naXRzIgRDYXN0KgkKAnRvGAGgAQISCGVpbmdhYmVuKg8IAQgBEAc4CkIFYmFzaXNaIQoJaW5w"
+                        + "dXRfaWRzEhQKEggHEg4KAggBCggSBnRva2Vuc1omCg5hdHRlbnRpb25fbWFzaxIUChIIBxIOCgII"
+                        + "AQoIEgZ0b2tlbnNaJgoOdG9rZW5fdHlwZV9pZHMSFAoSCAcSDgoCCAEKCBIGdG9rZW5zYhgKBmxv"
+                        + "Z2l0cxIOCgwIARIICgIIAQoCCAI=");
+        var datei = Files.write(ordner.resolve("eingaben.onnx"), modell);
+        var tokenizer = BertWordPieceTokenizer.ausZeilen(
+                List.of("[PAD]", "[UNK]", "[CLS]", "[SEP]", "hallo", "welt"), 16);
+        try (var dienst = OnnxToxicityService.laden(datei.toFile(), tokenizer, 500)) {
+            assertEquals(0.2689414214, dienst.bewerte("hallo"), 1e-9);
+            assertEquals(0.5, dienst.bewerte("welt"), 1e-9);
+            assertEquals(0.9820137900, dienst.bewerte("hallo welt"), 1e-9);
+            assertEquals(0.0066928509, dienst.bewerte(""), 1e-9);
+        }
+    }
+
     static java.nio.file.Path schreibeTestModell(float sauber, float toxisch, java.nio.file.Path ordner)
             throws Exception {
         // ONNX IR 8: drei int64-Eingaben [1,tokens], konstante float-Logits [1,2].

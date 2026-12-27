@@ -45,21 +45,14 @@ try {
     & $python.Source -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)'
     if ($LASTEXITCODE -ne 0) { throw 'Python 3.10 oder neuer fehlt.' }
     if (!$MavenPath) {
-        $maven = Get-Command mvn -ErrorAction SilentlyContinue
-        if ($maven) { $MavenPath = $maven.Source }
-    }
-    if (!$MavenPath) {
-        $mavenVersion = '3.9.11'
-        $tools = Join-Path $projectRoot '.tools'
-        $MavenPath = Join-Path $tools "apache-maven-$mavenVersion/bin/mvn.cmd"
-        if (!(Test-Path -LiteralPath $MavenPath)) {
-            if ($Offline) { throw 'Maven fehlt. Für den ersten Download den Build ohne -Offline starten.' }
-            New-Item -ItemType Directory -Path $tools -Force | Out-Null
-            $archive = Join-Path $tools "apache-maven-$mavenVersion-bin.zip"
-            $sha512 = '03e2d65d4483a3396980629f260e25cac0d8b6f7f2791e4dc20bc83f9514db8d0f05b0479e699a5f34679250c49c8e52e961262ded468a20de0be254d8207076'
-            Invoke-WebRequest -UseBasicParsing -Uri "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/$mavenVersion/apache-maven-$mavenVersion-bin.zip" -OutFile $archive -TimeoutSec 120
-            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash -ine $sha512) { throw 'Die SHA-512-Prüfsumme des Maven-Downloads stimmt nicht.' }
-            Expand-Archive -LiteralPath $archive -DestinationPath $tools -Force
+        $MavenPath = Join-Path $projectRoot 'mvnw.cmd'
+        if ($Offline) {
+            # Der Wrapper lädt die Distribution bei Bedarf vor Auswertung von -o.
+            $maven = Get-Command mvn -ErrorAction SilentlyContinue
+            $localMaven = Join-Path $projectRoot '.tools/apache-maven-3.9.11/bin/mvn.cmd'
+            if ($maven) { $MavenPath = $maven.Source }
+            elseif (Test-Path -LiteralPath $localMaven) { $MavenPath = $localMaven }
+            else { throw 'Für -Offline ein installiertes Maven oder -MavenPath angeben.' }
         }
     }
     & $python.Source scripts/check-standard.py

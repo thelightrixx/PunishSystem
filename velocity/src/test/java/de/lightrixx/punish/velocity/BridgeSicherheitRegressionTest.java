@@ -190,26 +190,26 @@ class BridgeSicherheitRegressionTest {
     @Test
     @DisplayName("P1: BEFEHL_AUSFUEHREN-Allowlist blockt RCE (luckperms/op/stop)")
     void allowlistBlocktRce() {
-        assertEquals("punish.chatfilter.sync", BrueckenKanal.bridgeErlaubnisFuer("/chatfilter SYNC"));
-        assertEquals("punish.chatfilter", BrueckenKanal.bridgeErlaubnisFuer("chatfilter off"));
-        assertNull(BrueckenKanal.bridgeErlaubnisFuer("chatfilter sync off"));
-        assertEquals("punish.pardon", BrueckenKanal.bridgeErlaubnisFuer("pardon Notch"));
-        assertEquals("punish.pardon", BrueckenKanal.bridgeErlaubnisFuer("/pardon Notch"));
-        assertEquals("punish.pardon", BrueckenKanal.bridgeErlaubnisFuer("unban Notch"));
-        assertEquals("punish.ban", BrueckenKanal.bridgeErlaubnisFuer("ban Notch 7d Spam"));
-        assertNull(BrueckenKanal.bridgeErlaubnisFuer("luckperms user test permission set punish.* true"),
+        assertEquals("punish.chatfilter.sync", BrueckenBefehle.bridgeErlaubnisFuer("/chatfilter SYNC"));
+        assertEquals("punish.chatfilter", BrueckenBefehle.bridgeErlaubnisFuer("chatfilter off"));
+        assertNull(BrueckenBefehle.bridgeErlaubnisFuer("chatfilter sync off"));
+        assertEquals("punish.pardon", BrueckenBefehle.bridgeErlaubnisFuer("pardon Notch"));
+        assertEquals("punish.pardon", BrueckenBefehle.bridgeErlaubnisFuer("/pardon Notch"));
+        assertEquals("punish.pardon", BrueckenBefehle.bridgeErlaubnisFuer("unban Notch"));
+        assertEquals("punish.ban", BrueckenBefehle.bridgeErlaubnisFuer("ban Notch 7d Spam"));
+        assertNull(BrueckenBefehle.bridgeErlaubnisFuer("luckperms user test permission set punish.* true"),
                 "LuckPerms darf nie via Bridge");
-        assertNull(BrueckenKanal.bridgeErlaubnisFuer("op Notch"), "op darf nie via Bridge");
-        assertNull(BrueckenKanal.bridgeErlaubnisFuer("stop"), "stop darf nie via Bridge");
-        assertNull(BrueckenKanal.bridgeErlaubnisFuer("say hi"), "say darf nie via Bridge");
-        assertNull(BrueckenKanal.bridgeErlaubnisFuer(""), "leer darf nie");
-        assertNull(BrueckenKanal.bridgeErlaubnisFuer(null), "null darf nie");
-        assertEquals("punish.ban", BrueckenKanal.bridgeErlaubnisFuer("velocity:ban Notch 7d x"),
+        assertNull(BrueckenBefehle.bridgeErlaubnisFuer("op Notch"), "op darf nie via Bridge");
+        assertNull(BrueckenBefehle.bridgeErlaubnisFuer("stop"), "stop darf nie via Bridge");
+        assertNull(BrueckenBefehle.bridgeErlaubnisFuer("say hi"), "say darf nie via Bridge");
+        assertNull(BrueckenBefehle.bridgeErlaubnisFuer(""), "leer darf nie");
+        assertNull(BrueckenBefehle.bridgeErlaubnisFuer(null), "null darf nie");
+        assertEquals("punish.ban", BrueckenBefehle.bridgeErlaubnisFuer("velocity:ban Notch 7d x"),
                 "Namespace-Präfix muss gestrippt werden");
-        assertEquals("punish.version", BrueckenKanal.bridgeErlaubnisFuer("punish-version"));
-        assertEquals("punish.version", BrueckenKanal.bridgeErlaubnisFuer("psversion"));
-        assertEquals("punish.help", BrueckenKanal.bridgeErlaubnisFuer("punish-help"));
-        assertEquals("punish.help", BrueckenKanal.bridgeErlaubnisFuer("pshelp"));
+        assertEquals("punish.version", BrueckenBefehle.bridgeErlaubnisFuer("punish-version"));
+        assertEquals("punish.version", BrueckenBefehle.bridgeErlaubnisFuer("psversion"));
+        assertEquals("punish.help", BrueckenBefehle.bridgeErlaubnisFuer("punish-help"));
+        assertEquals("punish.help", BrueckenBefehle.bridgeErlaubnisFuer("pshelp"));
     }
 
     @Test
@@ -521,15 +521,12 @@ class BridgeSicherheitRegressionTest {
         var rechte = new java.util.HashSet<>(java.util.List.of(
                 "punish.gui", "punish.status", "punish.history", "punish.reports"));
         when(player.hasPermission(any())).thenAnswer(inv -> rechte.contains(inv.getArgument(0)));
-        var listener = listener(proxy, null);
-        var pruefung = StrafListener.class.getDeclaredMethod("darfGuiSehen",
-                java.util.UUID.class, String.class, String.class);
-        pruefung.setAccessible(true);
-        assertEquals(true, pruefung.invoke(listener, uuid,
-                de.lightrixx.punish.net.Protokoll.GUI_DOSSIER, "Steve"));
+        var empfang = new TunnelEmpfang(proxy, mock(org.slf4j.Logger.class),
+                mock(de.lightrixx.punish.storage.PlayerCache.class), mock(de.lightrixx.punish.core.AuftragsPlaner.class),
+                mock(BrueckenKanal.class), null);
+        assertTrue(empfang.darfGuiSehen(uuid, de.lightrixx.punish.net.Protokoll.GUI_DOSSIER, "Steve"));
         rechte.remove("punish.reports");
-        assertEquals(false, pruefung.invoke(listener, uuid,
-                de.lightrixx.punish.net.Protokoll.GUI_DOSSIER, "Steve"));
+        assertFalse(empfang.darfGuiSehen(uuid, de.lightrixx.punish.net.Protokoll.GUI_DOSSIER, "Steve"));
     }
 
     @Test
@@ -782,6 +779,59 @@ class BridgeSicherheitRegressionTest {
         } else {
             verify(spieler).disconnect(grund);
         }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void nichtLesbarerServernameBeachtetSchutzmodus(boolean failClosed) {
+        var config = mock(VelocityKonfiguration.class);
+        when(config.schutzFailClosed()).thenReturn(failClosed);
+        var spieler = mock(com.velocitypowered.api.proxy.Player.class);
+        when(spieler.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
+        var ziel = server("survival");
+        var event = new com.velocitypowered.api.event.player.ServerPreConnectEvent(spieler, ziel, server("lobby"));
+        when(ziel.getServerInfo()).thenThrow(new IllegalStateException("Ziel nicht erreichbar"));
+        var listener = listener(mock(ProxyServer.class), null,
+                mock(de.lightrixx.punish.service.MuteService.class), null, config);
+
+        listener.onPreConnect(event);
+
+        assertEquals(!failClosed, event.getResult().isAllowed());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void nichtLesbareSpielerdatenBeachtenSchutzmodus(boolean failClosed) {
+        var config = mock(VelocityKonfiguration.class);
+        when(config.schutzFailClosed()).thenReturn(failClosed);
+        var spieler = mock(com.velocitypowered.api.proxy.Player.class);
+        var event = new com.velocitypowered.api.event.connection.LoginEvent(spieler);
+        when(spieler.getUniqueId()).thenThrow(new IllegalStateException("Spieler getrennt"));
+        var listener = listener(mock(ProxyServer.class), null,
+                mock(de.lightrixx.punish.service.MuteService.class), null, config);
+
+        listener.onLogin(event);
+
+        assertEquals(!failClosed, event.getResult().isAllowed());
+    }
+
+    @Test
+    void fehlerhafterTimeoutTextDarfBestaetigteSperreNichtAufheben() {
+        var spieler = mock(com.velocitypowered.api.proxy.Player.class);
+        var uuid = java.util.UUID.randomUUID();
+        when(spieler.getUniqueId()).thenReturn(uuid);
+        var timeouts = mock(de.lightrixx.punish.service.TimeoutService.class);
+        when(timeouts.findeWirksamOhneCleanup(org.mockito.ArgumentMatchers.eq(uuid),
+                org.mockito.ArgumentMatchers.eq("survival"), org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(java.util.Optional.of(mock(de.lightrixx.punish.model.TimeoutRecord.class)));
+        when(timeouts.baueTimeoutScreen(any(), org.mockito.ArgumentMatchers.anyLong()))
+                .thenThrow(new IllegalStateException("Text fehlt"));
+        var event = new com.velocitypowered.api.event.player.ServerPreConnectEvent(spieler, server("survival"));
+
+        serverwechselListener(timeouts).onPreConnect(event);
+
+        assertFalse(event.getResult().isAllowed());
+        verify(spieler).disconnect(any());
     }
 
     @Test

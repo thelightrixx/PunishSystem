@@ -12,9 +12,11 @@ import java.io.File;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +24,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 public final class FreezeRepository {
 
@@ -67,7 +72,7 @@ public final class FreezeRepository {
         return SpeicherTransaktion.karte(this, freezes);
     }
 
-    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+    public <T> T dauerhaft(Supplier<T> arbeit) {
         return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
             SpeicherTransaktion.sichereArbeitskarte(this, freezes, (vorher, geaendert) -> {
             if (mysql == null) {
@@ -90,12 +95,12 @@ public final class FreezeRepository {
 
     public void laden() {
         try {
-            boolean idle = ioExecutor.warteAufIdle(5, java.util.concurrent.TimeUnit.SECONDS);
+            boolean idle = ioExecutor.warteAufIdle(5, TimeUnit.SECONDS);
             if (!idle) {
                 LOG.warn("Freeze-Reload ohne Idle-Barriere (Queue={}) – stale-Save-Race möglich.",
                         ioExecutor.anzahlAusstehend());
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Idle-Wait vor Freeze-Reload übersprungen.", e);
         }
         if (mysql != null) {
@@ -107,9 +112,9 @@ public final class FreezeRepository {
             int alteGroesse = bestand().size();
             YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
             Map<String, Object> daten = ladeStatus.daten();
-            java.util.concurrent.ConcurrentHashMap<StrafSchluessel, FreezeRecord> tmp = new java.util.concurrent.ConcurrentHashMap<>();
-            java.util.concurrent.ConcurrentHashMap<String, Object> tmpRoh = new java.util.concurrent.ConcurrentHashMap<>();
-            java.util.HashMap<StrafSchluessel, String> quelle = new java.util.HashMap<>();
+            ConcurrentHashMap<StrafSchluessel, FreezeRecord> tmp = new ConcurrentHashMap<>();
+            ConcurrentHashMap<String, Object> tmpRoh = new ConcurrentHashMap<>();
+            HashMap<StrafSchluessel, String> quelle = new HashMap<>();
             for (String schluessel : daten.keySet()) {
                 if (schluessel.startsWith("quarantaene") && schluessel.contains("|")) {
                     Object roh = daten.get(schluessel);
@@ -129,7 +134,7 @@ public final class FreezeRepository {
                         if (roh != null) {
                             tmpRoh.put(schluessel, roh);
                         }
-                    } catch (Exception e) {
+                    } catch (RuntimeException e) {
                         LOG.debug("Quarantäne-Sicherung für '{}' fehlgeschlagen.", schluessel, e);
                     }
                     continue;
@@ -168,7 +173,7 @@ public final class FreezeRepository {
                             if (roh != null) {
                                 tmpRoh.put(schluessel, roh);
                             }
-                        } catch (Exception e) {
+                        } catch (RuntimeException e) {
                             LOG.debug("Quarantäne-Sicherung für '{}' fehlgeschlagen.", schluessel, e);
                         }
                         continue;
@@ -200,7 +205,7 @@ public final class FreezeRepository {
                             }
                         }
                     }
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     LOG.error("Der Freeze-Eintrag '{}' ist korrupt und wird QUARANTIERT (nicht gelöscht). "
                                     + "Bitte YAML prüfen/fixen – Eintrag wird bei jedem Save unverändert "
                                     + "zurückgeschrieben.",
@@ -210,7 +215,7 @@ public final class FreezeRepository {
                         if (roh != null) {
                             tmpRoh.put(schluessel, roh);
                         }
-                    } catch (Exception sichernFehler) {
+                    } catch (RuntimeException sichernFehler) {
                         LOG.debug("Quarantäne-Sicherung für '{}' fehlgeschlagen.", schluessel, sichernFehler);
                     }
                 }
@@ -238,21 +243,21 @@ public final class FreezeRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            java.util.Map<StrafSchluessel, FreezeRecord> abgelaufen = new java.util.HashMap<>();
+            Map<StrafSchluessel, FreezeRecord> abgelaufen = new HashMap<>();
             bestand().forEach((key, record) -> {
                 if (record.istAbgelaufen(jetztMillis)) {
                     abgelaufen.put(key, record);
                 }
             });
             int entfernt = 0;
-            for (java.util.Map.Entry<StrafSchluessel, FreezeRecord> eintrag : abgelaufen.entrySet()) {
+            for (Map.Entry<StrafSchluessel, FreezeRecord> eintrag : abgelaufen.entrySet()) {
                 if (bestand().remove(eintrag.getKey(), eintrag.getValue())) {
                     entfernt++;
                 }
             }
             if (entfernt > 0) {
                 if (mysql != null) {
-                    final java.util.List<StrafSchluessel> keys = java.util.List.copyOf(abgelaufen.keySet());
+                    final List<StrafSchluessel> keys = List.copyOf(abgelaufen.keySet());
                     abgelaufen.values().forEach(alt -> sichereRevision(alt, alt));
                     ioExecutor.ausfuehren(() -> loescheBatchNachMysql(keys));
                 } else {
@@ -319,7 +324,7 @@ public final class FreezeRepository {
     }
 
     public Optional<FreezeRecord> entfreezenWenn(UUID spielerUuid, ServerScope scope,
-                                                java.util.function.Predicate<FreezeRecord> bedingung) {
+                                                Predicate<FreezeRecord> bedingung) {
         if (!SpeicherTransaktion.istGesichert(this)) {
             return dauerhaft(() -> entfreezenWenn(spielerUuid, scope, bedingung));
         }
@@ -404,7 +409,7 @@ public final class FreezeRepository {
     }
 
     public Optional<FreezeRecord> ersetzenWenn(UUID spielerUuid, ServerScope scope,
-                                             java.util.function.Predicate<FreezeRecord> bedingung,
+                                             Predicate<FreezeRecord> bedingung,
                                              FreezeRecord neu) {
         if (!SpeicherTransaktion.istGesichert(this)) {
             return dauerhaft(() -> ersetzenWenn(spielerUuid, scope, bedingung, neu));
@@ -437,18 +442,18 @@ public final class FreezeRepository {
         }
     }
 
-    public java.util.Collection<FreezeRecord> alle() {
+    public Collection<FreezeRecord> alle() {
         return List.copyOf(bestand().values());
     }
 
     private void speichern() {
-        java.util.Collection<FreezeRecord> snapshot = List.copyOf(bestand().values());
+        Collection<FreezeRecord> snapshot = List.copyOf(bestand().values());
         if (mysql != null) {
             List<FreezeRecord> kopie = List.copyOf(snapshot);
             ioExecutor.ausfuehren(() -> speichereNachMysql(kopie));
             return;
         }
-        java.util.Map<String, Object> rohSnapshot = new java.util.HashMap<>(rohQuarantaene);
+        Map<String, Object> rohSnapshot = new HashMap<>(rohQuarantaene);
         Map<String, Object> root = konfigurationErstellen(snapshot, rohSnapshot);
         ioExecutor.ausfuehrenMitSchluessel(datei.getName(), () -> yamlSpeicher.speichern(root, datei));
     }
@@ -486,27 +491,11 @@ public final class FreezeRepository {
     private void ladeAusMysql() {
         StoreLock.LOCK.writeLock().lock();
         try {
-            ConcurrentHashMap<StrafSchluessel, FreezeRecord> tmp = new ConcurrentHashMap<>();
-            StrafAliase neu = new StrafAliase();
-            try (Connection verbindung = mysql.verbindung();
-                 Statement statement = verbindung.createStatement();
-                 ResultSet ergebnis = statement.executeQuery(
-                         "SELECT uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am"
-                                 + " FROM " + MysqlSchema.T_FREEZES)) {
-                while (ergebnis.next()) {
-                    FreezeRecord freeze = zeileLesen(ergebnis);
-                    var key = StrafSchluessel.von(freeze.spielerUuid(), freeze.scope());
-                    if (tmp.putIfAbsent(key, freeze) != null) {
-                        throw new IllegalStateException("Mehrere SQL-Zeilen für denselben Strafschlüssel. Altbestand prüfen.");
-                    }
-                    neu.merke(freeze.spielerUuid().toString(), freeze.scope().speicherwert(),
-                            ergebnis.getString("uuid"), ergebnis.getString("scope"));
-                }
-            } catch (Exception e) {
-                throw new IllegalStateException("Freezes konnten nicht aus MySQL geladen werden – Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
-            }
-            aliase = neu;
-            freezes = tmp;
+            var neu = StrafMysql.spieler(mysql, "SELECT uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am"
+                    + " FROM " + MysqlSchema.T_FREEZES, "Freezes",
+                    FreezeRepository::zeileLesen, freeze -> StrafSchluessel.von(freeze.spielerUuid(), freeze.scope()));
+            aliase = neu.aliase();
+            freezes = neu.eintraege();
             LOG.info("Es wurden {} Freezes aus MySQL geladen.", bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
@@ -514,12 +503,7 @@ public final class FreezeRepository {
     }
 
     private void speichereNachMysql(Collection<FreezeRecord> snapshot) {
-        Connection verbindung = null;
-        boolean autoCommit = true;
-        try {
-            verbindung = mysql.verbindung();
-            autoCommit = verbindung.getAutoCommit();
-            verbindung.setAutoCommit(false);
+        StrafMysql.schreiben(mysql, "Freezes konnten nicht nach MySQL geschrieben werden.", verbindung -> {
             try (Statement loeschen = verbindung.createStatement()) {
                 loeschen.execute("DELETE FROM " + MysqlSchema.T_FREEZES);
             }
@@ -542,35 +526,11 @@ public final class FreezeRepository {
                 }
                 einfuegen.executeBatch();
             }
-            verbindung.commit();
-        } catch (Exception e) {
-            try {
-                if (verbindung != null) {
-                    verbindung.rollback();
-                }
-            } catch (Exception rollbackFehler) {
-                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
-            }
-            LOG.error("Freezes konnten nicht nach MySQL geschrieben werden.", e);
-            throw new IllegalStateException("Freezes konnten nicht nach MySQL geschrieben werden.", e);
-        } finally {
-            if (verbindung != null) {
-                try {
-                    verbindung.setAutoCommit(autoCommit);
-                } catch (Exception restoreFehler) {
-                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
-                }
-                try {
-                    verbindung.close();
-                } catch (Exception closeFehler) {
-                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
-                }
-            }
-        }
+        });
     }
 
     void upsertZeileNachMysql(FreezeRecord eintrag) {
-        java.util.Objects.requireNonNull(eintrag, "Der Freeze darf nicht null sein.");
+        Objects.requireNonNull(eintrag, "Der Freeze darf nicht null sein.");
         try (Connection verbindung = mysql.verbindung();
                 PreparedStatement upsert = verbindung.prepareStatement(
                         "INSERT INTO " + MysqlSchema.T_FREEZES
@@ -586,7 +546,7 @@ public final class FreezeRepository {
             upsert.setLong(6, eintrag.erstelltAm());
             upsert.setLong(7, eintrag.ablaufAm());
             upsert.executeUpdate();
-        } catch (Exception e) {
+        } catch (SQLException e) {
             LOG.error("Freeze-Zeile für {} konnte nicht nach MySQL geschrieben werden.",
                     eintrag.spielerUuid(), e);
             throw new IllegalStateException("Freeze-Zeile konnte nicht nach MySQL geschrieben werden.", e);
@@ -594,68 +554,24 @@ public final class FreezeRepository {
     }
 
     void loescheZeileNachMysql(UUID spielerUuid, ServerScope scope) {
-        java.util.Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
-        java.util.Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
+        Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
+        Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         try (Connection verbindung = mysql.verbindung();
                 PreparedStatement loeschen = verbindung.prepareStatement(
                         "DELETE FROM " + MysqlSchema.T_FREEZES + " WHERE uuid = ? AND scope = ?")) {
             aliase.binde(loeschen, spielerUuid.toString(), scope.speicherwert());
             loeschen.executeUpdate();
-        } catch (Exception e) {
+        } catch (SQLException e) {
             LOG.error("Freeze-Zeile für {} konnte nicht aus MySQL gelöscht werden.", spielerUuid, e);
             throw new IllegalStateException("Freeze-Zeile konnte nicht aus MySQL gelöscht werden.", e);
         }
     }
 
-    void loescheBatchNachMysql(java.util.Collection<StrafSchluessel> keys) {
-        if (keys == null || keys.isEmpty()) {
-            return;
-        }
-        Connection verbindung = null;
-        boolean autoCommit = true;
-        try {
-            verbindung = mysql.verbindung();
-            autoCommit = verbindung.getAutoCommit();
-            verbindung.setAutoCommit(false);
-            try (PreparedStatement loeschen = verbindung.prepareStatement(
-                    "DELETE FROM " + MysqlSchema.T_FREEZES + " WHERE uuid = ? AND scope = ?")) {
-                for (StrafSchluessel key : keys) {
-                    if (key == null) {
-                        continue;
-                    }
-                    aliase.binde(loeschen, key.uuid().toString(), key.scope());
-                    loeschen.addBatch();
-                }
-                loeschen.executeBatch();
-            }
-            verbindung.commit();
-        } catch (Exception e) {
-            try {
-                if (verbindung != null) {
-                    verbindung.rollback();
-                }
-            } catch (Exception rollbackFehler) {
-                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
-            }
-            LOG.error("Freeze-Batch-Löschung ({} Zeilen) fehlgeschlagen.", keys.size(), e);
-            throw new IllegalStateException("Freeze-Batch-Löschung fehlgeschlagen.", e);
-        } finally {
-            if (verbindung != null) {
-                try {
-                    verbindung.setAutoCommit(autoCommit);
-                } catch (Exception restoreFehler) {
-                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
-                }
-                try {
-                    verbindung.close();
-                } catch (Exception closeFehler) {
-                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
-                }
-            }
-        }
+    void loescheBatchNachMysql(Collection<StrafSchluessel> keys) {
+        StrafMysql.loescheSpieler(mysql, MysqlSchema.T_FREEZES, aliase, keys);
     }
 
-    private static FreezeRecord zeileLesen(ResultSet ergebnis) throws Exception {
+    private static FreezeRecord zeileLesen(ResultSet ergebnis) throws SQLException {
         return new FreezeRecord(UUID.fromString(ergebnis.getString("uuid")),
                 ergebnis.getString("spieler_name"),
                 ergebnis.getString("grund"),
@@ -665,8 +581,8 @@ public final class FreezeRepository {
                 StrafAliase.scope(ergebnis.getString("scope")));
     }
 
-    private Map<String, Object> konfigurationErstellen(java.util.Collection<FreezeRecord> eintraege,
-                                                      java.util.Map<String, Object> rohQuarantaene) {
+    private Map<String, Object> konfigurationErstellen(Collection<FreezeRecord> eintraege,
+                                                      Map<String, Object> rohQuarantaene) {
         Map<String, Object> root = new LinkedHashMap<>();
         for (FreezeRecord freeze : eintraege) {
             String pfad = freeze.spielerUuid() + "|" + freeze.scope().speicherwert();
@@ -680,7 +596,7 @@ public final class FreezeRepository {
             root.put(pfad, abschnitt);
         }
         if (rohQuarantaene != null) {
-            for (java.util.Map.Entry<String, Object> roh : rohQuarantaene.entrySet()) {
+            for (Map.Entry<String, Object> roh : rohQuarantaene.entrySet()) {
                 if (roh.getKey() == null) {
                     continue;
                 }
@@ -694,7 +610,7 @@ public final class FreezeRepository {
                         }
                     }
                     root.put(ziel, roh.getValue());
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     LOG.warn("Quarantäne-Eintrag '{}' konnte nicht zurückgeschrieben werden.", roh.getKey(), e);
                 }
             }

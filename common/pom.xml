@@ -4,12 +4,16 @@
   <parent>
     <groupId>de.lightrixx</groupId>
     <artifactId>punish-parent</artifactId>
-    <version>v4.7.0</version>
+    <version>v4.7.1</version>
   </parent>
   <artifactId>punish-common</artifactId>
   <packaging>jar</packaging>
   <name>PunishSystem (Common)</name>
   <description>Plattform-neutraler Kern: Modell, Scope-Logik, Parser, Services, Storage.</description>
+  <properties>
+    <coverage.lines>0.47</coverage.lines>
+    <coverage.branches>0.37</coverage.branches>
+  </properties>
   <dependencies>
     <dependency>
       <groupId>org.yaml</groupId>

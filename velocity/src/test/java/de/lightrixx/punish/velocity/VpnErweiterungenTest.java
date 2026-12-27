@@ -194,8 +194,7 @@ class VpnErweiterungenTest {
             dienst.aktualisieren();
             zeit.addAndGet(60_000L);
             daten.set(bytes("190.2.128.0/19\n2001:db8::/32"));
-            try (var kanal = java.nio.channels.FileChannel.open(dienst.cacheDatei(ROUTING),
-                    java.nio.file.StandardOpenOption.READ, com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE);
+            try (var kanal = new java.io.FileInputStream(dienst.cacheDatei(ROUTING).toFile());
                  var planer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()) {
                 var freigabe = planer.schedule(() -> {
                     kanal.close();

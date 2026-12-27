@@ -569,7 +569,7 @@ def write_sources(path: Path, root: Path, current: str, name: str, files: dict[s
                                    date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.create_system = 3
-            info.external_attr = 0o100644 << 16
+            info.external_attr = (0o100755 if relative == "mvnw" else 0o100644) << 16
             archive.writestr(info, content)
 
 
@@ -583,7 +583,7 @@ def git_output(root: Path, *args: str, data: bytes | None = None) -> bytes:
 
 
 def source_filter(root: Path, entries: list[str]) -> list[str]:
-    root_files = {"pom.xml", "README.md", "LICENSE", "THIRD_PARTY.md", "build_all_jars.bat",
+    root_files = {"pom.xml", "README.md", "LICENSE", "THIRD_PARTY.md", "build_all_jars.bat", "mvnw", "mvnw.cmd",
                   ".editorconfig", ".gitattributes", ".gitignore"}
     allowed = {".mvn", ".github", "scripts", "docs", *module_names(root)}
     excluded = {"target", "dist", "__pycache__", "node_modules", "test-server", ".tools",

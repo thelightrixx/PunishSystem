@@ -44,7 +44,7 @@ class TrefferBindungTest {
         RegisteredServer lobby = server("lobby");
         UUID uuid = UUID.randomUUID();
         spielerAuf(uuid, lobby, proxy);
-        assertTrue(StrafListener.trefferGebunden(proxy, lobby, uuid));
+        assertTrue(TunnelEmpfang.trefferGebunden(proxy, lobby, uuid));
     }
 
     @Test
@@ -54,7 +54,7 @@ class TrefferBindungTest {
         RegisteredServer survival = server("survival");
         UUID uuid = UUID.randomUUID();
         spielerAuf(uuid, survival, proxy);
-        assertFalse(StrafListener.trefferGebunden(proxy, lobby, uuid),
+        assertFalse(TunnelEmpfang.trefferGebunden(proxy, lobby, uuid),
                 "Treffer für Ziel auf fremdem Server wird verworfen (B-005)");
     }
 
@@ -64,14 +64,14 @@ class TrefferBindungTest {
         RegisteredServer lobby = server("lobby");
         UUID uuid = UUID.randomUUID();
         when(proxy.getPlayer(uuid)).thenReturn(Optional.empty());
-        assertFalse(StrafListener.trefferGebunden(proxy, lobby, uuid));
+        assertFalse(TunnelEmpfang.trefferGebunden(proxy, lobby, uuid));
     }
 
     @Test
     void nullEingabenVerworfen() {
         ProxyServer proxy = mock(ProxyServer.class);
-        assertFalse(StrafListener.trefferGebunden(null, server("lobby"), UUID.randomUUID()));
-        assertFalse(StrafListener.trefferGebunden(proxy, null, UUID.randomUUID()));
-        assertFalse(StrafListener.trefferGebunden(proxy, server("lobby"), null));
+        assertFalse(TunnelEmpfang.trefferGebunden(null, server("lobby"), UUID.randomUUID()));
+        assertFalse(TunnelEmpfang.trefferGebunden(proxy, null, UUID.randomUUID()));
+        assertFalse(TunnelEmpfang.trefferGebunden(proxy, server("lobby"), null));
     }
 }

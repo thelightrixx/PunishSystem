@@ -21,10 +21,9 @@ class SnakeYamlSpeicherV4Test {
         speicher.speichern(Map.of("stand", "alt"), datei);
         var pfad = datei.toPath();
         var original = Files.readAllBytes(pfad);
-        try (var sperre = java.nio.channels.FileChannel.open(pfad,
-                java.nio.file.StandardOpenOption.READ, java.nio.file.StandardOpenOption.WRITE,
-                com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE);
-             var lock = sperre.lock()) {
+        // RandomAccessFile verhindert auf Windows zusätzlich zur Schreibsperre das Ersetzen des Ziels.
+        try (var sperre = new java.io.RandomAccessFile(datei, "rw");
+             var lock = sperre.getChannel().lock()) {
             assertThrows(IllegalStateException.class, () -> speicher.speichern(Map.of("stand", "neu"), datei));
         }
         assertArrayEquals(original, Files.readAllBytes(pfad));

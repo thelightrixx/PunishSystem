@@ -3,20 +3,27 @@ package de.lightrixx.punish.bridge;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import de.lightrixx.punish.util.TabHinweis;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 import org.bukkit.command.CommandSender;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 public final class BridgeBrigadierBefehle {
 
-    private static final org.slf4j.Logger LOG =
-            org.slf4j.LoggerFactory.getLogger(BridgeBrigadierBefehle.class);
+    private static final Logger LOG =
+            LoggerFactory.getLogger(BridgeBrigadierBefehle.class);
 
     private BridgeBrigadierBefehle() {
     }
@@ -40,7 +47,7 @@ public final class BridgeBrigadierBefehle {
             }
             try {
                 registriere(registrar, eintrag, ueberschreiben);
-            } catch (Exception e) {
+            } catch (RuntimeException | LinkageError e) {
                 LOG.warn("Brigadier-Registrierung für /{} fehlgeschlagen (Legacy-TAB bleibt aktiv).",
                         eintrag.name(), e);
             }
@@ -48,140 +55,26 @@ public final class BridgeBrigadierBefehle {
     }
 
     private static void registriere(Commands registrar, Eintrag eintrag, boolean ueberschreiben) {
-        TunnelVorschlag tunnel = eintrag.tunnel();
         RequiredArgumentBuilder<CommandSourceStack, String> rest =
-                RequiredArgumentBuilder.<CommandSourceStack, String>argument(
-                                "rest", StringArgumentType.greedyString())
-                        .suggests((ctx, builder) -> {
-                            CommandSender sender;
-                            try {
-                                sender = ctx.getSource().getSender();
-                            } catch (Throwable t) {
-                                return builder.buildFuture();
-                            }
-                            if (! tunnel.darfSehen(sender)) {
-                                return builder.buildFuture();
-                            }
-                            String roh = builder.getRemaining();
-                            String[] teile = TabHinweis.teile(roh);
-                            List<String> vorschlaege;
-                            try {
-                                vorschlaege = tunnel.vorschlaege(sender, teile);
-                            } catch (Throwable t) {
-                                return builder.buildFuture();
-                            }
-                            if (vorschlaege == null || vorschlaege.isEmpty()) {
-                                return builder.buildFuture();
-                            }
-                            var vorschlagsBuilder = builder.createOffset(
-                                    builder.getStart() + TabHinweis.praefixFuer(roh).length());
-                            for (String vorschlag : vorschlaege) {
-                                if (vorschlag == null) {
-                                    continue;
-                                }
-                                String hinweis = null;
-                                try {
-                                    hinweis = tunnel.hinweisFuer(vorschlag, teile);
-                                } catch (Throwable e) {
-                                    LOG.trace("Hinweis konnte nicht gelesen werden.", e);
-                                }
-                                if (hinweis == null || hinweis.isBlank()) {
-                                    vorschlagsBuilder.suggest(vorschlag);
-                                } else {
-                                    final String text = hinweis;
-                                    vorschlagsBuilder.suggest(vorschlag, () -> text);
-                                }
-                            }
-                            return vorschlagsBuilder.buildFuture();
-                        })
-                        .executes(ctx -> {
-                            CommandSender sender;
-                            try {
-                                sender = ctx.getSource().getSender();
-                            } catch (Throwable t) {
-                                return 0;
-                            }
-                            try {
-                                if (! tunnel.darfSehen(sender)) {
-                                    tunnel.sendeAbweisung(sender);
-                                    return 0;
-                                }
-                            } catch (Throwable t) {
-                                return 0;
-                            }
-                            String roh;
-                            try {
-                                roh = ctx.getArgument("rest", String.class);
-                            } catch (Throwable t) {
-                                roh = "";
-                            }
-                            try {
-                                tunnel.fuehreAus(sender, zuArgs(roh));
-                            } catch (Throwable t) {
-                                LOG.warn("Fehler bei /{} von {}.", eintrag.name(),
-                                        sender == null ? "?" : sender.getName(), t);
-                            }
-                            return 1;
-                        });
+                RequiredArgumentBuilder.<CommandSourceStack, String>argument("rest", StringArgumentType.greedyString())
+                        .suggests((ctx, builder) -> vorschlaege(eintrag, ctx, builder))
+                        .executes(ctx -> ausfuehren(eintrag, ctx, true));
         LiteralArgumentBuilder<CommandSourceStack> knoten = Commands.literal(eintrag.name())
-                .requires(quelle -> {
-                    try {
-                        return tunnel.darfSehen(quelle.getSender());
-                    } catch (Throwable t) {
-                        return false;
-                    }
-                })
+                .requires(quelle -> sichtbar(eintrag, quelle))
                 .then(rest)
-                .executes(ctx -> {
-                    CommandSender sender;
-                    try {
-                        sender = ctx.getSource().getSender();
-                    } catch (Throwable t) {
-                        return 0;
-                    }
-                    try {
-                        if (! tunnel.darfSehen(sender)) {
-                            tunnel.sendeAbweisung(sender);
-                            return 0;
-                        }
-                    } catch (Throwable t) {
-                        return 0;
-                    }
-                    try {
-                        tunnel.fuehreAus(sender, new String[0]);
-                    } catch (Throwable t) {
-                        LOG.warn("Fehler bei /{} von {}.", eintrag.name(),
-                                sender == null ? "?" : sender.getName(), t);
-                    }
-                    return 1;
-                });
+                .executes(ctx -> ausfuehren(eintrag, ctx, false));
         LiteralCommandNode<CommandSourceStack> node = knoten.build();
-        List<String> aliase = new ArrayList<>();
+        // plugin.yml und Legacy-Befehle können denselben Alias wie „banip“ belegen.
+        var aliase = new LinkedHashSet<String>();
         if (eintrag.aliase() != null) {
             for (String alias : eintrag.aliase()) {
-                if (alias != null && ! alias.isBlank()) {
-                    aliase.add(alias.trim());
-                }
+                if (alias != null && !alias.isBlank()) aliase.add(alias.trim());
             }
         }
-        if (ueberschreiben) {
-            for (String alias : ueberschreibAliase(eintrag.name())) {
-                aliase.add(alias);
-            }
-        }
-        // plugin.yml-Aliase und die zusaetzlich registrierten Legacy-Namen koennen sich
-        // ueberschneiden (z. B. banip bei /ban-ip). Brigadier weist doppelte Kinder ab
-        // und wuerde danach auch die restlichen Aliase nicht mehr registrieren.
-        java.util.LinkedHashSet<String> eindeutig = new java.util.LinkedHashSet<>();
-        for (String alias : aliase) {
-            if (alias != null && !alias.isBlank()) {
-                eindeutig.add(alias.trim());
-            }
-        }
-        aliase = new ArrayList<>(eindeutig);
+        if (ueberschreiben) aliase.addAll(ueberschreibAliase(eintrag.name()));
         String beschreibung = eintrag.beschreibung() == null ? "" : eintrag.beschreibung();
         try {
-            registrar.register(node, beschreibung, aliase);
+            registrar.register(node, beschreibung, List.copyOf(aliase));
         } catch (IllegalArgumentException e) {
             LOG.warn("Registrierung von /{} mit Aliasen fehlgeschlagen ({}), versuche ohne Aliase.",
                     eintrag.name(), e.getMessage());
@@ -201,6 +94,65 @@ public final class BridgeBrigadierBefehle {
             }
         }
         LOG.debug("Brigadier-Command /{} registriert ({} Aliase).", eintrag.name(), aliase.size());
+    }
+
+    private static boolean sichtbar(Eintrag eintrag, CommandSourceStack quelle) {
+        try {
+            return eintrag.tunnel().darfSehen(quelle.getSender());
+        } catch (RuntimeException | LinkageError e) {
+            LOG.debug("Sichtbarkeit von /{} konnte nicht geprüft werden.", eintrag.name(), e);
+            return false;
+        }
+    }
+
+    private static int ausfuehren(Eintrag eintrag, CommandContext<CommandSourceStack> kontext, boolean mitArgumenten) {
+        try {
+            CommandSender sender = kontext.getSource().getSender();
+            TunnelVorschlag tunnel = eintrag.tunnel();
+            // Berechtigungen können sich seit dem Parsen des Befehls geändert haben.
+            if (!tunnel.darfSehen(sender)) {
+                tunnel.sendeAbweisung(sender);
+                return 0;
+            }
+            String[] argumente = mitArgumenten ? zuArgs(kontext.getArgument("rest", String.class)) : new String[0];
+            tunnel.fuehreAus(sender, argumente);
+            return 1;
+        } catch (RuntimeException | LinkageError e) {
+            LOG.warn("Brigadier konnte /{} nicht ausführen.", eintrag.name(), e);
+            return 0;
+        }
+    }
+
+    private static CompletableFuture<Suggestions> vorschlaege(Eintrag eintrag,
+            CommandContext<CommandSourceStack> kontext, SuggestionsBuilder builder) {
+        try {
+            CommandSender sender = kontext.getSource().getSender();
+            TunnelVorschlag tunnel = eintrag.tunnel();
+            if (!tunnel.darfSehen(sender)) return builder.buildFuture();
+            String roh = builder.getRemaining();
+            String[] teile = TabHinweis.teile(roh);
+            List<String> vorschlaege = tunnel.vorschlaege(sender, teile);
+            if (vorschlaege == null || vorschlaege.isEmpty()) return builder.buildFuture();
+
+            var ergebnis = builder.createOffset(builder.getStart() + TabHinweis.praefixFuer(roh).length());
+            for (String vorschlag : vorschlaege) {
+                if (vorschlag == null) continue;
+                try {
+                    String hinweis = tunnel.hinweisFuer(vorschlag, teile);
+                    if (hinweis != null && !hinweis.isBlank()) {
+                        ergebnis.suggest(vorschlag, () -> hinweis);
+                        continue;
+                    }
+                } catch (RuntimeException | LinkageError e) {
+                    LOG.trace("TAB-Hinweis für /{} konnte nicht gelesen werden.", eintrag.name(), e);
+                }
+                ergebnis.suggest(vorschlag);
+            }
+            return ergebnis.buildFuture();
+        } catch (RuntimeException | LinkageError e) {
+            LOG.debug("TAB-Vorschläge für /{} konnten nicht ermittelt werden.", eintrag.name(), e);
+            return builder.buildFuture();
+        }
     }
 
     private static boolean istStrafBefehl(String name) {

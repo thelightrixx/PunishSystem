@@ -1,16 +1,35 @@
 package de.lightrixx.punish.velocity;
 
+import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import de.lightrixx.punish.net.Protokoll;
+import de.lightrixx.punish.update.BegrenzterDownload;
 import org.slf4j.Logger;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class ModellVerteilung {
@@ -32,7 +51,7 @@ public final class ModellVerteilung {
         byte[] laden(Logger log, String url, long maxBytes);
     }
 
-    private final com.velocitypowered.api.proxy.ProxyServer proxy;
+    private final ProxyServer proxy;
     private final Logger logger;
     private final VelocityKonfiguration konfiguration;
     private final File ordner;
@@ -54,12 +73,12 @@ public final class ModellVerteilung {
 
     private volatile Modellpaar paar;
 
-    public ModellVerteilung(com.velocitypowered.api.proxy.ProxyServer proxy, Logger logger,
+    public ModellVerteilung(ProxyServer proxy, Logger logger,
                             VelocityKonfiguration konfiguration, File datenOrdner, Versand versand) {
         this(proxy, logger, konfiguration, datenOrdner, versand, ModellVerteilung::ladeUrl);
     }
 
-    ModellVerteilung(com.velocitypowered.api.proxy.ProxyServer proxy, Logger logger,
+    ModellVerteilung(ProxyServer proxy, Logger logger,
                      VelocityKonfiguration konfiguration, File datenOrdner, Versand versand,
                      Download download) {
         this.proxy = Objects.requireNonNull(proxy, "Der Proxy darf nicht null sein.");
@@ -85,7 +104,9 @@ public final class ModellVerteilung {
      * Netzwerkzugriff aus; der Auto-Download läuft über {@link #starten()}.
      */
     public synchronized void laden() {
-        ladePaar();
+        if (!pool.isShutdown()) {
+            ladePaar();
+        }
     }
 
     private boolean ladePaar() {
@@ -111,14 +132,14 @@ public final class ModellVerteilung {
                         modell.length / 1024 / 1024, vocab.length / 1024);
             }
             return true;
-        } catch (Exception e) {
+        } catch (IOException | RuntimeException e) {
             logger.warn("Modell-Dateien konnten nicht geladen werden. Bisheriger Stand bleibt erhalten.", e);
             return false;
         }
     }
 
     synchronized boolean neuVerteilen(boolean nurAenderungen) {
-        if (!konfiguration.chatfilterModellSync()) {
+        if (pool.isShutdown() || !konfiguration.chatfilterModellSync()) {
             return nurAenderungen;
         }
         var vorher = paar;
@@ -137,7 +158,7 @@ public final class ModellVerteilung {
      */
     public void starten() {
         laden();
-        if (aktiv() || !autoDownloadAktiv() || !chatfilterAktiv()) {
+        if (pool.isShutdown() || aktiv() || !downloadErlaubt()) {
             return;
         }
         if (!downloadLaeuft.compareAndSet(false, true)) {
@@ -146,7 +167,7 @@ public final class ModellVerteilung {
         logger.info("Modell fehlt, Auto-Download läuft im Hintergrund (Proxy-Start wartet nicht).");
         try {
             pool.submit(this::ladeImHintergrund);
-        } catch (java.util.concurrent.RejectedExecutionException e) {
+        } catch (RejectedExecutionException e) {
             downloadLaeuft.set(false);
             logger.debug("Modell-Auto-Download nicht gestartet (Verteilung bereits geschlossen).", e);
         }
@@ -158,30 +179,26 @@ public final class ModellVerteilung {
             File vocabDatei = new File(ordner, VOCAB_NAME);
             ladeFehlendesNach(modellDatei, vocabDatei,
                     !dateiVorhanden(modellDatei), !dateiVorhanden(vocabDatei));
+            if (pool.isShutdown()) {
+                return;
+            }
             laden();
             if (aktiv()) {
                 logger.info("Modell-Sync nach Auto-Download bereit, verteile an alle Bridges.");
                 syncAnAlle();
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             logger.warn("Modell-Auto-Download fehlgeschlagen, Sync bleibt inaktiv.", e);
         } finally {
             downloadLaeuft.set(false);
         }
     }
 
-    private boolean autoDownloadAktiv() {
+    private boolean downloadErlaubt() {
         try {
-            return konfiguration.chatfilterAutoDownload();
-        } catch (Exception e) {
-            return true;
-        }
-    }
-
-    private boolean chatfilterAktiv() {
-        try {
-            return konfiguration.chatfilterAktiv();
-        } catch (Exception e) {
+            return konfiguration.chatfilterAutoDownload() && konfiguration.chatfilterAktiv();
+        } catch (RuntimeException e) {
+            logger.warn("Chatfilter-Einstellungen nicht lesbar. Automatischer Download ausgesetzt.", e);
             return false;
         }
     }
@@ -191,24 +208,24 @@ public final class ModellVerteilung {
             try {
                 logger.info("Chatfilter-vocab fehlt, lade automatisch (ankekat1000/toxic-bert-german, CC-BY-NC-SA-4.0, nur nicht-kommerziell) ...");
                 byte[] geladen = download.laden(logger, VOCAB_URL, 2_000_000L);
-                if (geladen != null && !hashPruefen(geladen, VOCAB_HASH, false)) {
+                if (geladen != null && !VOCAB_HASH.equalsIgnoreCase(hashBytes(geladen))) {
                     logger.error("vocab.txt SHA weicht ab (erwartet {}, erhalten {}, Upstream-Update möglich), Datei verworfen.",
                             VOCAB_HASH.substring(0, 16), hashBytes(geladen).substring(0, 16));
                     geladen = null;
                 }
-                if (geladen != null) {
+                if (geladen != null && !pool.isShutdown()) {
                     schreibeAtomar(vocabDatei, geladen);
                     logger.info("vocab.txt automatisch geladen ({} KB).", geladen.length / 1024);
                 }
-            } catch (Exception e) {
+            } catch (IOException | RuntimeException e) {
                 logger.warn("vocab.txt Auto-Download fehlgeschlagen (manuell via scripts/chatfilter-modell-laden.ps1 laden).", e);
             }
         }
-        if (modellFehlt) {
+        if (modellFehlt && !pool.isShutdown()) {
             String url = "";
             try {
                 url = konfiguration.chatfilterModellUrl();
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 logger.debug("chatfilter.modell-url konnte nicht gelesen werden.", e);
             }
             if (url == null || url.isBlank()) {
@@ -220,16 +237,16 @@ public final class ModellVerteilung {
             try {
                 logger.info("Chatfilter-Modell fehlt, lade automatisch von konfigurierter URL ...");
                 byte[] geladen = download.laden(logger, url.trim(), Protokoll.MAX_MODELL_DATEI_BYTES);
-                if (geladen == null) {
+                if (geladen == null || pool.isShutdown()) {
                     return;
                 }
-                if (!hashPruefen(geladen, MODELL_HASH, true)) {
+                if (!MODELL_HASH.equalsIgnoreCase(hashBytes(geladen))) {
                     logger.error("modell_int8.onnx SHA stimmt nicht, Datei verworfen.");
                     return;
                 }
                 schreibeAtomar(modellDatei, geladen);
                 logger.info("modell_int8.onnx automatisch geladen ({} MB).", geladen.length / 1024 / 1024);
-            } catch (Exception e) {
+            } catch (IOException | RuntimeException e) {
                 logger.warn("Modell Auto-Download fehlgeschlagen.", e);
             }
         }
@@ -239,37 +256,37 @@ public final class ModellVerteilung {
 
     private static byte[] ladeUrl(Logger log, String url, long maxBytes) {
         try {
-            java.net.URI ziel = java.net.URI.create(url);
+            URI ziel = URI.create(url);
             if (!"https".equalsIgnoreCase(ziel.getScheme())) {
                 log.warn("Modell-Download abgelehnt (nur https erlaubt): {}.", hostVon(url));
                 return null;
             }
             String ursprungsHost = ziel.getHost();
-            long frist = System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(10);
-            try (var client = java.net.http.HttpClient.newBuilder()
-                    .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
-                    .connectTimeout(java.time.Duration.ofSeconds(20))
+            long frist = System.nanoTime() + TimeUnit.MINUTES.toNanos(10);
+            try (var client = HttpClient.newBuilder()
+                    .followRedirects(HttpClient.Redirect.NEVER)
+                    .connectTimeout(Duration.ofSeconds(20))
                     .build()) {
                 for (int sprung = 0; sprung <= MAX_UMLEITUNGEN; sprung++) {
                     long rest = frist - System.nanoTime();
                     if (rest <= 0L) {
-                        throw new java.util.concurrent.TimeoutException("Modell-Download-Zeitlimit überschritten.");
+                        throw new TimeoutException("Modell-Download-Zeitlimit überschritten.");
                     }
-                    var request = java.net.http.HttpRequest.newBuilder(ziel)
-                            .timeout(java.time.Duration.ofNanos(rest))
+                    var request = HttpRequest.newBuilder(ziel)
+                            .timeout(Duration.ofNanos(rest))
                             .GET()
                             .build();
                     var response = client.send(request,
-                            java.net.http.HttpResponse.BodyHandlers.ofInputStream());
+                            HttpResponse.BodyHandlers.ofInputStream());
                     int status = response.statusCode();
-                    try (java.io.InputStream strom = response.body()) {
+                    try (InputStream strom = response.body()) {
                         if (status >= 300 && status < 400) {
                             String zielKopf = response.headers().firstValue("Location").orElse("");
                             if (zielKopf.isBlank()) {
                                 log.warn("Modell-Download verworfen (Umleitung ohne Ziel von {}).", hostVon(url));
                                 return null;
                             }
-                            java.net.URI neu = ziel.resolve(zielKopf);
+                            URI neu = ziel.resolve(zielKopf);
                             if (!istErlaubtesZiel(neu, ursprungsHost)) {
                                 log.warn("Modell-Download abgelehnt (fremder Umleitungs-Host {} von {}).",
                                         hostVon(String.valueOf(neu)), hostVon(url));
@@ -282,8 +299,8 @@ public final class ModellVerteilung {
                             log.warn("Modell-Download fehlgeschlagen (HTTP {} von {}).", status, hostVon(url));
                             return null;
                         }
-                        byte[] body = de.lightrixx.punish.update.BegrenzterDownload.lesen(strom, maxBytes,
-                                java.time.Duration.ofNanos(frist - System.nanoTime()));
+                        byte[] body = BegrenzterDownload.lesen(strom, maxBytes,
+                                Duration.ofNanos(frist - System.nanoTime()));
                         if (body == null || body.length < 1) {
                             log.warn("Modell-Download verworfen (Größe über Limit {} Bytes oder leer, von {}).",
                                     maxBytes, hostVon(url));
@@ -309,7 +326,7 @@ public final class ModellVerteilung {
      * Umleitungen bleiben beim Ursprungs-Host oder auf Hugging-Face-CDNs
      * (*.huggingface.co, *.hf.co). Andere Hosts werden nicht angefragt.
      */
-    static boolean istErlaubtesZiel(java.net.URI ziel, String ursprungsHost) {
+    static boolean istErlaubtesZiel(URI ziel, String ursprungsHost) {
         if (ziel == null || !"https".equalsIgnoreCase(ziel.getScheme())) {
             return false;
         }
@@ -320,37 +337,29 @@ public final class ModellVerteilung {
         if (host.equalsIgnoreCase(ursprungsHost)) {
             return true;
         }
-        String klein = host.toLowerCase(java.util.Locale.ROOT);
+        String klein = host.toLowerCase(Locale.ROOT);
         return klein.equals("huggingface.co") || klein.endsWith(".huggingface.co") || klein.endsWith(".hf.co");
     }
 
     private static String hostVon(String url) {
         try {
-            String host = java.net.URI.create(url).getHost();
+            String host = URI.create(url).getHost();
             return host == null ? "unbekannt" : host;
-        } catch (Exception e) {
+        } catch (IllegalArgumentException e) {
+            // Keine URL mit möglichen Zugangsdaten protokollieren.
             return "unbekannt";
         }
     }
 
-    private static boolean hashPruefen(byte[] daten, String erwartet, boolean strikt) {
-        try {
-            String hash = hashBytes(daten);
-            return erwartet.equalsIgnoreCase(hash);
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private static void schreibeAtomar(File ziel, byte[] daten) throws Exception {
+    private static void schreibeAtomar(File ziel, byte[] daten) throws IOException {
         File tmp = new File(ziel.getParentFile(), ziel.getName() + ".part");
         Files.write(tmp.toPath(), daten);
         try {
             Files.move(tmp.toPath(), ziel.toPath(),
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        } catch (Exception e) {
-            Files.move(tmp.toPath(), ziel.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(tmp.toPath(), ziel.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -361,9 +370,9 @@ public final class ModellVerteilung {
 
     static String hashBytes(byte[] daten) {
         try {
-            var digest = java.security.MessageDigest.getInstance("SHA-256");
-            return java.util.HexFormat.of().formatHex(digest.digest(daten));
-        } catch (Exception e) {
+            var digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(daten));
+        } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 nicht verfügbar.", e);
         }
     }
@@ -375,7 +384,7 @@ public final class ModellVerteilung {
     private Modellpaar aktivesPaar() {
         try {
             return konfiguration.chatfilterModellSync() ? paar : null;
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             logger.debug("Modell-Sync-Einstellung konnte nicht gelesen werden.", e);
             return null;
         }
@@ -448,7 +457,7 @@ public final class ModellVerteilung {
         try {
             pool.execute(() -> sendeAuftraege(name, neu));
             return true;
-        } catch (java.util.concurrent.RejectedExecutionException e) {
+        } catch (RejectedExecutionException e) {
             laufend.remove(name);
             logger.debug("Modell-Sync an '{}' nicht gestartet (Verteilung bereits geschlossen).", name, e);
             return false;
@@ -456,13 +465,17 @@ public final class ModellVerteilung {
     }
 
     private void sendeAuftraege(String name, Sendeauftrag auftrag) {
-        while (auftrag != null) {
+        while (auftrag != null && !pool.isShutdown()) {
             try {
                 Modellpaar aktuell = auftrag.paar();
                 sendeDatei(auftrag.server(), MODELL_NAME, aktuell.modell(), aktuell.modellHash());
                 sendeDatei(auftrag.server(), VOCAB_NAME, aktuell.vocab(), aktuell.vocabHash());
                 logger.info("Modell-Sync an '{}' gesendet (Quittung ausstehend).", name);
             } catch (Exception e) {
+                if (pool.isShutdown()) {
+                    logger.debug("Modell-Sync beim Herunterfahren beendet.", e);
+                    return;
+                }
                 logger.warn("Modell-Sync an '{}' fehlgeschlagen.", name, e);
             }
             synchronized (this) {
@@ -484,7 +497,7 @@ public final class ModellVerteilung {
         for (int i = 0; i < anzahl; i++) {
             int von = i * CHUNK_GROESSE;
             int bis = Math.min(daten.length, von + CHUNK_GROESSE);
-            byte[] teil = java.util.Arrays.copyOfRange(daten, von, bis);
+            byte[] teil = Arrays.copyOfRange(daten, von, bis);
             versand.sende(server, Protokoll.modellBlock(
                     new Protokoll.ModellBlock(name, i, teil)));
             try {
@@ -498,21 +511,29 @@ public final class ModellVerteilung {
                 new Protokoll.ModellFertig(name, hash, daten.length)));
     }
 
-    static String serverName(RegisteredServer server) {
+    private String serverName(RegisteredServer server) {
         try {
             return server.getServerInfo().getName();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
+            logger.debug("Servername für Modell-Sync nicht lesbar.", e);
             return "?";
         }
     }
 
-    public synchronized void schliessen() {
-        try {
+    public void schliessen() {
+        synchronized (this) {
+            pool.shutdownNow();
             ausstehend.clear();
             laufend.clear();
-            pool.shutdownNow();
-        } catch (Exception e) {
-            logger.debug("Modell-Sync-Pool konnte nicht beendet werden.", e);
+        }
+        // Laden und Versand brauchen denselben Monitor zum Beenden.
+        try {
+            if (!pool.awaitTermination(5, TimeUnit.SECONDS)) {
+                logger.warn("Modell-Sync ist nach fünf Sekunden noch nicht beendet.");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            logger.warn("Warten auf das Ende des Modell-Syncs unterbrochen.", e);
         }
     }
 }

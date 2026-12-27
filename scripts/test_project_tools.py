@@ -532,7 +532,7 @@ class ReleaseContractTest(unittest.TestCase):
 
     @requires_git
     def test_source_archive_keeps_resources_and_omits_local_data(self):
-        keep = {"paper/src/main/resources/icon.png", "paper/src/main/resources/schema.sql", "paper/src/main/resources/LICENSE", "paper/src/main/resources/messages.properties", "paper/src/test/resources/fixture.bin", ".github/workflows/build.yml"}
+        keep = {"mvnw", "mvnw.cmd", ".mvn/wrapper/maven-wrapper.properties", "paper/src/main/resources/icon.png", "paper/src/main/resources/schema.sql", "paper/src/main/resources/LICENSE", "paper/src/main/resources/messages.properties", "paper/src/test/resources/fixture.bin", ".github/workflows/build.yml"}
         exclude = {"paper/target/Generated.java", ".tools/private.py", "AGENTS.md", "docs/.env", "scripts/__pycache__/private.py", "docs/private.log", ".secrets/private.txt"}
         for name in keep | exclude:
             self.write(name, "fixture")
@@ -541,6 +541,10 @@ class ReleaseContractTest(unittest.TestCase):
         files = {p.relative_to(self.root).as_posix() for p in tools.source_files(self.root)}
         self.assertTrue(keep <= files, keep - files)
         self.assertFalse(exclude & files)
+        archive = self.root / "sources.zip"
+        tools.write_sources(archive, self.root, "v1.2.3", "Test")
+        with zipfile.ZipFile(archive) as source:
+            self.assertEqual(0o755, source.getinfo("Test-v1.2.3/mvnw").external_attr >> 16 & 0o777)
 
     @requires_git
     def test_git_ignored_files_stay_local(self):

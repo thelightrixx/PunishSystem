@@ -4,6 +4,7 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.proxy.server.ServerInfo;
 import de.lightrixx.punish.net.Protokoll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -16,7 +17,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.when;
@@ -43,6 +47,11 @@ class ModellVerteilungTest {
                 new ServerInfo("lobby", new InetSocketAddress("127.0.0.1", 25566)));
         verteilung = new ModellVerteilung(proxy, LoggerFactory.getLogger("test"),
                 konfiguration, datenOrdner, (ziel, paket) -> gesendet.add(paket));
+    }
+
+    @AfterEach
+    void schliessen() {
+        verteilung.schliessen();
     }
 
     private void legeDateienAb(byte[] modell, byte[] vocab) throws Exception {
@@ -265,26 +274,52 @@ class ModellVerteilungTest {
     void starten_blockiertNicht() throws Exception {
         when(konfiguration.chatfilterAutoDownload()).thenReturn(true);
         when(konfiguration.chatfilterAktiv()).thenReturn(true);
-        AtomicInteger downloads = new AtomicInteger();
+        when(konfiguration.chatfilterModellUrl()).thenReturn("https://example.org/modell.onnx");
+        var gestartet = new CountDownLatch(1);
+        var unterbrochen = new CountDownLatch(1);
+        var downloadThread = new AtomicReference<Thread>();
+        var downloads = new AtomicInteger();
         ModellVerteilung test = mitDownload((log, url, max) -> {
             downloads.incrementAndGet();
+            downloadThread.set(Thread.currentThread());
+            gestartet.countDown();
             try {
-                Thread.sleep(1500L);
+                new CountDownLatch(1).await(10, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                unterbrochen.countDown();
             }
             return null;
         });
-        long start = System.nanoTime();
-        test.starten();
-        long dauerMs = (System.nanoTime() - start) / 1_000_000L;
-        assertTrue(dauerMs < 1000L, "starten() blockierte " + dauerMs + " ms");
-        long ende = System.currentTimeMillis() + 5000L;
-        while (downloads.get() == 0 && System.currentTimeMillis() < ende) {
-            Thread.sleep(25L);
+        try {
+            test.starten();
+            assertTrue(gestartet.await(5, TimeUnit.SECONDS));
+            assertNotSame(Thread.currentThread(), downloadThread.get());
+        } finally {
+            test.schliessen();
         }
-        assertEquals(1, downloads.get(), "Download muss im Hintergrund laufen");
-        test.schliessen();
+        assertEquals(0, unterbrochen.getCount(), "Der laufende Download muss vor Rückkehr abgebrochen sein");
+        assertEquals(1, downloads.get(), "Nach dem Abbruch darf kein weiterer Download starten");
+        Files.delete(datenOrdner.toPath().resolve("chatfilter"));
+        test.starten();
+        assertFalse(Files.exists(datenOrdner.toPath().resolve("chatfilter")));
+    }
+
+    @Test
+    void fehlerhafteEinstellungenErlaubenKeinenDownload() {
+        when(konfiguration.chatfilterAutoDownload()).thenThrow(new IllegalStateException("Reload"));
+        when(konfiguration.chatfilterAktiv()).thenReturn(true);
+        var downloads = new AtomicInteger();
+        var test = mitDownload((log, url, max) -> {
+            downloads.incrementAndGet();
+            return null;
+        });
+        try {
+            test.starten();
+        } finally {
+            test.schliessen();
+        }
+        assertEquals(0, downloads.get());
     }
 
     @Test

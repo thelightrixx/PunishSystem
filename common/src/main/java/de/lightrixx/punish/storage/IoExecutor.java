@@ -4,15 +4,23 @@ import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.file.Path;
 import java.sql.SQLException;
 import java.sql.SQLRecoverableException;
 import java.sql.SQLTransientException;
+import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class IoExecutor {
@@ -20,24 +28,24 @@ public final class IoExecutor {
     private static final Logger LOG = LoggerFactory.getLogger(IoExecutor.class);
 
     private final ExecutorService executor;
-    private final java.util.concurrent.ConcurrentHashMap<String, Runnable> geplanteNeueste =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    private final java.util.concurrent.atomic.AtomicBoolean pumpeAktiv = new java.util.concurrent.atomic.AtomicBoolean(false);
-    private final java.util.concurrent.atomic.AtomicInteger ausstehend = new java.util.concurrent.atomic.AtomicInteger(0);
-    private final java.util.concurrent.atomic.AtomicInteger fehlerZaehler = new java.util.concurrent.atomic.AtomicInteger(0);
+    private final ConcurrentHashMap<String, Runnable> geplanteNeueste =
+            new ConcurrentHashMap<>();
+    private final AtomicBoolean pumpeAktiv = new AtomicBoolean(false);
+    private final AtomicInteger ausstehend = new AtomicInteger(0);
+    private final AtomicInteger fehlerZaehler = new AtomicInteger(0);
     private volatile long letzterFehlerZeit = 0L;
     private volatile String letzterFehlerText = "";
     private volatile boolean nichtGespeichert;
     private static final long GESUND_FENSTER_MILLIS = 30L * 60L * 1000L;
     public static final int UEBERLAST_SCHWELLE = 2000;
 
-    private final java.nio.file.Path datenOrdner;
+    private final Path datenOrdner;
 
     public IoExecutor() {
         this(null);
     }
 
-    public IoExecutor(java.nio.file.Path datenOrdner) {
+    public IoExecutor(Path datenOrdner) {
         this.datenOrdner = datenOrdner;
         this.executor = Executors.newSingleThreadExecutor(new IoThreadFactory());
     }
@@ -97,13 +105,21 @@ public final class IoExecutor {
         if (wartend > 1000 && wartend % 500 == 0) {
             LOG.warn("I/O-Queue wächst ({} ausstehend) – Disk langsam oder Massenaktion?", wartend);
         }
-        if (vorherige == null && pumpeAktiv.compareAndSet(false, true)) {
-            try {
-                executor.execute(this::pumpe);
-            } catch (RejectedExecutionException e) {
-                pumpeAktiv.set(false);
-                pumpeSynchron();
-            }
+        if (vorherige == null) {
+            startePumpeFallsNoetig();
+        }
+    }
+
+    private void startePumpeFallsNoetig() {
+        if (geplanteNeueste.isEmpty() || !pumpeAktiv.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            executor.execute(this::pumpe);
+        } catch (RejectedExecutionException e) {
+            pumpeAktiv.set(false);
+            LOG.debug("I/O-Executor nimmt keine Aufträge mehr an, arbeite die Warteschlange synchron ab.", e);
+            pumpeSynchron();
         }
     }
 
@@ -114,17 +130,8 @@ public final class IoExecutor {
             }
         } finally {
             pumpeAktiv.set(false);
-            if (!geplanteNeueste.isEmpty() && pumpeAktiv.compareAndSet(false, true)) {
-                try {
-                    executor.execute(this::pumpe);
-                    return;
-                } catch (RejectedExecutionException e) {
-                    pumpeAktiv.set(false);
-                }
-            }
-            if (!geplanteNeueste.isEmpty()) {
-                pumpeSynchron();
-            }
+            // Zwischen dem letzten Leerlauftest und der Freigabe können neue Aufträge eintreffen.
+            startePumpeFallsNoetig();
         }
     }
 
@@ -133,13 +140,13 @@ public final class IoExecutor {
             while (!geplanteNeueste.isEmpty()) {
                 entleereGeplante();
             }
-        } catch (Throwable t) {
+        } catch (RuntimeException t) {
             LOG.error("Beim synchronen Abarbeiten geplanter I/O-Aufgaben ist ein Fehler aufgetreten.", t);
         }
     }
 
     private void entleereGeplante() {
-        for (var eintrag : java.util.List.copyOf(geplanteNeueste.entrySet())) {
+        for (var eintrag : List.copyOf(geplanteNeueste.entrySet())) {
             if (geplanteNeueste.remove(eintrag.getKey(), eintrag.getValue())) {
                 ausstehend.incrementAndGet();
                 try {
@@ -160,7 +167,10 @@ public final class IoExecutor {
             try {
                 aufgabe.run();
                 return;
-            } catch (Throwable t) {
+            } catch (Error fehler) {
+                markiereUngespeichert(fehler);
+                throw fehler;
+            } catch (RuntimeException t) {
                 fehlerZaehler.incrementAndGet();
                 letzterFehlerZeit = System.currentTimeMillis();
                 letzterFehlerText = String.valueOf(t.getMessage());
@@ -276,7 +286,7 @@ public final class IoExecutor {
         if (Thread.currentThread().getName().startsWith("PunishSystem-IO-")) {
             return true;
         }
-        java.util.concurrent.Future<?> barriere;
+        Future<?> barriere;
         try {
             barriere = executor.submit(() -> {
             });
@@ -289,7 +299,11 @@ public final class IoExecutor {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
-        } catch (Exception e) {
+        } catch (TimeoutException e) {
+            LOG.debug("Die I/O-Warteschlange war nicht rechtzeitig leer.", e);
+            return false;
+        } catch (ExecutionException | CancellationException e) {
+            LOG.warn("Die I/O-Barriere konnte nicht abgeschlossen werden.", e);
             return false;
         }
     }
@@ -302,7 +316,7 @@ public final class IoExecutor {
                 LOG.warn("Der I/O-Executor wurde nicht innerhalb der Wartezeit fertig ({} ausstehend); "
                                 + "erzwinge Abbruch mit kurzer Grace statt doppelter Voll-Wartezeit.",
                         ausstehend.get());
-                java.util.List<Runnable> rest = executor.shutdownNow();
+                List<Runnable> rest = executor.shutdownNow();
                 if (!executor.awaitTermination(2, TimeUnit.SECONDS)) {
                     LOG.error("Der I/O-Executor konnte auch nach erzwungenem Abbruch nicht beendet werden.");
                     return false;
@@ -310,7 +324,7 @@ public final class IoExecutor {
                 for (Runnable aufgabe : rest) {
                     try {
                         aufgabe.run();
-                    } catch (Throwable t) {
+                    } catch (RuntimeException t) {
                         LOG.error("Beim Nachholen einer queued I/O-Aufgabe ist ein Fehler aufgetreten.", t);
                     }
                 }

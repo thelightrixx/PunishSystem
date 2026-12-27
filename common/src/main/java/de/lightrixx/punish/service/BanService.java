@@ -1,7 +1,6 @@
 package de.lightrixx.punish.service;
 
-import de.lightrixx.punish.storage.SpeicherTransaktion;
-
+import de.lightrixx.punish.core.BefehlsSender;
 import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.core.OnlineSpieler;
 import de.lightrixx.punish.core.SpielerVerzeichnis;
@@ -10,7 +9,10 @@ import de.lightrixx.punish.model.HistoryType;
 import de.lightrixx.punish.model.ServerScope;
 import de.lightrixx.punish.storage.BanRepository;
 import de.lightrixx.punish.storage.LogWriter;
+import de.lightrixx.punish.storage.PlayerCache;
+import de.lightrixx.punish.storage.SpeicherTransaktion;
 import de.lightrixx.punish.util.ZeitFormat;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,10 +20,15 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 public final class BanService {
 
@@ -62,8 +69,8 @@ public final class BanService {
         autoBannDienst.behandleAutoBannAblauf(bann);
     }
 
-    private final java.util.Set<BanBeobachter> beobachter =
-            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+    private final Set<BanBeobachter> beobachter =
+            ConcurrentHashMap.newKeySet();
 
     public void beobachterHinzufuegen(BanBeobachter beobachter) {
         if (beobachter != null) {
@@ -84,7 +91,7 @@ public final class BanService {
     }
 
     private void benachrichtige() {
-        if (SpeicherTransaktion.verzoegere(() -> benachrichtige())) {
+        if (SpeicherTransaktion.verzoegere(this::benachrichtige)) {
             return;
         }
         if (beobachter.isEmpty()) {
@@ -93,7 +100,7 @@ public final class BanService {
         for (BanBeobachter b : beobachter) {
             try {
                 b.banGeaendert();
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.debug("Ban-Beobachter fehlgeschlagen.", e);
             }
         }
@@ -131,93 +138,14 @@ public final class BanService {
     }
 
     public boolean bannen(UUID zielUuid, String zielName, long dauerMillis, String grund, String ausfuehrer,
-                          ServerScope scope, String herkunft, boolean silent, de.lightrixx.punish.core.BefehlsSender sender) {
+                          ServerScope scope, String herkunft, boolean silent, BefehlsSender sender) {
         return bannenMitErgebnis(zielUuid, zielName, dauerMillis, grund, ausfuehrer,
                 scope, herkunft, silent, sender) == BanErgebnis.ERFOLG;
     }
 
     public BanErgebnis bannenMitErgebnis(UUID zielUuid, String zielName, long dauerMillis, String grund, String ausfuehrer,
-                                         ServerScope scope, String herkunft, boolean silent, de.lightrixx.punish.core.BefehlsSender sender) {
-        if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> bannenMitErgebnis(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scope, herkunft, silent, sender));
-        }
-        ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
-        String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
-                : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
-
-        try {
-            if (!protectionService.istErlaubteSelbstbestrafung(sender, zielUuid)
-                    && protectionService.istGeschuetzt(zielUuid, ProtectionService.IgnoreTyp.BAN)) {
-                LOG.warn("bannen für {} abgewiesen: Ziel ist geschützt.", zielUuid);
-                return BanErgebnis.ABGELEHNT;
-            }
-        } catch (Exception e) {
-            LOG.warn("Schutzcheck für {} fehlgeschlagen, breche sicherheitshalber ab.", zielUuid, e);
-            return BanErgebnis.ABGELEHNT;
-        }
-        if (dauerMillis <= 0) {
-            LOG.warn("bannen: ungültige Dauer {} für {} – abgelehnt.", dauerMillis, zielUuid);
-            return BanErgebnis.ABGELEHNT;
-        }
-        long jetzt = System.currentTimeMillis();
-        long ablaufAm;
-        try {
-            ablaufAm = Math.addExact(jetzt, dauerMillis);
-        } catch (ArithmeticException e) {
-            LOG.warn("bannen: Ablauf-Überlauf (jetzt={}, dauer={}) für {} – als DAUER_UNGUELTIG werten, nicht als BEREITS_GEBANNT",
-                    jetzt, dauerMillis, zielUuid, e);
-            return BanErgebnis.ABGELEHNT;
-        }
-
-        BanRecord record;
-        try {
-            record = new BanRecord(zielUuid, zielName, grund, ausfuehrer, jetzt, ablaufAm, false, wirksam);
-        } catch (Exception e) {
-            LOG.warn("bannen für {} abgewiesen: ungültige Eingabedaten (Name/Grund).", zielUuid, e);
-            return BanErgebnis.ABGELEHNT;
-        }
-        pruefeAblauf(zielUuid, wirksam);
-        BanRepository.BannPersistenz persistenz = banRepository.bannenWennFreiDauerhaft(record);
-        if (persistenz == BanRepository.BannPersistenz.BEREITS_GEBANNT) {
-            return BanErgebnis.BEREITS_GEBANNT;
-        }
-        if (persistenz == BanRepository.BannPersistenz.FEHLER) {
-            return BanErgebnis.PERSISTENZ_FEHLER;
-        }
-
-        Map<String, String> platzhalter = BanKickHelper.platzhalter(
-                zielName, ausfuehrer, grund,
-                ZeitFormat.formatRestzeit(dauerMillis),
-                ZeitFormat.formatRestzeit(dauerMillis),
-                ZeitFormat.formatZeitpunkt(ablaufAm), null);
-        platzhalter.put("scope", wirksam.anzeige());
-        platzhalter.put("herkunft", herkunftNorm);
-
-        try {
-            historyService.hinzufuegenDauerhaft(HistoryType.BAN, ausfuehrer, zielUuid, zielName, grund, ablaufAm,
-                    wirksam, herkunftNorm, silent);
-        } catch (Exception e) {
-            boolean rollback = banRepository.entbannenDauerhaft(zielUuid, wirksam, record);
-            LOG.error("Ban-History für {} konnte nicht geschrieben werden; Rollback {}.",
-                    zielUuid, rollback ? "erfolgreich" : "fehlgeschlagen", e);
-            if (rollback) {
-                try {
-                    historyService.hinzufuegen(HistoryType.PARDON, "System", zielUuid, zielName,
-                            "Rollback nach fehlgeschlagener Bann-History", null, wirksam, herkunftNorm, silent);
-                } catch (Exception rollbackFehler) {
-                    LOG.warn("Rollback-History für {} konnte nicht geschrieben werden.", zielUuid, rollbackFehler);
-                }
-            }
-            return rollback ? BanErgebnis.PERSISTENZ_FEHLER : BanErgebnis.ROLLBACK_FEHLER;
-        }
-        kickWennAktuell(record, MessageKeys.SCREEN_BANN, platzhalter);
-        broadcastService.senden(MessageKeys.BROADCAST_BAN, platzhalter, silent);
-        logWriter.schreiben(HistoryType.BAN, ausfuehrer, zielName,
-                "Grund: " + grund + ", Dauer: " + ZeitFormat.formatRestzeit(dauerMillis)
-                        + ", Ablauf: " + ZeitFormat.formatZeitpunkt(ablaufAm),
-                wirksam, herkunftNorm);
-        benachrichtige();
-        return BanErgebnis.ERFOLG;
+                                         ServerScope scope, String herkunft, boolean silent, BefehlsSender sender) {
+        return vergebeBann(zielUuid, zielName, dauerMillis, grund, ausfuehrer, scope, herkunft, silent, sender);
     }
 
     public boolean permabann(UUID zielUuid, String zielName, String grund, String ausfuehrer) {
@@ -236,38 +164,65 @@ public final class BanService {
     }
 
     public boolean permabann(UUID zielUuid, String zielName, String grund, String ausfuehrer,
-                             ServerScope scope, String herkunft, boolean silent, de.lightrixx.punish.core.BefehlsSender sender) {
+                             ServerScope scope, String herkunft, boolean silent, BefehlsSender sender) {
         return permabannMitErgebnis(zielUuid, zielName, grund, ausfuehrer,
                 scope, herkunft, silent, sender) == BanErgebnis.ERFOLG;
     }
 
     public BanErgebnis permabannMitErgebnis(UUID zielUuid, String zielName, String grund, String ausfuehrer,
-                                            ServerScope scope, String herkunft, boolean silent, de.lightrixx.punish.core.BefehlsSender sender) {
-        if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> permabannMitErgebnis(zielUuid, zielName, grund, ausfuehrer, scope, herkunft, silent, sender));
-        }
-        ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
-        String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
-                : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
-        try {
-            if (!protectionService.istErlaubteSelbstbestrafung(sender, zielUuid)
-                    && protectionService.istGeschuetzt(zielUuid, ProtectionService.IgnoreTyp.BAN)) {
-                LOG.warn("permabann für {} abgewiesen: Ziel ist geschützt.", zielUuid);
+                                            ServerScope scope, String herkunft, boolean silent, BefehlsSender sender) {
+        return vergebeBann(zielUuid, zielName, null, grund, ausfuehrer, scope, herkunft, silent, sender);
+    }
+
+    private BanErgebnis vergebeBann(UUID zielUuid, String zielName, Long dauerMillis, String grund,
+                                    String ausfuehrer, ServerScope scope, String herkunft,
+                                    boolean silent, BefehlsSender sender) {
+        return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> {
+            try {
+                if (!protectionService.istErlaubteSelbstbestrafung(sender, zielUuid)
+                        && protectionService.istGeschuetzt(zielUuid, ProtectionService.IgnoreTyp.BAN)) {
+                    LOG.warn("Bann für {} abgewiesen. Ziel ist geschützt.", zielUuid);
+                    return BanErgebnis.ABGELEHNT;
+                }
+            } catch (RuntimeException e) {
+                LOG.warn("Schutzcheck für {} fehlgeschlagen, breche sicherheitshalber ab.", zielUuid, e);
                 return BanErgebnis.ABGELEHNT;
             }
-        } catch (Exception e) {
-            LOG.warn("Schutzcheck für {} fehlgeschlagen, breche sicherheitshalber ab.", zielUuid, e);
-            return BanErgebnis.ABGELEHNT;
-        }
-        long jetzt = System.currentTimeMillis();
-        BanRecord record;
-        try {
-            record = new BanRecord(zielUuid, zielName, grund, ausfuehrer, jetzt, null, false, wirksam);
-        } catch (Exception e) {
-            LOG.warn("permabann für {} abgewiesen: ungültige Eingabedaten (Name/Grund).", zielUuid, e);
-            return BanErgebnis.ABGELEHNT;
-        }
-        pruefeAblauf(zielUuid, wirksam);
+            if (dauerMillis != null && dauerMillis <= 0) {
+                LOG.warn("Ungültige Banndauer {} für {}.", dauerMillis, zielUuid);
+                return BanErgebnis.ABGELEHNT;
+            }
+            if (zielUuid == null || grund == null || ausfuehrer == null) {
+                LOG.warn("Bann abgewiesen. UUID, Grund oder Ausführender fehlt.");
+                return BanErgebnis.ABGELEHNT;
+            }
+            long jetzt = System.currentTimeMillis();
+            BanRecord record;
+            try {
+                Long ablauf = dauerMillis == null ? null : Math.addExact(jetzt, dauerMillis);
+                if (ablauf != null && ablauf == Long.MAX_VALUE) {
+                    LOG.warn("Zeitbann für {} würde als permanent gespeichert.", zielUuid);
+                    return BanErgebnis.ABGELEHNT;
+                }
+                record = new BanRecord(zielUuid, zielName, grund, ausfuehrer, jetzt, ablauf, false,
+                        scope == null ? ServerScope.unbekannt() : scope);
+            } catch (ArithmeticException | IllegalArgumentException e) {
+                LOG.warn("Ungültige Eingabedaten oder zu lange Banndauer für {}.", zielUuid, e);
+                return BanErgebnis.ABGELEHNT;
+            }
+            return speichereBann(record, normalisiereHerkunft(herkunft), silent);
+        });
+    }
+
+    private static String normalisiereHerkunft(String herkunft) {
+        return herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
+                : herkunft.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private BanErgebnis speichereBann(BanRecord record, String herkunft, boolean silent) {
+        UUID uuid = record.spielerUuid();
+        ServerScope scope = record.scope();
+        pruefeAblauf(uuid, scope);
         BanRepository.BannPersistenz persistenz = banRepository.bannenWennFreiDauerhaft(record);
         if (persistenz == BanRepository.BannPersistenz.BEREITS_GEBANNT) {
             return BanErgebnis.BEREITS_GEBANNT;
@@ -275,34 +230,37 @@ public final class BanService {
         if (persistenz == BanRepository.BannPersistenz.FEHLER) {
             return BanErgebnis.PERSISTENZ_FEHLER;
         }
-
-        Map<String, String> platzhalter = BanKickHelper.platzhalter(
-                zielName, ausfuehrer, grund,
-                Limits.PERMANENT_ANZEIGE, Limits.PERMANENT_ANZEIGE, Limits.PERMANENT_ANZEIGE, null);
-        platzhalter.put("scope", wirksam.anzeige());
-        platzhalter.put("herkunft", herkunftNorm);
-
+        boolean permanent = record.istPermanent();
+        HistoryType typ = permanent ? HistoryType.PERMABANN : HistoryType.BAN;
         try {
-            historyService.hinzufuegenDauerhaft(HistoryType.PERMABANN, ausfuehrer, zielUuid, zielName, grund, null,
-                    wirksam, herkunftNorm, silent);
-        } catch (Exception e) {
-            boolean rollback = banRepository.entbannenDauerhaft(zielUuid, wirksam, record);
-            LOG.error("Permabann-History für {} konnte nicht geschrieben werden; Rollback {}.",
-                    zielUuid, rollback ? "erfolgreich" : "fehlgeschlagen", e);
+            historyService.hinzufuegenDauerhaft(typ, record.ausfuehrer(), uuid, record.spielerName(),
+                    record.grund(), record.ablaufAm(), scope, herkunft, silent);
+        } catch (RuntimeException e) {
+            boolean rollback = banRepository.entbannenDauerhaft(uuid, scope, record);
+            LOG.error("Bann-Verlauf für {} konnte nicht geschrieben werden. Rücknahme {}.",
+                    uuid, rollback ? "erfolgreich" : "fehlgeschlagen", e);
             if (rollback) {
                 try {
-                    historyService.hinzufuegen(HistoryType.PARDON, "System", zielUuid, zielName,
-                            "Rollback nach fehlgeschlagener Permabann-History", null, wirksam, herkunftNorm, silent);
-                } catch (Exception rollbackFehler) {
-                    LOG.warn("Rollback-History für {} konnte nicht geschrieben werden.", zielUuid, rollbackFehler);
+                    historyService.hinzufuegen(HistoryType.PARDON, "System", uuid, record.spielerName(),
+                            permanent ? "Rollback nach fehlgeschlagener Permabann-History"
+                                    : "Rollback nach fehlgeschlagener Bann-History", null, scope, herkunft, silent);
+                } catch (RuntimeException rollbackFehler) {
+                    LOG.warn("Rollback-History für {} konnte nicht geschrieben werden.", uuid, rollbackFehler);
                 }
             }
             return rollback ? BanErgebnis.PERSISTENZ_FEHLER : BanErgebnis.ROLLBACK_FEHLER;
         }
-        kickWennAktuell(record, MessageKeys.SCREEN_BANN_PERMANENT, platzhalter);
-        broadcastService.senden(MessageKeys.BROADCAST_PERMABANN, platzhalter, silent);
-        logWriter.schreiben(HistoryType.PERMABANN, ausfuehrer, zielName,
-                "Grund: " + grund + ", Dauer: Permanent", wirksam, herkunftNorm);
+        String dauer = permanent ? Limits.PERMANENT_ANZEIGE
+                : ZeitFormat.formatRestzeit(record.ablaufAm() - record.erstelltAm());
+        String ablauf = permanent ? Limits.PERMANENT_ANZEIGE : ZeitFormat.formatZeitpunkt(record.ablaufAm());
+        Map<String, String> platzhalter = BanKickHelper.platzhalter(record.spielerName(), record.ausfuehrer(),
+                record.grund(), dauer, dauer, ablauf, null);
+        platzhalter.put("scope", scope.anzeige());
+        platzhalter.put("herkunft", herkunft);
+        kickWennAktuell(record, permanent ? MessageKeys.SCREEN_BANN_PERMANENT : MessageKeys.SCREEN_BANN, platzhalter);
+        broadcastService.senden(permanent ? MessageKeys.BROADCAST_PERMABANN : MessageKeys.BROADCAST_BAN, platzhalter, silent);
+        logWriter.schreiben(typ, record.ausfuehrer(), record.spielerName(), "Grund: " + record.grund()
+                + ", Dauer: " + (permanent ? "Permanent" : dauer + ", Ablauf: " + ablauf), scope, herkunft);
         benachrichtige();
         return BanErgebnis.ERFOLG;
     }
@@ -339,13 +297,12 @@ public final class BanService {
             if (banRepository.entbannenWenn(zielUuid, scope, erwartet::equals).isEmpty()) {
                 return Optional.empty();
             }
-            String ablaufHerkunft = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
-                    : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
+            String ablaufHerkunft = normalisiereHerkunft(herkunft);
             try {
                 historyService.hinzufuegen(HistoryType.PARDON, "System", zielUuid, zielName,
                         "Abgelaufen (Grund war: " + erwartet.grund() + ")", null,
                         erwartet.scope(), ablaufHerkunft, silent);
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.debug("Ablauf-History für {} konnte nicht geschrieben werden.", zielUuid, e);
             }
             benachrichtige();
@@ -357,8 +314,7 @@ public final class BanService {
             pruefeAblauf(zielUuid, scope);
             return Optional.empty();
         }
-        String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
-                : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
+        String herkunftNorm = normalisiereHerkunft(herkunft);
         ServerScope entfernterScope = entfernt.get().scope();
 
         boolean warAuto = entfernt.get().autoBann();
@@ -373,7 +329,7 @@ public final class BanService {
                                     + " – Verstöße bleiben, nächster Verstoß = Re-Bann)"
                             : "Aufgehoben (Grund war: " + entfernt.get().grund() + ")",
                     null, entfernterScope, herkunftNorm, silent);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("Pardon-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
 
@@ -422,7 +378,7 @@ public final class BanService {
                 LOG.warn("bearbeiten für {} abgewiesen: Ziel ist geschützt.", zielUuid);
                 return Optional.empty();
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("Schutzcheck für {} fehlgeschlagen, breche sicherheitshalber ab.", zielUuid, e);
             return Optional.empty();
         }
@@ -446,8 +402,7 @@ public final class BanService {
         if (alt.isEmpty() || (erwartet != null && !erwartet.equals(alt.get()))) {
             return Optional.empty();
         }
-        String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
-                : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
+        String herkunftNorm = normalisiereHerkunft(herkunft);
         BanRecord neu = new BanRecord(zielUuid, zielName,
                 grund != null ? grund : alt.get().grund(),
                 ausfuehrer, jetzt, ablaufAm, false, alt.get().scope());
@@ -469,7 +424,7 @@ public final class BanService {
         try {
             historyService.hinzufuegen(HistoryType.BAN_EDIT, ausfuehrer, zielUuid, zielName,
                     neu.grund(), ablaufAm, neu.scope(), herkunftNorm, silent);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("Ban-Edit-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
         kickWennAktuell(neu, MessageKeys.SCREEN_BANN, platzhalter);
@@ -502,7 +457,7 @@ public final class BanService {
                 LOG.warn("bearbeiten-perm für {} abgewiesen: Ziel ist geschützt.", zielUuid);
                 return Optional.empty();
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("Schutzcheck für {} fehlgeschlagen, breche sicherheitshalber ab.", zielUuid, e);
             return Optional.empty();
         }
@@ -513,8 +468,7 @@ public final class BanService {
         if (alt.isEmpty() || (erwartet != null && !erwartet.equals(alt.get()))) {
             return Optional.empty();
         }
-        String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
-                : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
+        String herkunftNorm = normalisiereHerkunft(herkunft);
         BanRecord neu = new BanRecord(zielUuid, zielName,
                 grund != null ? grund : alt.get().grund(),
                 ausfuehrer, jetzt, null, false, alt.get().scope());
@@ -531,7 +485,7 @@ public final class BanService {
         try {
             historyService.hinzufuegen(HistoryType.BAN_EDIT, ausfuehrer, zielUuid, zielName,
                     neu.grund(), null, neu.scope(), herkunftNorm, silent);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("Ban-Edit-History für {} konnte nicht geschrieben werden.", zielUuid, e);
         }
         kickWennAktuell(neu, MessageKeys.SCREEN_BANN_PERMANENT, platzhalter);
@@ -561,18 +515,17 @@ public final class BanService {
         return entbannenAlle(grund, ausfuehrer, herkunft, scopeFilter, silent, eintraege -> true).orElseThrow();
     }
 
-    public java.util.OptionalInt entbannenAlle(String grund, String ausfuehrer, String herkunft,
-            ServerScope scopeFilter, boolean silent, java.util.function.Predicate<List<BanRecord>> freigabe) {
+    public OptionalInt entbannenAlle(String grund, String ausfuehrer, String herkunft,
+            ServerScope scopeFilter, boolean silent, Predicate<List<BanRecord>> freigabe) {
         if (!SpeicherTransaktion.istAktiv()) {
             return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(),
                     () -> entbannenAlle(grund, ausfuehrer, herkunft, scopeFilter, silent, freigabe));
         }
-        String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
-                : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
+        String herkunftNorm = normalisiereHerkunft(herkunft);
         var alle = banRepository.alle().stream()
                 .filter(bann -> scopeFilter == null || scopeFilter.equals(bann.scope())).toList();
         if (!freigabe.test(alle)) {
-            return java.util.OptionalInt.empty();
+            return OptionalInt.empty();
         }
         long jetzt = System.currentTimeMillis();
         for (BanRecord bann : alle) {
@@ -591,7 +544,7 @@ public final class BanService {
                 historyService.hinzufuegen(HistoryType.PARDON_ALL, ausfuehrer,
                         record.spielerUuid(), record.spielerName(), grund, null,
                         record.scope(), herkunftNorm, silent);
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.warn("PardonAll-History für {} konnte nicht geschrieben werden.", record.spielerUuid(), e);
             }
         }
@@ -599,7 +552,7 @@ public final class BanService {
         if (entfernt.isEmpty()) {
             LOG.info("pardon-all von '{}' ohne Treffer (Scope: {}).", ausfuehrer,
                     scopeFilter == null ? "alle" : scopeFilter.anzeige());
-            return java.util.OptionalInt.of(0);
+            return OptionalInt.of(0);
         }
         Map<String, String> platzhalter = BanKickHelper.platzhalter("", ausfuehrer, grund, "", "", "", null);
         platzhalter.put("anzahl", String.valueOf(entfernt.size()));
@@ -612,7 +565,7 @@ public final class BanService {
                         + (scopeFilter == null ? "" : ", Scope: " + scopeFilter.anzeige()),
                 scopeFilter == null ? ServerScope.UNBEKANNT_WERT : scopeFilter.speicherwert(), herkunftNorm);
         benachrichtige();
-        return java.util.OptionalInt.of(entfernt.size());
+        return OptionalInt.of(entfernt.size());
     }
 
     public MassenErgebnis banAlle(long dauerMillis, boolean permanent, String grund, String ausfuehrer, UUID ausfuehrerUuid) {
@@ -633,7 +586,7 @@ public final class BanService {
 
     public Optional<MassenErgebnis> banAlle(long dauerMillis, boolean permanent, String grund, String ausfuehrer, UUID ausfuehrerUuid,
                        ServerScope scope, String herkunft, boolean silent,
-                       java.util.function.Predicate<List<UUID>> freigabe) {
+                       Predicate<List<UUID>> freigabe) {
         if (!SpeicherTransaktion.istAktiv()) {
             return SpeicherTransaktion.ausfuehren(banRepository.ioExecutor(), () -> banAlle(dauerMillis, permanent, grund, ausfuehrer, ausfuehrerUuid, scope, herkunft, silent, freigabe));
         }
@@ -653,8 +606,7 @@ public final class BanService {
         }
 
         ServerScope wirksam = scope == null ? ServerScope.unbekannt() : scope;
-        String herkunftNorm = herkunft == null || herkunft.isBlank() ? ServerScope.UNBEKANNT_WERT
-                : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
+        String herkunftNorm = normalisiereHerkunft(herkunft);
         List<BanRecord> kandidaten = new ArrayList<>();
         for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
             if (ausfuehrerUuid != null && online.uuid().equals(ausfuehrerUuid)) {
@@ -667,7 +619,7 @@ public final class BanService {
             try {
                 kandidaten.add(new BanRecord(
                         online.uuid(), online.name(), grund, ausfuehrer, jetzt, ablaufAm, false, wirksam));
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.warn("banAlle: Kandidat {} übersprungen (ungültiger Datensatz).", online.uuid(), e);
             }
         }
@@ -696,7 +648,7 @@ public final class BanService {
                 historyService.hinzufuegen(HistoryType.BAN_ALL, ausfuehrer,
                         record.spielerUuid(), record.spielerName(), grund, ablaufAm,
                         record.scope(), herkunftNorm, silent);
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.warn("BAN_ALL-History für {} fehlgeschlagen.", record.spielerUuid(), e);
             }
         }
@@ -730,7 +682,7 @@ public final class BanService {
             }
             try {
                 kickWennAktuell(record, permanent ? MessageKeys.SCREEN_BANN_PERMANENT : MessageKeys.SCREEN_BANN, einzel);
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.warn("Massen-Kick für {} fehlgeschlagen (Ban bleibt aktiv).", record.spielerUuid(), e);
             }
         }
@@ -793,7 +745,7 @@ public final class BanService {
         return Optional.ofNullable(exakt != null ? exakt : abdeckend);
     }
 
-    public java.util.Collection<BanRecord> alleBannsFuerTab() {
+    public Collection<BanRecord> alleBannsFuerTab() {
         return banRepository.alle();
     }
 
@@ -814,12 +766,12 @@ public final class BanService {
                     continue;
                 }
                 if (kandidat.spielerName() != null && kandidat.spielerName().equalsIgnoreCase(name.trim())
-                        && de.lightrixx.punish.storage.PlayerCache.istVorabPlatzhalter(
+                        && PlayerCache.istVorabPlatzhalter(
                                 kandidat.spielerUuid(), kandidat.spielerName())) {
                     return Optional.of(kandidat);
                 }
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Vorab-Bann-Suche für '{}' fehlgeschlagen.", name, e);
         }
         return Optional.empty();
@@ -834,7 +786,7 @@ public final class BanService {
         if (vorabUuid.equals(echteUuid) || echterName == null || echterName.isBlank()) {
             return Optional.empty();
         }
-        java.util.List<BanRecord> kandidaten = new java.util.ArrayList<>();
+        List<BanRecord> kandidaten = new ArrayList<>();
         for (BanRecord kandidat : banRepository.alleFuer(vorabUuid)) {
             if (kandidat != null && kandidat.istAktiv(System.currentTimeMillis())
                     && kandidat.spielerName() != null
@@ -847,7 +799,7 @@ public final class BanService {
         }
         Optional<BanRecord> ersterMigriert = Optional.empty();
         for (BanRecord vorab : kandidaten) {
-            if (!de.lightrixx.punish.storage.PlayerCache.istVorabPlatzhalter(
+            if (!PlayerCache.istVorabPlatzhalter(
                     vorabUuid, vorab.spielerName())) {
                 LOG.warn("Vorab-Bann für '{}' wird NICHT migriert: {} ist kein nie-gesehener Platzhalter "
                         + "(Namenswiederverwendung, A-002).", echterName, vorabUuid);
@@ -868,7 +820,7 @@ public final class BanService {
             try {
                 neu = new BanRecord(echteUuid, echterName, vorab.grund(),
                         vorab.ausfuehrer(), vorab.erstelltAm(), vorabAblauf, vorab.autoBann(), vorab.scope());
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.debug("Vorab-Bann für {} konnte nicht migriert werden (abgelaufen/ungültig).", echterName, e);
                 continue;
             }
@@ -877,21 +829,21 @@ public final class BanService {
             }
             try {
                 banRepository.entbannen(vorabUuid, vorab.scope());
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.warn("Vorab-Bann-Key {} konnte nach Migration nicht entfernt werden.", vorabUuid, e);
             }
             try {
                 historyService.hinzufuegen(HistoryType.PARDON, "System", vorabUuid, vorab.spielerName(),
                         "Vorab-Bann auf " + echterName + " (" + echteUuid + ") migriert", null,
                         vorab.scope(), ServerScope.UNBEKANNT_WERT, false);
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.debug("Migrations-History (alt) fehlgeschlagen.", e);
             }
             try {
                 historyService.hinzufuegen(HistoryType.BAN, vorab.ausfuehrer(), echteUuid, echterName,
                         vorab.grund() + " (Vorab-Bann migriert)", neu.ablaufAm(),
                         neu.scope(), ServerScope.UNBEKANNT_WERT, false);
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.debug("Migrations-History (neu) fehlgeschlagen.", e);
             }
             logWriter.schreiben(HistoryType.BAN, "System", echterName,
@@ -919,7 +871,7 @@ public final class BanService {
             kandidaten = banRepository.alle().stream()
                     .filter(b -> b != null && !b.autoBann() && b.istAbgelaufen(jetzt))
                     .toList();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("Ablauf-Scan für Ban-Cleanup fehlgeschlagen.", e);
             return 0;
         }
@@ -947,7 +899,7 @@ public final class BanService {
             try {
                 entfernt = banRepository.entbannenWenn(zielUuid, kandidat.scope(),
                         b -> !b.autoBann() && b.istAbgelaufen(System.currentTimeMillis()));
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.warn("Ban-Ablauf-Cleanup für {} fehlgeschlagen.", zielUuid, e);
                 continue;
             }
@@ -959,7 +911,7 @@ public final class BanService {
                 historyService.hinzufuegen(HistoryType.PARDON, ausfuehrer, rec.spielerUuid(),
                         rec.spielerName(), "Abgelaufen (Grund war: " + rec.grund() + ")", null,
                         rec.scope(), ServerScope.UNBEKANNT_WERT, false);
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.warn("Ablauf-History für {} konnte nicht geschrieben werden.", rec.spielerUuid(), e);
             }
             logWriter.schreiben(HistoryType.PARDON, ausfuehrer, rec.spielerName(),

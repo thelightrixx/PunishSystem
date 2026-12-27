@@ -32,6 +32,7 @@ import de.lightrixx.punish.storage.TimeoutRepository;
 import de.lightrixx.punish.storage.VerstossRepository;
 import de.lightrixx.punish.storage.WarnRepository;
 import de.lightrixx.punish.util.ZeitFormat;
+
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
@@ -47,11 +48,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 public final class PunishStatusCommand extends PunishCommand {
 
     private static final int STATUS_SEITEN_GROESSE = 10;
 
+    private final StatusZeilen statusZeilen;
     private final VerstossService verstossService;
     private final WarnService warnService;
     private final BanRepository banRepository;
@@ -136,6 +139,7 @@ public final class PunishStatusCommand extends PunishCommand {
                                SpielerVerzeichnis verzeichnis) {
         super(messageService, configManager, protectionService, playerCache, null,
                 Objects.requireNonNull(verzeichnis, "Das Spielerverzeichnis darf nicht null sein."));
+        this.statusZeilen = new StatusZeilen(messageService, this::bekannteServer);
         this.verstossService = Objects.requireNonNull(verstossService, "Der VerstossService darf nicht null sein.");
         this.warnService = warnService;
         this.banRepository = Objects.requireNonNull(banRepository, "Das BanRepository darf nicht null sein.");
@@ -240,7 +244,7 @@ public final class PunishStatusCommand extends PunishCommand {
             return true;
         }
         if (eintragScope == null || eintragScope.isBlank()) {
-            eintragScope = de.lightrixx.punish.model.ServerScope.UNBEKANNT_WERT;
+            eintragScope = ServerScope.UNBEKANNT_WERT;
         }
         return eintragScope.trim().equalsIgnoreCase(filter);
     }
@@ -263,7 +267,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .sorted(Comparator.comparingLong((BanRecord record) -> record.erstelltAm()).reversed())
                     .toList();
             for (var bann : banns) {
-                aktivZeilen.add(baueBannZeile(sender, bann, jetzt));
+                aktivZeilen.add(statusZeilen.baueBannZeile(sender, bann, jetzt));
                 aktivAnzahl++;
             }
         }
@@ -274,7 +278,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .sorted(Comparator.comparingLong((MuteRecord record) -> record.erstelltAm()).reversed())
                     .toList();
             for (var mute : mutes) {
-                aktivZeilen.add(baueMuteZeile(sender, mute, jetzt));
+                aktivZeilen.add(statusZeilen.baueMuteZeile(sender, mute, jetzt));
                 aktivAnzahl++;
             }
         }
@@ -285,7 +289,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .sorted(Comparator.comparingLong((TimeoutRecord record) -> record.erstelltAm()).reversed())
                     .toList();
             for (var timeout : timeouts) {
-                aktivZeilen.add(baueTimeoutZeile(sender, timeout, jetzt));
+                aktivZeilen.add(statusZeilen.baueTimeoutZeile(sender, timeout, jetzt));
                 aktivAnzahl++;
             }
         }
@@ -296,7 +300,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .sorted(Comparator.comparingLong((FreezeRecord record) -> record.erstelltAm()).reversed())
                     .toList();
             for (var freeze : freezes) {
-                aktivZeilen.add(baueFreezeZeile(sender, freeze, jetzt));
+                aktivZeilen.add(statusZeilen.baueFreezeZeile(sender, freeze, jetzt));
                 aktivAnzahl++;
             }
         }
@@ -307,7 +311,7 @@ public final class PunishStatusCommand extends PunishCommand {
                         .sorted(Comparator.comparingLong((IpBanRecord record) -> record.erstelltAm()).reversed())
                         .toList();
                 for (var ipBann : ipBanns) {
-                    aktivZeilen.add(baueIpBannZeile(sender, ipBann));
+                    aktivZeilen.add(statusZeilen.baueIpBannZeile(sender, ipBann));
                     aktivAnzahl++;
                 }
             }
@@ -317,7 +321,7 @@ public final class PunishStatusCommand extends PunishCommand {
                         .sorted(Comparator.comparingLong((IpMuteRecord record) -> record.erstelltAm()).reversed())
                         .toList();
                 for (var ipMute : ipMutes) {
-                    aktivZeilen.add(baueIpMuteZeile(sender, ipMute));
+                    aktivZeilen.add(statusZeilen.baueIpMuteZeile(sender, ipMute));
                     aktivAnzahl++;
                 }
             }
@@ -327,7 +331,7 @@ public final class PunishStatusCommand extends PunishCommand {
                         .sorted(Comparator.comparingLong((IpTimeoutRecord record) -> record.erstelltAm()).reversed())
                         .toList();
                 for (var ipTimeout : ipTimeouts) {
-                    aktivZeilen.add(baueIpTimeoutZeile(sender, ipTimeout));
+                    aktivZeilen.add(statusZeilen.baueIpTimeoutZeile(sender, ipTimeout));
                     aktivAnzahl++;
                 }
             }
@@ -346,7 +350,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     "punkte", String.valueOf(verstossService.punkte(zielUuid)),
                     "max", String.valueOf(configManager.verstoesseMaxPunkte()))));
             for (VerstossRecord verstoss : verstoesse) {
-                aktivZeilen.add(baueVerstossZeile(sender, verstoss, zielName));
+                aktivZeilen.add(statusZeilen.baueVerstossZeile(sender, verstoss, zielName));
             }
             aktivAnzahl += verstoesse.size();
         }
@@ -359,7 +363,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     "spieler", zielName,
                     "anzahl", String.valueOf(warns.size()))));
             for (WarnRecord warn : warns) {
-                aktivZeilen.add(baueWarnZeile(sender, warn, zielName));
+                aktivZeilen.add(statusZeilen.baueWarnZeile(sender, warn, zielName));
             }
             aktivAnzahl += warns.size();
         }
@@ -377,7 +381,7 @@ public final class PunishStatusCommand extends PunishCommand {
         String ip = rohIp.get().trim();
         String kanonisch;
         try {
-            kanonisch = de.lightrixx.punish.model.IpBanRecord.kanonisieren(ip);
+            kanonisch = IpBanRecord.kanonisieren(ip);
         } catch (IllegalArgumentException e) {
             kanonisch = ip;
         } catch (Exception e) {
@@ -408,7 +412,7 @@ public final class PunishStatusCommand extends PunishCommand {
         }
         String kanonisch;
         try {
-            kanonisch = de.lightrixx.punish.model.IpBanRecord.kanonisieren(rohIp.get().trim());
+            kanonisch = IpBanRecord.kanonisieren(rohIp.get().trim());
         } catch (Exception e) {
             return List.of();
         }
@@ -431,7 +435,7 @@ public final class PunishStatusCommand extends PunishCommand {
         }
         String kanonisch;
         try {
-            kanonisch = de.lightrixx.punish.model.IpBanRecord.kanonisieren(rohIp.get().trim());
+            kanonisch = IpBanRecord.kanonisieren(rohIp.get().trim());
         } catch (Exception e) {
             return List.of();
         }
@@ -459,7 +463,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .sorted(Comparator.comparingLong((BanRecord record) -> record.erstelltAm()).reversed())
                     .toList();
             aktivAnzahl += banns.size();
-            aktivZeilen.addAll(kappeServerZeilen(banns, b -> baueBannZeile(sender, b, jetzt)));
+            aktivZeilen.addAll(kappeServerZeilen(banns, b -> statusZeilen.baueBannZeile(sender, b, jetzt)));
         }
         if (filter.zeigtMutes()) {
             var mutes = muteRepository.alle().stream()
@@ -469,7 +473,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .sorted(Comparator.comparingLong((MuteRecord record) -> record.erstelltAm()).reversed())
                     .toList();
             aktivAnzahl += mutes.size();
-            aktivZeilen.addAll(kappeServerZeilen(mutes, m -> baueMuteZeile(sender, m, jetzt)));
+            aktivZeilen.addAll(kappeServerZeilen(mutes, m -> statusZeilen.baueMuteZeile(sender, m, jetzt)));
         }
         if (filter.zeigtTimeouts()) {
             var timeouts = timeoutRepository.alle().stream()
@@ -479,7 +483,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .sorted(Comparator.comparingLong((TimeoutRecord record) -> record.erstelltAm()).reversed())
                     .toList();
             aktivAnzahl += timeouts.size();
-            aktivZeilen.addAll(kappeServerZeilen(timeouts, t -> baueTimeoutZeile(sender, t, jetzt)));
+            aktivZeilen.addAll(kappeServerZeilen(timeouts, t -> statusZeilen.baueTimeoutZeile(sender, t, jetzt)));
         }
         if (filter.zeigtFreezes() && freezeRepository != null) {
             var freezes = freezeRepository.alle().stream()
@@ -489,7 +493,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .sorted(Comparator.comparingLong((FreezeRecord record) -> record.erstelltAm()).reversed())
                     .toList();
             aktivAnzahl += freezes.size();
-            aktivZeilen.addAll(kappeServerZeilen(freezes, f -> baueFreezeZeile(sender, f, jetzt)));
+            aktivZeilen.addAll(kappeServerZeilen(freezes, f -> statusZeilen.baueFreezeZeile(sender, f, jetzt)));
         }
         if (filter.zeigtIpBanns()) {
             var ipBanns = ipBanRepository.alle().stream()
@@ -499,7 +503,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .sorted(Comparator.comparingLong((IpBanRecord record) -> record.erstelltAm()).reversed())
                     .toList();
             aktivAnzahl += ipBanns.size();
-            aktivZeilen.addAll(kappeServerZeilen(ipBanns, ip -> baueIpBannZeile(sender, ip)));
+            aktivZeilen.addAll(kappeServerZeilen(ipBanns, ip -> statusZeilen.baueIpBannZeile(sender, ip)));
         }
         if (filter.zeigtIpMutes() && ipMuteRepository != null) {
             var ipMutes = ipMuteRepository.alle().stream()
@@ -509,7 +513,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .sorted(Comparator.comparingLong((IpMuteRecord record) -> record.erstelltAm()).reversed())
                     .toList();
             aktivAnzahl += ipMutes.size();
-            aktivZeilen.addAll(kappeServerZeilen(ipMutes, ip -> baueIpMuteZeile(sender, ip)));
+            aktivZeilen.addAll(kappeServerZeilen(ipMutes, ip -> statusZeilen.baueIpMuteZeile(sender, ip)));
         }
         if (filter.zeigtIpTimeouts() && ipTimeoutRepository != null) {
             var ipTimeouts = ipTimeoutRepository.alle().stream()
@@ -519,7 +523,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .sorted(Comparator.comparingLong((IpTimeoutRecord record) -> record.erstelltAm()).reversed())
                     .toList();
             aktivAnzahl += ipTimeouts.size();
-            aktivZeilen.addAll(kappeServerZeilen(ipTimeouts, ip -> baueIpTimeoutZeile(sender, ip)));
+            aktivZeilen.addAll(kappeServerZeilen(ipTimeouts, ip -> statusZeilen.baueIpTimeoutZeile(sender, ip)));
         }
         if (filter.zeigtVerstoesse()) {
             var proSpieler = verstossRepository.alle().entrySet().stream()
@@ -587,7 +591,7 @@ public final class PunishStatusCommand extends PunishCommand {
         return playerCache.finden(uuid).map(player -> player.name()).orElse(uuid.toString());
     }
 
-    private <T> List<Component> kappeServerZeilen(List<T> alle, java.util.function.Function<T, Component> mapper) {
+    private <T> List<Component> kappeServerZeilen(List<T> alle, Function<T, Component> mapper) {
         List<Component> zeilen = new ArrayList<>();
         for (T eintrag : alle) {
             zeilen.add(mapper.apply(eintrag));
@@ -652,175 +656,8 @@ public final class PunishStatusCommand extends PunishCommand {
         return nav.append(weiter);
     }
 
-    private Component baueBannZeile(BefehlsSender sender, BanRecord bann, long jetzt) {
-        String typ = (bann.autoBann() ? "Auto-Bann"
-                : (bann.ablaufAm() == null ? "Permanenter Bann" : "Bann"))
-                + " [" + bann.scope().anzeige() + "]";
-        Map<String, String> ph = aktivPlatzhalter(typ, bann.spielerName(), bann.ausfuehrer(),
-                bann.grund(), bann.erstelltAm(), bann.ablaufAm(), jetzt);
-        ph.put("scope", bann.scope().anzeige());
-        Component zeile = messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATUS_EINTRAG, ph);
-        if (sender.hatRecht(Permissions.PUNISH_PARDON.node()) && gueltigerName(bann.spielerName())) {
-            return mitKlick(zeile, "/pardon " + bann.spielerName() + " " + bann.scope().alsFlag(), ph);
-        }
-        return zeile;
-    }
-
-    private Component baueMuteZeile(BefehlsSender sender, MuteRecord mute, long jetzt) {
-        Map<String, String> ph = aktivPlatzhalter("Mute [" + mute.scope().anzeige() + "]",
-                mute.spielerName(), mute.ausfuehrer(),
-                mute.grund(), mute.erstelltAm(), mute.ablaufAm(), jetzt);
-        ph.put("scope", mute.scope().anzeige());
-        Component zeile = messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATUS_EINTRAG, ph);
-        if (sender.hatRecht(Permissions.PUNISH_UNMUTE.node()) && gueltigerName(mute.spielerName())) {
-            return mitKlick(zeile, "/unmute " + mute.spielerName() + " " + mute.scope().alsFlag(), ph);
-        }
-        return zeile;
-    }
-
-    private Component baueTimeoutZeile(BefehlsSender sender, TimeoutRecord timeout, long jetzt) {
-        Map<String, String> ph = aktivPlatzhalter("Timeout [" + timeout.scope().anzeige() + "]",
-                timeout.spielerName(), timeout.ausfuehrer(),
-                timeout.grund(), timeout.erstelltAm(), timeout.ablaufAm(), jetzt);
-        ph.put("scope", timeout.scope().anzeige());
-        Component zeile = messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATUS_EINTRAG, ph);
-        if (sender.hatRecht(Permissions.PUNISH_UNTIMEOUT.node()) && gueltigerName(timeout.spielerName())) {
-            return mitKlick(zeile, "/untimeout " + timeout.spielerName() + " " + timeout.scope().alsFlag(), ph);
-        }
-        return zeile;
-    }
-
-    private Component baueFreezeZeile(BefehlsSender sender, FreezeRecord freeze, long jetzt) {
-        Long ablauf = freeze.istPermanent() ? null : freeze.ablaufAm();
-        Map<String, String> ph = aktivPlatzhalter("Freeze [" + freeze.scope().anzeige() + "]",
-                freeze.spielerName(), freeze.ausfuehrer(),
-                freeze.grund(), freeze.erstelltAm(), ablauf, jetzt);
-        ph.put("scope", freeze.scope().anzeige());
-        Component zeile = messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATUS_EINTRAG, ph);
-        if (sender.hatRecht(Permissions.PUNISH_UNFREEZE.node()) && gueltigerName(freeze.spielerName())) {
-            return mitKlick(zeile, "/unfreeze " + freeze.spielerName() + " " + freeze.scope().alsFlag(), ph);
-        }
-        return zeile;
-    }
-
     public static String maskeIp(BefehlsSender sender, String ip) {
-        if (ip == null || ip.isBlank() || sender == null
-                || sender.hatRecht(Permissions.PUNISH_ALTS.node())) {
-            return ip;
-        }
-        String text = ip.trim();
-        int doppelpunkt = text.indexOf(':');
-        if (doppelpunkt >= 0) {
-            String[] teile = text.split(":");
-            String kopf = teile.length > 1 && !teile[1].isBlank() ? teile[0] + ":" + teile[1] : teile[0];
-            return kopf + ":…";
-        }
-        int ersterPunkt = text.indexOf('.');
-        if (ersterPunkt < 0) {
-            return "…";
-        }
-        int zweiterPunkt = text.indexOf('.', ersterPunkt + 1);
-        return (zweiterPunkt < 0 ? text.substring(0, ersterPunkt) : text.substring(0, zweiterPunkt)) + ".…";
-    }
-
-    private Component baueIpBannZeile(BefehlsSender sender, IpBanRecord ipBann) {
-        long jetzt = System.currentTimeMillis();
-        Map<String, String> ph = aktivPlatzhalter("IP-Bann [" + ipBann.scope().anzeige() + "]",
-                maskeIp(sender, ipBann.ip()), ipBann.ausfuehrer(),
-                ipBann.grund(), ipBann.erstelltAm(), ipBann.ablaufAm(), jetzt);
-        ph.put("scope", ipBann.scope().anzeige());
-        Component zeile = messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATUS_EINTRAG, ph);
-        if (sender.hatRecht(Permissions.PUNISH_ALTS.node())
-                && sender.hatRecht(Permissions.PUNISH_UNBANIP.node())) {
-            return mitKlick(zeile, "/unban-ip " + ipBann.ip() + " " + ipBann.scope().alsFlag(), ph);
-        }
-        return zeile;
-    }
-
-    private Component baueIpMuteZeile(BefehlsSender sender, IpMuteRecord ipMute) {
-        long jetzt = System.currentTimeMillis();
-        Map<String, String> ph = aktivPlatzhalter("IP-Mute [" + ipMute.scope().anzeige() + "]",
-                maskeIp(sender, ipMute.ip()), ipMute.ausfuehrer(),
-                ipMute.grund(), ipMute.erstelltAm(), ipMute.ablaufAm(), jetzt);
-        ph.put("scope", ipMute.scope().anzeige());
-        Component zeile = messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATUS_EINTRAG, ph);
-        if (sender.hatRecht(Permissions.PUNISH_ALTS.node())
-                && sender.hatRecht(Permissions.PUNISH_UNMUTEIP.node())) {
-            return mitKlick(zeile, "/unmute-ip " + ipMute.ip() + " " + ipMute.scope().alsFlag(), ph);
-        }
-        return zeile;
-    }
-
-    private Component baueIpTimeoutZeile(BefehlsSender sender, IpTimeoutRecord ipTimeout) {
-        long jetzt = System.currentTimeMillis();
-        Map<String, String> ph = aktivPlatzhalter("IP-Timeout [" + ipTimeout.scope().anzeige() + "]",
-                maskeIp(sender, ipTimeout.ip()), ipTimeout.ausfuehrer(),
-                ipTimeout.grund(), ipTimeout.erstelltAm(), ipTimeout.ablaufAm(), jetzt);
-        ph.put("scope", ipTimeout.scope().anzeige());
-        Component zeile = messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATUS_EINTRAG, ph);
-        if (sender.hatRecht(Permissions.PUNISH_ALTS.node())
-                && sender.hatRecht(Permissions.PUNISH_UNTIMEOUTIP.node())) {
-            return mitKlick(zeile, "/untimeout-ip " + ipTimeout.ip() + " " + ipTimeout.scope().alsFlag(), ph);
-        }
-        return zeile;
-    }
-
-    private Component baueVerstossZeile(BefehlsSender sender, VerstossRecord verstoss, String spielerName) {
-        Map<String, String> ph = new java.util.HashMap<>(Map.of(
-                "id", String.valueOf(verstoss.nummer()),
-                "spieler", spielerName,
-                "grund", verstoss.grund(),
-                "stufe", verstoss.stufe().schluessel(),
-                "ausfuehrer", verstoss.ausfuehrer(),
-                "datum", ZeitFormat.formatZeitpunkt(verstoss.erstelltAm())));
-
-        ph.put("kennung", de.lightrixx.punish.model.VerstossKennung.kennung(verstoss));
-        Component zeile = messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATUS_VERSTOSS_EINTRAG, ph);
-        if ((sender.hatRecht(Permissions.PUNISH_VERSTOSS_REMOVE.node()) || sender.hatRecht(Permissions.PUNISH_VERSTOSS.node()))
-                && gueltigerName(spielerName)) {
-            return mitKlick(zeile, "/verstoss remove " + spielerName + " " + verstoss.nummer(), ph);
-        }
-        return zeile;
-    }
-
-    private Component baueWarnZeile(BefehlsSender sender, WarnRecord warn, String spielerName) {
-        Map<String, String> ph = new java.util.HashMap<>(Map.of(
-                "id", String.valueOf(warn.nummer()),
-                "spieler", spielerName,
-                "grund", warn.grund(),
-                "text", warn.grund(),
-                "ausfuehrer", warn.ausfuehrer(),
-                "datum", ZeitFormat.formatZeitpunkt(warn.erstelltAm())));
-        Component zeile = messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATUS_WARN_EINTRAG, ph);
-        if (sender.hatRecht(Permissions.PUNISH_WARN.node()) && gueltigerName(spielerName)) {
-            return mitKlick(zeile, "/warn delete " + spielerName + " " + warn.nummer(), ph);
-        }
-        return zeile;
-    }
-
-    private Map<String, String> aktivPlatzhalter(String typ, String ziel, String ausfuehrer,
-                                                 String grund, long erstelltAm, Long ablaufAm, long jetzt) {
-        Map<String, String> ph = new java.util.HashMap<>();
-        ph.put("typ", typ);
-        ph.put("ziel", ziel);
-        ph.put("ausfuehrer", ausfuehrer);
-        ph.put("grund", ScopeParser.saeubereGrund(grund, bekannteServer()));
-        ph.put("datum", ZeitFormat.formatZeitpunkt(erstelltAm));
-        ph.put("ablauf", ablaufAm != null ? ZeitFormat.formatZeitpunkt(ablaufAm) : "Permanent");
-        ph.put("verbleibend", ablaufAm != null
-                ? ZeitFormat.formatRestzeit(Math.max(0L, ablaufAm - jetzt))
-                : "Permanent");
-        return ph;
-    }
-
-    private Component mitKlick(Component zeile, String befehl, Map<String, String> ph) {
-        Component hover = messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATUS_HOVER, ph);
-        return zeile.hoverEvent(HoverEvent.showText(hover))
-                .clickEvent(ClickEvent.suggestCommand(befehl));
-    }
-
-    private boolean gueltigerName(String name) {
-        return name != null && name.matches("[A-Za-z0-9_]{3,16}");
+        return StatusZeilen.maskeIp(sender, ip);
     }
 
     @Override
@@ -848,9 +685,9 @@ public final class PunishStatusCommand extends PunishCommand {
         String aktuell = args[args.length - 1] == null ? "" : args[args.length - 1];
 
         if (aktuell.startsWith("--")) {
-            java.util.List<String> scope = new java.util.ArrayList<>(
+            List<String> scope = new ArrayList<>(
                     ScopeParser.vorschlaege(aktuell, bekannteServer()));
-            if ("--unbekannt".startsWith(aktuell.toLowerCase(java.util.Locale.ROOT))
+            if ("--unbekannt".startsWith(aktuell.toLowerCase(Locale.ROOT))
                     && !scope.contains("--unbekannt")) {
                 scope.add("--unbekannt");
             }
@@ -894,13 +731,13 @@ public final class PunishStatusCommand extends PunishCommand {
             return filtere(bareZielKandidaten(sender, aktuell), aktuell);
         }
         if (!hatFilter) {
-            java.util.List<String> gemischt = new java.util.ArrayList<>(FILTER_VORSCHLAEGE);
+            List<String> gemischt = new ArrayList<>(FILTER_VORSCHLAEGE);
             gemischt.addAll(ScopeParser.vorschlaege("--", bekannteServer()));
             gemischt.add("--unbekannt");
             return filtere(gemischt, aktuell);
         }
 
-        java.util.List<String> scope = new java.util.ArrayList<>(
+        List<String> scope = new ArrayList<>(
                 ScopeParser.vorschlaege("--", bekannteServer()));
         scope.add("--unbekannt");
         return filtere(scope, aktuell);

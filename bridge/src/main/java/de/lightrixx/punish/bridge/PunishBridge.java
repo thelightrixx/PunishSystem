@@ -4,23 +4,43 @@ import de.lightrixx.punish.bridge.chatfilter.ChatfilterDateisatz;
 import de.lightrixx.punish.bridge.chatfilter.ChatfilterKonfiguration;
 import de.lightrixx.punish.bridge.chatfilter.ChatfilterReload;
 import de.lightrixx.punish.bridge.chatfilter.ChatfilterService;
+import de.lightrixx.punish.bridge.chatfilter.ModellEmpfaenger;
+import de.lightrixx.punish.bridge.chatfilter.OnnxToxicityService;
+import de.lightrixx.punish.bridge.gui.GuiManager;
+import de.lightrixx.punish.bridge.papi.PlatzhalterCache;
+import de.lightrixx.punish.bridge.papi.PunishExpansion;
+import de.lightrixx.punish.chatfilter.BertWordPieceTokenizer;
+import de.lightrixx.punish.chatfilter.FilterKanal;
+import de.lightrixx.punish.chatfilter.ToxizitaetsModell;
+import de.lightrixx.punish.chatfilter.WortlistenFilter;
 import de.lightrixx.punish.core.BukkitAuftragsPlaner;
+import de.lightrixx.punish.model.ServerScope;
+import de.lightrixx.punish.net.Protokoll;
 import de.lightrixx.punish.storage.BukkitOfflineVerzeichnis;
 import de.lightrixx.punish.storage.BukkitYamlSpeicher;
+import de.lightrixx.punish.storage.DateiSicherung;
 import de.lightrixx.punish.storage.IoExecutor;
 import de.lightrixx.punish.storage.PlayerCache;
 import de.lightrixx.punish.storage.YamlUtil;
+import de.lightrixx.punish.update.GithubUpdateService;
+import de.lightrixx.punish.update.UpdateZeitplan;
 import de.lightrixx.punish.util.MiniMessageUtil;
 import de.lightrixx.punish.util.StartBanner;
 import de.lightrixx.punish.util.ZeitFormat;
-import org.bukkit.command.PluginCommand;
+import net.kyori.adventure.text.Component;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
-import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 public final class PunishBridge extends JavaPlugin {
@@ -29,69 +49,70 @@ public final class PunishBridge extends JavaPlugin {
 
     private IoExecutor ioExecutor;
     private BukkitAuftragsPlaner planer;
-    private volatile de.lightrixx.punish.bridge.gui.GuiManager guiManager;
+    private volatile GuiManager guiManager;
     private KanalClient kanal;
     private BridgeEnforcementListener enforcementListener;
     private BridgeKonfiguration bridgeKonfiguration;
     private volatile ChatfilterKonfiguration chatfilterKonfiguration;
     private volatile ChatfilterService chatfilterService;
-    private volatile java.util.Optional<String> chatfilterDateiStand = java.util.Optional.of("");
+    private volatile Optional<String> chatfilterDateiStand = Optional.of("");
     private final ChatfilterReload chatfilterReload = new ChatfilterReload(
             auftrag -> planer.spaeterAsync(auftrag, 0L), this::ladeChatfilterNeu);
     private volatile boolean gestoppt;
     private final Object chatfilterSchalterSperre = new Object();
     private volatile Boolean ausstehenderFilterSchalter;
     private volatile Boolean ausstehenderKiSchalter;
-    private volatile de.lightrixx.punish.bridge.chatfilter.ModellEmpfaenger modellEmpfaengerAktuell;
-    private volatile de.lightrixx.punish.bridge.TextEmpfaenger textEmpfaengerAktuell;
-    private volatile de.lightrixx.punish.bridge.JarEmpfaenger jarEmpfaengerAktuell;
+    private volatile ModellEmpfaenger modellEmpfaengerAktuell;
+    private volatile TextEmpfaenger textEmpfaengerAktuell;
+    private volatile JarEmpfaenger jarEmpfaengerAktuell;
     private volatile boolean kiAusfallBereitsGemeldet;
-    private final de.lightrixx.punish.update.UpdateZeitplan updateZeitplan =
-            new de.lightrixx.punish.update.UpdateZeitplan();
+    private final UpdateZeitplan updateZeitplan = new UpdateZeitplan();
     private BridgeUpdater bridgeUpdater;
     private Object papiExpansion;
-    private BanCache banCache;
-    private MuteCache muteCache;
-    private IpMuteCache ipMuteCache;
-    private TimeoutCache timeoutCache;
-    @SuppressWarnings("unused")
-    private FreezeCache freezeCache;
-    private PlayerCache spielerCache;
 
     @Override
     public void onEnable() {
         try {
-            enableIntern();
-        } catch (Throwable t) {
-            LOG.error("Bridge-Enable abgebrochen.", t);
+            starteBridge();
+        } catch (RuntimeException | LinkageError t) {
+            LOG.error("Start der Bridge abgebrochen.", t);
             try {
                 getServer().getPluginManager().disablePlugin(this);
-            } catch (Exception e) {
-                LOG.warn("Bridge konnte nach Enable-Fehler nicht disabled werden.", e);
+            } catch (RuntimeException e) {
+                LOG.warn("Bridge konnte nach einem Startfehler nicht deaktiviert werden.", e);
             }
         }
     }
 
-    private void enableIntern() {
+    private void starteBridge() {
         for (String zeile : StartBanner.zeilen(liesPluginVersion(), liesPlattform())) {
             LOG.info(zeile);
         }
         warneBeiArchOhneOnnxNatives();
-        try {
-            Class.forName("io.papermc.paper.threadedregions.RegionizedServer");
-            LOG.error("Folia wird von der PunishSystemBridge NICHT unterstützt (Bukkit-Scheduler ist "
-                    + "region-thread-unsafe). Plugin wird deaktiviert – nutze Paper/Purpur.");
-            try {
-                getServer().getPluginManager().disablePlugin(this);
-            } catch (Exception e) {
-                LOG.debug("Bridge konnte nach Folia-Erkennung nicht disabled werden.", e);
-            }
+        if (istFolia()) {
+            LOG.error("PunishSystemBridge unterstützt Folia nicht. Bitte Paper oder Purpur verwenden.");
+            getServer().getPluginManager().disablePlugin(this);
             return;
+        }
+        File datenOrdner = bereiteDatenVor();
+        BridgeKonfiguration config = ladeKonfiguration();
+        planer = new BukkitAuftragsPlaner(this, getServer().getScheduler());
+        PlayerCache spieler = ladeSpielerCache(datenOrdner, config);
+        pruefeNetzwerk();
+        richteDiensteEin(config, spieler);
+    }
+
+    private static boolean istFolia() {
+        try {
+            Class.forName("io.papermc.paper.threadedregions.RegionizedServer", false, PunishBridge.class.getClassLoader());
+            return true;
         } catch (ClassNotFoundException e) {
             LOG.debug("Kein Folia – Paper/Purpur.");
-        } catch (Exception e) {
-            LOG.debug("Folia-Check übersprungen.", e);
+            return false;
         }
+    }
+
+    private File bereiteDatenVor() {
         File datenOrdner = getDataFolder();
         BridgeDateien.migriereLegacyOrdner(datenOrdner);
         if (!datenOrdner.exists() && !datenOrdner.mkdirs()) {
@@ -99,52 +120,53 @@ public final class PunishBridge extends JavaPlugin {
         }
         try {
             ChatfilterDateisatz.wiederherstellen(datenOrdner.toPath());
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             throw new IllegalStateException("Letzter Chatfilter-Dateisatz konnte nicht wiederhergestellt werden.", e);
         }
         try {
-            int snapshots = de.lightrixx.punish.storage.DateiSicherung.snapshotOrdnerFuerBoot(datenOrdner);
+            int snapshots = DateiSicherung.snapshotOrdnerFuerBoot(datenOrdner);
             if (snapshots > 0) {
                 LOG.info("Boot-Backup: {} Datendatei(en) gesichert.", snapshots);
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("Boot-Backup fehlgeschlagen (Start läuft weiter).", e);
         }
+        return datenOrdner;
+    }
 
+    private BridgeKonfiguration ladeKonfiguration() {
         BridgeKonfiguration config = new BridgeKonfiguration(this);
         config.laden();
         this.bridgeKonfiguration = config;
-        if (de.lightrixx.punish.model.ServerScope.UNBEKANNT_WERT.equals(config.serverName())) {
+        if (ServerScope.UNBEKANNT_WERT.equals(config.serverName())) {
             LOG.warn("netzwerk.server-name ist leer (Zero-Config): Bridge startet im Lern-Modus und "
                     + "übernimmt den Namen automatisch vom Proxy (HELLO_ACK). Bis dahin fail-closed.");
         }
         try {
             ZeitFormat.setAnzeigeZone(config.anzeigeZone());
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("Anzeige-Zone konnte nicht übernommen werden.", e);
         }
+        return config;
+    }
 
-        BukkitAuftragsPlaner planerLokal = new BukkitAuftragsPlaner(this, getServer().getScheduler());
-        this.planer = planerLokal;
-        BukkitOfflineVerzeichnis offlineVerzeichnis = new BukkitOfflineVerzeichnis();
-
-        this.ioExecutor = new IoExecutor();
+    private PlayerCache ladeSpielerCache(File datenOrdner, BridgeKonfiguration config) {
+        ioExecutor = new IoExecutor();
         LOG.info("Speicher-Backend: Bridge-lokal (Spieler-Cache, YAML). Strafen kommen per Proxy-Sync.");
-        BukkitYamlSpeicher speicher = new BukkitYamlSpeicher(new YamlUtil());
-        PlayerCache playerCache = new PlayerCache(datenOrdner, speicher, ioExecutor, offlineVerzeichnis);
-        playerCache.laden();
-        try {
-            playerCache.setAllowNeverSeen(config.offlineAllowNeverSeen());
-        } catch (Exception e) {
-            LOG.warn("Offline-Resolution-Config konnte nicht übernommen werden.", e);
-        }
+        var speicher = new BukkitYamlSpeicher(new YamlUtil());
+        var spieler = new PlayerCache(datenOrdner, speicher, ioExecutor, new BukkitOfflineVerzeichnis());
+        spieler.laden();
+        spieler.setAllowNeverSeen(config.offlineAllowNeverSeen());
+        return spieler;
+    }
 
+    private void pruefeNetzwerk() {
         try {
             if (!getServer().getOnlineMode()) {
                 LOG.warn("Backend läuft im Offline-Mode: Velocity-Forwarding und Firewall-Zugriff nur vom Proxy "
                         + "korrekt einrichten. Ungeschützte Direktjoins erlauben gefälschte UUIDs und umgehen UUID-Banns.");
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Online-Mode-Check übersprungen.", e);
         }
         LOG.warn("Backend-Ports per Firewall nur für den Proxy freigeben (Proxy-Only). "
@@ -158,39 +180,27 @@ public final class PunishBridge extends JavaPlugin {
                 LOG.error("Backend bindet auf '{}' (nicht Loopback): Direktjoins umgehen das Proxy-Enforcement. "
                         + "Bitte server-ip=127.0.0.1 setzen + Firewall-Regeln prüfen (siehe Doku).", bindIp);
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Bind-IP-Check übersprungen.", e);
         }
+    }
 
+    private void richteDiensteEin(BridgeKonfiguration config, PlayerCache playerCache) {
         MuteCache muteCache = new MuteCache();
         IpMuteCache ipMuteCache = new IpMuteCache();
         BanCache banCache = new BanCache();
         TimeoutCache timeoutCache = new TimeoutCache();
         FreezeCache freezeCache = new FreezeCache();
-        this.muteCache = muteCache;
-        this.ipMuteCache = ipMuteCache;
-        this.banCache = banCache;
-        this.timeoutCache = timeoutCache;
-        this.freezeCache = freezeCache;
-        this.spielerCache = playerCache;
         KanalClient kanalClient = new KanalClient(this, muteCache, ipMuteCache, banCache, timeoutCache, freezeCache);
         this.kanal = kanalClient;
         kanalClient.registrieren();
-        try {
-            kanalClient.mitPluginVersion(liesPluginVersion());
-        } catch (Exception e) {
-            LOG.debug("Bridge-Version konnte nicht an den Kanal gegeben werden.", e);
-        }
+        kanalClient.mitPluginVersion(liesPluginVersion());
         kanalClient.mitHelloAckHandler(config::lerneServerName);
         kanalClient.mitReloadHandler(this::planeChatfilterReload);
         kanalClient.mitSteuerungsHandler(this::wendeChatfilterSteuerungAn);
         kanalClient.mitWortHandler(this::fuegeChatfilterWortHinzu);
         kanalClient.setUpdateStand(liesPluginVersion());
-        try {
-            kanalClient.setTunnelSecret(config.tunnelSecret());
-        } catch (Exception e) {
-            LOG.debug("Tunnel-Secret konnte nicht an den Kanal gegeben werden.", e);
-        }
+        kanalClient.setTunnelSecret(config.tunnelSecret());
         richteUpdateEmpfaengerEin();
 
         this.enforcementListener = new BridgeEnforcementListener(muteCache, ipMuteCache, banCache,
@@ -201,108 +211,29 @@ public final class PunishBridge extends JavaPlugin {
         this.chatfilterService = starteChatfilterFallsAktiv(config, kanalClient);
         richteModellSyncEin();
 
-        java.util.List<BridgeBrigadierBefehle.Eintrag> brigadierEintraege = new java.util.ArrayList<>();
-        ReportWeiterleitung reportTunnel = new ReportWeiterleitung(kanalClient, "report", "punish.report");
-        registriereWeiterleitung("report", reportTunnel);
-        brigadierEintraege.add(eintragFuer("report", reportTunnel, true));
-        ReportWeiterleitung reportsTunnel = new ReportWeiterleitung(kanalClient, "reports", "punish.reports");
-        registriereWeiterleitung("reports", reportsTunnel);
-        brigadierEintraege.add(eintragFuer("reports", reportsTunnel, true));
+        var befehle = new BridgeBefehle(this, kanalClient, config, banCache, muteCache, timeoutCache,
+                ipMuteCache, freezeCache, playerCache);
+        guiManager = befehle.registrieren(new BridgeDiagnosticsBefehl(config, kanalClient, muteCache,
+                this::liesPluginVersion, kanalClient::proxyPluginVersion, this::chatfilterInfoMoment));
+        registrierePlatzhalter(kanalClient);
+        new BridgeAnmeldung(this, kanalClient, config, planer, muteCache, () -> jarEmpfaengerAktuell).starten();
+        LOG.info("PunishSystemBridge by lightrixx aktiviert (Server '{}', Proxy-Kanal bereit).", config.serverName());
+    }
 
-        brigadierEintraege.add(tunnel("mute", new BridgeBefehlWeiterleitung(kanalClient, "mute", "punish.mute", true, config)));        brigadierEintraege.add(tunnel("unmute", new BridgeBefehlWeiterleitung(kanalClient, "unmute", "punish.unmute", false, config)));
-        brigadierEintraege.add(tunnel("mute-ip", new BridgeBefehlWeiterleitung(kanalClient, "mute-ip", "punish.muteip", true, config)));
-        brigadierEintraege.add(tunnel("unmute-ip", new BridgeBefehlWeiterleitung(kanalClient, "unmute-ip", "punish.unmuteip", false, config)));
-        brigadierEintraege.add(tunnel("mute-all", new BridgeBefehlWeiterleitung(kanalClient, "mute-all", "punish.muteall", true, config)));
-        brigadierEintraege.add(tunnel("unmute-all", new BridgeBefehlWeiterleitung(kanalClient, "unmute-all", "punish.unmuteall", false, config)));
-        brigadierEintraege.add(tunnel("punish-status", new BridgeBefehlWeiterleitung(kanalClient, "punish-status", "punish.status", true, config)));
-        brigadierEintraege.add(tunnel("pscheck", new BridgeBefehlWeiterleitung(kanalClient, "pscheck", "punish.status", false, config)));
-        brigadierEintraege.add(tunnel("punish-history", new BridgeBefehlWeiterleitung(kanalClient, "punish-history", "punish.history", true, config)));
-        brigadierEintraege.add(tunnel("alts", new BridgeBefehlWeiterleitung(kanalClient, "alts", "punish.alts", true, config)));
-        brigadierEintraege.add(tunnel("ban", new BridgeBefehlWeiterleitung(kanalClient, "ban", "punish.ban", true, config)));
-        brigadierEintraege.add(tunnel("permabann", new BridgeBefehlWeiterleitung(kanalClient, "permabann", "punish.permabann", true, config)));
-        brigadierEintraege.add(tunnel("ban-ip", new BridgeBefehlWeiterleitung(kanalClient, "ban-ip", "punish.banip", true, config)));
-        brigadierEintraege.add(tunnel("unban-ip", new BridgeBefehlWeiterleitung(kanalClient, "unban-ip", "punish.unbanip", false, config)));
-        brigadierEintraege.add(tunnel("ban-all", new BridgeBefehlWeiterleitung(kanalClient, "ban-all", "punish.banall", true, config)));
-        brigadierEintraege.add(tunnel("kick", new BridgeBefehlWeiterleitung(kanalClient, "kick", "punish.kick", false, config)));
-        brigadierEintraege.add(tunnel("kick-ip", new BridgeBefehlWeiterleitung(kanalClient, "kick-ip", "punish.kickip", false, config)));
-        brigadierEintraege.add(tunnel("kick-all", new BridgeBefehlWeiterleitung(kanalClient, "kick-all", "punish.kickall", false, config)));
-        brigadierEintraege.add(tunnel("pardon", new BridgeBefehlWeiterleitung(kanalClient, "pardon", "punish.pardon", false, config)));
-        brigadierEintraege.add(tunnel("pardon-all", new BridgeBefehlWeiterleitung(kanalClient, "pardon-all", "punish.pardonall", true, config)));
-        brigadierEintraege.add(tunnel("timeout", new BridgeBefehlWeiterleitung(kanalClient, "timeout", "punish.timeout", true, config)));
-        brigadierEintraege.add(tunnel("untimeout", new BridgeBefehlWeiterleitung(kanalClient, "untimeout", "punish.untimeout", false, config)));
-        brigadierEintraege.add(tunnel("timeout-ip", new BridgeBefehlWeiterleitung(kanalClient, "timeout-ip", "punish.timeoutip", true, config)));
-        brigadierEintraege.add(tunnel("untimeout-ip", new BridgeBefehlWeiterleitung(kanalClient, "untimeout-ip", "punish.untimeoutip", false, config)));
-        brigadierEintraege.add(tunnel("timeout-all", new BridgeBefehlWeiterleitung(kanalClient, "timeout-all", "punish.timeoutall", true, config)));
-        brigadierEintraege.add(tunnel("untimeout-all", new BridgeBefehlWeiterleitung(kanalClient, "untimeout-all", "punish.untimeoutall", false, config)));
-        brigadierEintraege.add(tunnel("freeze", new BridgeBefehlWeiterleitung(kanalClient, "freeze", "punish.freeze", true, config)));
-        brigadierEintraege.add(tunnel("unfreeze", new BridgeBefehlWeiterleitung(kanalClient, "unfreeze", "punish.unfreeze", false, config)));
-        brigadierEintraege.add(tunnel("verstoss", new BridgeBefehlWeiterleitung(kanalClient, "verstoss", "punish.verstoss", false, config)));
-        brigadierEintraege.add(tunnel("punish-note", new BridgeBefehlWeiterleitung(kanalClient, "punish-note", "punish.note", false, config)));
-        brigadierEintraege.add(tunnel("punish-edit", new BridgeBefehlWeiterleitung(kanalClient, "punish-edit", "punish.edit", true, config)));
-        brigadierEintraege.add(tunnel("warn", new BridgeBefehlWeiterleitung(kanalClient, "warn", "punish.warn", false, config)));
-        brigadierEintraege.add(tunnel("punish", new BridgeBefehlWeiterleitung(kanalClient, "punish", "punish.templates", true, config)));
-        brigadierEintraege.add(tunnel("punish-delete-ip", new BridgeBefehlWeiterleitung(kanalClient, "punish-delete-ip", "punish.deleteip", false, config)));
-        brigadierEintraege.add(tunnel("punish-version", new BridgeBefehlWeiterleitung(kanalClient, "punish-version", "punish.version", false, config)));
-        brigadierEintraege.add(tunnel("punish-help", new BridgeBefehlWeiterleitung(kanalClient, "punish-help", "punish.help", false, config)));
-        brigadierEintraege.add(tunnel("chatfilter", new BridgeBefehlWeiterleitung(kanalClient, "chatfilter", "punish.chatfilter", false, config)));
-        brigadierEintraege.add(tunnel("punish-undo", new BridgeBefehlWeiterleitung(kanalClient, "punish-undo", "punish.undo", false, config)));
-        brigadierEintraege.add(tunnel("punish-stats", new BridgeBefehlWeiterleitung(kanalClient, "punish-stats", "punish.stats", false, config)));
-        brigadierEintraege.add(tunnel("punish-export", new BridgeBefehlWeiterleitung(kanalClient, "punish-export", "punish.export", false, config)));
-        brigadierEintraege.add(tunnel("punish-search", new BridgeBefehlWeiterleitung(kanalClient, "punish-search", "punish.search", false, config)));
-        brigadierEintraege.add(tunnel("punish-fall", new BridgeBefehlWeiterleitung(kanalClient, "punish-fall", "punish.fall", false, config)));
-        brigadierEintraege.add(tunnel("punish-katalog", new BridgeBefehlWeiterleitung(kanalClient, "punish-katalog", "punish.katalog", true, config)));
-        brigadierEintraege.add(tunnel("chatfilter-pruefung", new BridgeBefehlWeiterleitung(kanalClient, "chatfilter-pruefung", "punish.chatfilter.pruefung", false, config)));
-        registriereDiagnose(config, kanalClient, muteCache);
-        try {
-            var datenDienst = new de.lightrixx.punish.bridge.gui.GuiDatenDienst(kanalClient, config);
-            guiManager = new de.lightrixx.punish.bridge.gui.GuiManager(this, kanalClient, config, datenDienst);
-            var guiBefehl = new de.lightrixx.punish.bridge.gui.PunishGuiCommand(guiManager);
-            PluginCommand punish = getCommand("punish-gui");
-            if (punish != null) {
-                punish.setPermission(null);
-                punish.setExecutor(guiBefehl);
-                punish.setTabCompleter(guiBefehl);
-            } else {
-                LOG.warn("Der Befehl 'punish-gui' ist nicht in der plugin.yml definiert.");
-            }
-            brigadierEintraege.add(eintragFuer("punish-gui", guiBefehl, false));
-            var dossierBefehl = new de.lightrixx.punish.bridge.gui.PunishGuiCommand(guiManager, true);
-            PluginCommand dossier = getCommand("punish-dossier");
-            if (dossier != null) {
-                dossier.setPermission(null);
-                dossier.setExecutor(dossierBefehl);
-                dossier.setTabCompleter(dossierBefehl);
-            } else {
-                LOG.warn("Der Befehl 'punish-dossier' ist nicht in der plugin.yml definiert.");
-            }
-            brigadierEintraege.add(eintragFuer("punish-dossier", dossierBefehl, false));
-            getServer().getPluginManager().registerEvents(
-                    new de.lightrixx.punish.bridge.gui.GuiListener(guiManager), this);
-        } catch (Exception e) {
-            LOG.warn("PunishGUI konnte nicht registriert werden (Bridge läuft ohne GUI weiter).", e);
-        }
-
-        if (brigadierVerfuegbar()) {
-            try {
-                registriereBrigadier(brigadierEintraege);
-            } catch (Throwable t) {
-                LOG.debug("Brigadier-TAB übersprungen (Legacy-TAB bleibt aktiv).", t);
-            }
-        }
-
+    private void registrierePlatzhalter(KanalClient kanalClient) {
         try {
             if (getServer().getPluginManager().getPlugin("PlaceholderAPI") != null) {
-                var papiCache = new de.lightrixx.punish.bridge.papi.PlatzhalterCache(this, kanalClient);
-                var expansion = new de.lightrixx.punish.bridge.papi.PunishExpansion(this, papiCache);
+                var papiCache = new PlatzhalterCache(this, kanalClient);
+                var expansion = new PunishExpansion(this, papiCache);
                 if (expansion.register()) {
                     LOG.info("PlaceholderAPI-Expansion 'punish' registriert.");
                     papiExpansion = expansion;
-                    getServer().getPluginManager().registerEvents(new org.bukkit.event.Listener() {
-                        @org.bukkit.event.EventHandler
-                        public void beiQuit(org.bukkit.event.player.PlayerQuitEvent event) {
+                    getServer().getPluginManager().registerEvents(new Listener() {
+                        @EventHandler
+                        public void beiQuit(PlayerQuitEvent event) {
                             try {
                                 papiCache.vergessen(event.getPlayer().getUniqueId());
-                            } catch (Exception e) {
+                            } catch (RuntimeException e) {
                                 LOG.debug("Platzhalter-Cache konnte bei Quit nicht geräumt werden.", e);
                             }
                         }
@@ -313,90 +244,9 @@ public final class PunishBridge extends JavaPlugin {
             } else {
                 LOG.info("PlaceholderAPI nicht gefunden – PAPI-Platzhalter bleiben deaktiviert.");
             }
-        } catch (NoClassDefFoundError | Exception e) {
+        } catch (LinkageError | RuntimeException e) {
             LOG.debug("PlaceholderAPI-Hook übersprungen.", e);
         }
-
-        try {
-            kanalClient.konfiguriereDirekt(config.direktAktiv(), config.direktHost(), config.direktPort(), config.serverName());
-        } catch (RuntimeException e) {
-            LOG.error("Direkttunnel konnte nicht gestartet werden; Plugin-Kanal bleibt verfügbar.", e);
-        }
-        try {
-            kanalClient.sendeHello(config.serverName());
-        } catch (Exception e) {
-            LOG.debug("Initiales HELLO ohne Online-Spieler verworfen (Join-Heilung aktiv).", e);
-        }
-        try {
-            String helloServer = config.serverName();
-            long[] delays = {100L, 300L, 600L};
-            for (long delay : delays) {
-                planerLokal.spaeterAsync(() -> {
-                    try {
-                        if (muteCache.istJeSynchronisiert()) {
-                            return;
-                        }
-                        kanalClient.sendeHello(helloServer);
-                        LOG.debug("HELLO-Retry nach {} Ticks (noch kein MUTE_SYNC).", delay);
-                    } catch (Exception e) {
-                        LOG.debug("HELLO-Retry verworfen (vermutlich noch kein Träger).", e);
-                    }
-                }, delay);
-            }
-        } catch (Exception e) {
-            LOG.debug("HELLO-Retry konnte nicht geplant werden.", e);
-        }
-        try {
-            planerLokal.intervallAsync(() -> {
-                try {
-                    var empfaenger = jarEmpfaengerAktuell;
-                    if (empfaenger != null) empfaenger.pruefeVormerkung();
-                    kanalClient.sendeHello(config.serverName());
-                } catch (Exception e) {
-                    LOG.debug("Periodischer HELLO-Refresh verworfen.", e);
-                }
-                try {
-                    if (muteCache.istJeSynchronisiert()) {
-                        long kontakt = Math.max(muteCache.letzteSyncMillis(), kanalClient.letzteProxyBestaetigungMillis());
-                        long alter = System.currentTimeMillis() - kontakt;
-                        if (kontakt > 0 && alter > 600000L && !getServer().getOnlinePlayers().isEmpty()) {
-                            LOG.warn("Seit {} Min keine Proxy-Bestätigung oder Strafsynchronisation. "
-                                    + "Gecachte Strafen bleiben aktiv; Bridge-Verbindung prüfen.",
-                                    alter / 60000L);
-                        }
-                    }
-                } catch (Exception e) {
-                    LOG.debug("Sync-Alter-Check fehlgeschlagen.", e);
-                }
-            }, 2400L, 2400L);
-        } catch (Exception e) {
-            LOG.debug("Periodischer HELLO-Refresh konnte nicht geplant werden.", e);
-        }
-        try {
-            String joinServer = config.serverName();
-            getServer().getPluginManager().registerEvents(new org.bukkit.event.Listener() {
-                @EventHandler
-                public void beiJoin(PlayerJoinEvent event) {
-                    long bestaetigungVorJoin = kanalClient.letzteProxyBestaetigungMillis();
-                    for (long delay : new long[]{40L, 100L, 220L}) {
-                        planerLokal.spaeterAsync(() -> {
-                            try {
-                                if (!kanalClient.vollSyncNoetig()
-                                        && kanalClient.letzteProxyBestaetigungMillis() != bestaetigungVorJoin) {
-                                    return;
-                                }
-                                kanalClient.sendeHello(joinServer);
-                            } catch (Exception e) {
-                                LOG.debug("HELLO-Nachziehversuch nach Join verworfen.", e);
-                            }
-                        }, delay);
-                    }
-                }
-            }, this);
-        } catch (Exception e) {
-            LOG.debug("Join-HELLO-Nachziehversuch konnte nicht registriert werden.", e);
-        }
-        LOG.info("PunishSystemBridge by lightrixx aktiviert (Server '{}', Proxy-Kanal bereit).", config.serverName());
     }
 
     @Override
@@ -424,7 +274,7 @@ public final class PunishBridge extends JavaPlugin {
         if (textEmpfaengerAktuell != null) {
             try {
                 textEmpfaengerAktuell.abbrechen();
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.debug("Text-Empfänger konnte beim Deaktivieren nicht abgebrochen werden.", e);
             }
             textEmpfaengerAktuell = null;
@@ -432,7 +282,7 @@ public final class PunishBridge extends JavaPlugin {
         if (modellEmpfaengerAktuell != null) {
             try {
                 modellEmpfaengerAktuell.abbrechen();
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.debug("Modell-Empfänger konnte beim Deaktivieren nicht abgebrochen werden.", e);
             }
             modellEmpfaengerAktuell = null;
@@ -440,7 +290,7 @@ public final class PunishBridge extends JavaPlugin {
         if (jarEmpfaengerAktuell != null) {
             try {
                 jarEmpfaengerAktuell.abbrechen();
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.debug("Update-Empfänger konnte beim Deaktivieren nicht abgebrochen werden.", e);
             }
             jarEmpfaengerAktuell = null;
@@ -453,7 +303,7 @@ public final class PunishBridge extends JavaPlugin {
         }
         try {
             getServer().getScheduler().cancelTasks(this);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("Bukkit-Tasks konnten nicht abgebrochen werden.", e);
         }
         if (ioExecutor != null) {
@@ -465,12 +315,12 @@ public final class PunishBridge extends JavaPlugin {
         LOG.info("PunishSystemBridge deaktiviert.");
     }
 
-    private de.lightrixx.punish.bridge.chatfilter.ChatfilterService starteChatfilterFallsAktiv(
+    private ChatfilterService starteChatfilterFallsAktiv(
             BridgeKonfiguration config, KanalClient kanalClient) {
-        var cfConfig = new de.lightrixx.punish.bridge.chatfilter.ChatfilterKonfiguration(this);
+        var cfConfig = new ChatfilterKonfiguration(this);
         try {
             cfConfig.laden();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("Chatfilter-Konfiguration fehlgeschlagen, Filter bleibt aus.", e);
             return null;
         }
@@ -499,7 +349,7 @@ public final class PunishBridge extends JavaPlugin {
         if (arch == null || arch.isBlank()) {
             return false;
         }
-        String normiert = arch.trim().toLowerCase(java.util.Locale.ROOT);
+        String normiert = arch.trim().toLowerCase(Locale.ROOT);
         if (normiert.contains("riscv") || normiert.contains("mips") || normiert.contains("sparc")
                 || normiert.contains("ppc") || normiert.contains("powerpc") || normiert.contains("s390")) {
             return true;
@@ -516,7 +366,7 @@ public final class PunishBridge extends JavaPlugin {
             if (archOhneOnnxNatives(arch)) {
                 LOG.warn("Architektur '{}' ohne ONNX-Natives: KI-Modell kann nicht laden, nur Wortliste aktiv.", arch);
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Arch-Check übersprungen.", e);
         }
     }
@@ -531,23 +381,24 @@ public final class PunishBridge extends JavaPlugin {
                 : detail;
         LOG.warn("KI-Ausfall: {} (nur Wortliste aktiv).", text);
         try {
-            var mini = de.lightrixx.punish.util.MiniMessageUtil.miniMessage();
-            net.kyori.adventure.text.Component nachricht;
+            var mini = MiniMessageUtil.miniMessage();
+            Component nachricht;
             try {
                 nachricht = mini.deserialize("<red>[PunishSystem] " + mini.escapeTags(text));
-            } catch (Exception e) {
-                nachricht = net.kyori.adventure.text.Component.text("[PunishSystem] " + text);
+            } catch (RuntimeException e) {
+                LOG.debug("KI-Ausfallmeldung konnte nicht formatiert werden.", e);
+                nachricht = Component.text("[PunishSystem] " + text);
             }
-            for (org.bukkit.entity.Player online : getServer().getOnlinePlayers()) {
+            for (Player online : getServer().getOnlinePlayers()) {
                 try {
                     if (online != null && online.hasPermission("punish.chatfilter")) {
                         online.sendMessage(nachricht);
                     }
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     LOG.trace("KI-Ausfall-Team-Hinweis konnte nicht gesendet werden.", e);
                 }
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("KI-Ausfall-Team-Broadcast fehlgeschlagen.", e);
         }
     }
@@ -578,7 +429,7 @@ public final class PunishBridge extends JavaPlugin {
         synchronized (ChatfilterDateisatz.SPERRE) {
             try {
                 ChatfilterDateisatz.wiederherstellen(getDataFolder().toPath());
-            } catch (java.io.IOException e) {
+            } catch (IOException e) {
                 throw new IllegalStateException("Chatfilter-Dateisatz konnte nicht wiederhergestellt werden.", e);
             }
             cfConfig.laden();
@@ -641,7 +492,7 @@ public final class PunishBridge extends JavaPlugin {
         if (dienst != null) {
             try {
                 dienst.close();
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.warn("Chatfilter konnte nicht beendet werden.", e);
             }
         }
@@ -667,7 +518,7 @@ public final class PunishBridge extends JavaPlugin {
             if (updateZeitplan.passt(quelle, minuten)) return;
             if (bridgeUpdater != null) bridgeUpdater.schliessen();
             var neu = quelle.isBlank() ? null : new BridgeUpdater(liesPluginVersion(), kanal.variante(), empfaenger,
-                    de.lightrixx.punish.update.GithubUpdateService.standardAbruf());
+                    GithubUpdateService.standardAbruf());
             bridgeUpdater = neu;
             updateZeitplan.plane(planer, quelle, minuten, true, () -> {
                 if (neu == null) return;
@@ -677,6 +528,7 @@ public final class PunishBridge extends JavaPlugin {
             });
         }
     }
+
     private void richteUpdateEmpfaengerEin() {
         KanalClient kanalClient = kanal;
         if (kanalClient == null) {
@@ -696,7 +548,7 @@ public final class PunishBridge extends JavaPlugin {
                         if (aktuell != null) {
                             aktuell.sendeUpdateQuittung(variante, version, erfolg);
                         }
-                    } catch (Exception e) {
+                    } catch (RuntimeException e) {
                         LOG.debug("Update-Quittung fehlgeschlagen.", e);
                     }
                 }
@@ -708,7 +560,7 @@ public final class PunishBridge extends JavaPlugin {
                         if (aktuell != null) {
                             aktuell.sendeUpdateStand();
                         }
-                    } catch (Exception e) {
+                    } catch (RuntimeException e) {
                         LOG.debug("Update-Stand-Meldung fehlgeschlagen.", e);
                     }
                 }
@@ -717,7 +569,7 @@ public final class PunishBridge extends JavaPlugin {
             empfaenger.pruefeVormerkung();
             kanalClient.mitUpdateHandler(empfaenger);
             planeBackendUpdate();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("Update-Empfänger konnte nicht eingerichtet werden.", e);
         }
     }
@@ -731,8 +583,8 @@ public final class PunishBridge extends JavaPlugin {
             alt.setKonfiguration(cfConfig);
             return;
         }
-        var empfaenger = new de.lightrixx.punish.bridge.TextEmpfaenger(this, cfConfig,
-                new de.lightrixx.punish.bridge.TextEmpfaenger.Rueckmeldung() {
+        var empfaenger = new TextEmpfaenger(this, cfConfig,
+                new TextEmpfaenger.Rueckmeldung() {
                     @Override
                     public void quittung(String paketHash, boolean erfolg) {
                         try {
@@ -740,12 +592,12 @@ public final class PunishBridge extends JavaPlugin {
                             if (aktuell != null) {
                                 aktuell.sendeTextQuittung(paketHash, erfolg);
                             }
-                        } catch (Exception e) {
+                        } catch (RuntimeException e) {
                             LOG.debug("Text-Quittung fehlgeschlagen.", e);
                         }
                         try {
                             aktualisiereTextStand();
-                        } catch (Exception e) {
+                        } catch (RuntimeException e) {
                             LOG.debug("Text-Stand konnte nicht aktualisiert werden.", e);
                         }
                     }
@@ -768,7 +620,7 @@ public final class PunishBridge extends JavaPlugin {
     }
 
     private void richteModellEmpfaengerEin(
-            de.lightrixx.punish.bridge.chatfilter.ChatfilterKonfiguration cfConfig) {
+            ChatfilterKonfiguration cfConfig) {
         KanalClient kanalClient = kanal;
         if (kanalClient == null || cfConfig == null) {
             return;
@@ -778,8 +630,8 @@ public final class PunishBridge extends JavaPlugin {
             alt.setKonfiguration(cfConfig);
             return;
         }
-        var empfaenger = new de.lightrixx.punish.bridge.chatfilter.ModellEmpfaenger(cfConfig,
-                new de.lightrixx.punish.bridge.chatfilter.ModellEmpfaenger.Rueckmeldung() {
+        var empfaenger = new ModellEmpfaenger(cfConfig,
+                new ModellEmpfaenger.Rueckmeldung() {
                     @Override
                     public void quittung(String dateiname, boolean erfolg) {
                         try {
@@ -787,7 +639,7 @@ public final class PunishBridge extends JavaPlugin {
                             if (aktuell != null) {
                                 aktuell.sendeModellQuittung(dateiname, erfolg);
                             }
-                        } catch (Exception e) {
+                        } catch (RuntimeException e) {
                             LOG.debug("Modell-Quittung fehlgeschlagen.", e);
                         }
                         // SHA-256 über das vollständige Modell gehört nicht in den
@@ -795,7 +647,7 @@ public final class PunishBridge extends JavaPlugin {
                         Runnable standAufnahme = () -> {
                             try {
                                 aktualisiereModellStand();
-                            } catch (Exception e) {
+                            } catch (RuntimeException e) {
                                 LOG.debug("Modell-Stand konnte nicht aktualisiert werden.", e);
                             }
                         };
@@ -828,39 +680,39 @@ public final class PunishBridge extends JavaPlugin {
         }
     }
 
-    private de.lightrixx.punish.bridge.chatfilter.ChatfilterService baueChatfilterService(
+    private ChatfilterService baueChatfilterService(
             BridgeKonfiguration config,
-            de.lightrixx.punish.bridge.chatfilter.ChatfilterKonfiguration cfConfig,
+            ChatfilterKonfiguration cfConfig,
             KanalClient kanalClient) {
         if (!sollChatfilterGebautWerden(cfConfig)) {
             return null;
         }
-        de.lightrixx.punish.chatfilter.WortlistenFilter wortliste = null;
+        WortlistenFilter wortliste = null;
         try {
             var zeilen = cfConfig.leseZeilen(cfConfig.dateiAufloesen(cfConfig.wortlisteDateiname()));
-            wortliste = new de.lightrixx.punish.chatfilter.WortlistenFilter(zeilen);
+            wortliste = new WortlistenFilter(zeilen);
             LOG.info("Chatfilter-Wortliste geladen ({} Einträge).", wortliste.eintraege().size());
-        } catch (Exception e) {
+        } catch (IOException | RuntimeException e) {
             if (chatfilterService != null) {
                 LOG.warn("Wortliste nicht lesbar. Der bisherige Filter bleibt geladen.", e);
                 return null;
             }
             LOG.warn("Wortliste konnte nicht geladen werden, Stufe 1 bleibt aus.", e);
         }
-        de.lightrixx.punish.chatfilter.ToxizitaetsModell modell = null;
-        boolean brauchtKi = java.util.Arrays.stream(
-                        de.lightrixx.punish.chatfilter.FilterKanal.values())
+        ToxizitaetsModell modell = null;
+        boolean brauchtKi = Arrays.stream(
+                        FilterKanal.values())
                 .anyMatch(kanal -> cfConfig.modusFuer(kanal)
-                        == de.lightrixx.punish.bridge.chatfilter.ChatfilterKonfiguration.Modus.KI);
+                        == ChatfilterKonfiguration.Modus.KI);
         if (brauchtKi) {
             try {
                 var vocabZeilen = cfConfig.leseZeilen(cfConfig.dateiAufloesen(cfConfig.vocabDateiname()));
-                var tokenizer = de.lightrixx.punish.chatfilter.BertWordPieceTokenizer
+                var tokenizer = BertWordPieceTokenizer
                         .ausZeilen(vocabZeilen, 128);
-                modell = de.lightrixx.punish.bridge.chatfilter.OnnxToxicityService.laden(
+                modell = OnnxToxicityService.laden(
                         cfConfig.dateiAufloesen(cfConfig.modellDateiname()), tokenizer,
                         cfConfig.maxZeichen());
-            } catch (Exception | LinkageError e) {
+            } catch (IOException | RuntimeException | LinkageError e) {
                 ChatfilterService alt = chatfilterService;
                 if (alt != null && alt.hatModell()) {
                     LOG.warn("Neues KI-Modell unbrauchbar. Der bisherige Filter bleibt geladen.", e);
@@ -877,16 +729,11 @@ public final class PunishBridge extends JavaPlugin {
             return null;
         }
         String serverName = config.serverName();
-        var dienst = new de.lightrixx.punish.bridge.chatfilter.ChatfilterService(
+        var dienst = new ChatfilterService(
                 cfConfig, wortliste, modell,
                 (uuid, name, text, treffer) -> {
                     try {
-                        boolean klartext = true;
-                        try {
-                            klartext = cfConfig.klartextUbertragen();
-                        } catch (Exception e) {
-                            klartext = true;
-                        }
+                        boolean klartext = cfConfig.klartextUbertragen();
                         String gekuerzt = "";
                         if (klartext) {
                             gekuerzt = text == null ? "" : text;
@@ -894,11 +741,11 @@ public final class PunishBridge extends JavaPlugin {
                                 gekuerzt = gekuerzt.substring(0, 400);
                             }
                         }
-                        kanalClient.sendeChatfilterTreffer(new de.lightrixx.punish.net.Protokoll.ChatfilterTreffer(
+                        kanalClient.sendeChatfilterTreffer(new Protokoll.ChatfilterTreffer(
                                 uuid, name, treffer.kanal().name(), treffer.quelle().name(),
                                 treffer.bewertung(), treffer.textHash(), gekuerzt,
                                 System.currentTimeMillis(), cfConfig.beobachten()));
-                    } catch (Exception e) {
+                    } catch (RuntimeException e) {
                         LOG.debug("Chatfilter-Treffer konnte nicht gemeldet werden.", e);
                     }
                 });
@@ -908,23 +755,14 @@ public final class PunishBridge extends JavaPlugin {
     }
 
     private boolean sollChatfilterGebautWerden(
-            de.lightrixx.punish.bridge.chatfilter.ChatfilterKonfiguration cfConfig) {
-        boolean dateiAktiv;
-        try {
-            dateiAktiv = cfConfig.aktiv();
-        } catch (Exception e) {
-            dateiAktiv = false;
-        }
+            ChatfilterKonfiguration cfConfig) {
+        boolean dateiAktiv = cfConfig.aktiv();
         Boolean ausstehend;
         synchronized (chatfilterSchalterSperre) {
             ausstehend = ausstehenderFilterSchalter;
         }
         if (ausstehend == null) {
-            try {
-                ausstehend = cfConfig.leseLaufzeitFilter();
-            } catch (Exception e) {
-                ausstehend = null;
-            }
+            ausstehend = cfConfig.leseLaufzeitFilter();
         }
         var alt = chatfilterService;
         Boolean altOverride = alt == null ? null : alt.filterAktivOverride();
@@ -946,7 +784,7 @@ public final class PunishBridge extends JavaPlugin {
     }
 
     private void wendeChatfilterSteuerungAn(
-            de.lightrixx.punish.net.Protokoll.ChatfilterSteuerung steuerung) {
+            Protokoll.ChatfilterSteuerung steuerung) {
         if (steuerung == null) {
             return;
         }
@@ -978,7 +816,7 @@ public final class PunishBridge extends JavaPlugin {
     }
 
     private void stelleLaufzeitSchalterWiederHer(
-            de.lightrixx.punish.bridge.chatfilter.ChatfilterKonfiguration cfConfig) {
+            ChatfilterKonfiguration cfConfig) {
         if (cfConfig == null) {
             return;
         }
@@ -991,7 +829,7 @@ public final class PunishBridge extends JavaPlugin {
                     ausstehenderKiSchalter = cfConfig.leseLaufzeitKi();
                 }
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Laufzeit-Schalter konnten nicht wiederhergestellt werden.", e);
         }
     }
@@ -1021,13 +859,13 @@ public final class PunishBridge extends JavaPlugin {
                             + "(chatfilter.yml nicht schreibbar).");
                 }
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Laufzeit-Schalter-Persistenz übersprungen.", e);
         }
     }
 
     private void wendeAusstehendeSchalterAn(
-            de.lightrixx.punish.bridge.chatfilter.ChatfilterService dienst) {
+            ChatfilterService dienst) {
         synchronized (chatfilterSchalterSperre) {
             wendeSchalterAn(dienst, ausstehenderFilterSchalter, ausstehenderKiSchalter);
             ausstehenderFilterSchalter = null;
@@ -1036,7 +874,7 @@ public final class PunishBridge extends JavaPlugin {
     }
 
     static boolean wendeSchalterAn(
-            de.lightrixx.punish.bridge.chatfilter.ChatfilterService dienst,
+            ChatfilterService dienst,
             Boolean filter, Boolean ki) {
         if (dienst == null) {
             return false;
@@ -1051,27 +889,27 @@ public final class PunishBridge extends JavaPlugin {
     }
 
     private void fuegeChatfilterWortHinzu(String wort) {
-        var gueltig = de.lightrixx.punish.chatfilter.WortlistenFilter.gueltigerEintrag(wort);
+        var gueltig = WortlistenFilter.gueltigerEintrag(wort);
         if (gueltig.isEmpty()) {
             LOG.warn("Chatfilter-Wort abgewiesen (ungültig).");
             return;
         }
         var cfConfig = chatfilterKonfiguration;
         if (cfConfig == null) {
-            cfConfig = new de.lightrixx.punish.bridge.chatfilter.ChatfilterKonfiguration(this);
+            cfConfig = new ChatfilterKonfiguration(this);
             try {
                 cfConfig.laden();
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.warn("Chatfilter-Wort abgewiesen (Konfiguration fehlt).", e);
                 return;
             }
             chatfilterKonfiguration = cfConfig;
         }
-        java.io.File datei;
+        File datei;
         try {
             datei = cfConfig.dateiAufloesen(cfConfig.wortlisteDateiname());
             BridgeDateien.fuegeWortHinzu(datei, gueltig.get());
-        } catch (Exception e) {
+        } catch (IOException | RuntimeException e) {
             LOG.warn("Chatfilter-Wort konnte nicht gespeichert werden.", e);
             return;
         }
@@ -1083,9 +921,9 @@ public final class PunishBridge extends JavaPlugin {
         try {
             var zeilen = cfConfig.leseZeilen(datei);
             dienst.aktualisiereWortliste(
-                    new de.lightrixx.punish.chatfilter.WortlistenFilter(zeilen));
+                    new WortlistenFilter(zeilen));
             LOG.info("Chatfilter-Wort '{}' übernommen (sofort aktiv).", gueltig.get());
-        } catch (Exception e) {
+        } catch (IOException | RuntimeException e) {
             LOG.warn("Chatfilter-Wort gespeichert, Live-Update fehlgeschlagen (Reload nötig).", e);
         }
     }
@@ -1094,7 +932,8 @@ public final class PunishBridge extends JavaPlugin {
         try {
             String version = getPluginMeta().getVersion();
             return version == null || version.isBlank() ? "unbekannt" : version.trim();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
+            LOG.debug("Plugin-Version konnte nicht ermittelt werden.", e);
             return "unbekannt";
         }
     }
@@ -1103,25 +942,9 @@ public final class PunishBridge extends JavaPlugin {
         try {
             String name = getServer().getName();
             return name == null || name.isBlank() ? "unbekannt" : name.trim();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
+            LOG.debug("Server-Plattform konnte nicht ermittelt werden.", e);
             return "unbekannt";
-        }
-    }
-
-    private void registriereDiagnose(BridgeKonfiguration config, KanalClient kanalClient, MuteCache muteCache) {
-        try {
-            BridgeDiagnosticsBefehl diagnose = new BridgeDiagnosticsBefehl(config, kanalClient, muteCache,
-                    this::liesPluginVersion, kanalClient::proxyPluginVersion, this::chatfilterInfoMoment);
-            PluginCommand befehl = getCommand("punish-diagnostics");
-            if (befehl == null) {
-                LOG.warn("Der Befehl 'punish-diagnostics' ist nicht in der plugin.yml definiert.");
-                return;
-            }
-            befehl.setPermission(null);
-            befehl.setExecutor(diagnose);
-            befehl.setTabCompleter(diagnose);
-        } catch (Exception e) {
-            LOG.warn("Diagnose-Befehl konnte nicht registriert werden (Bridge läuft ohne Diagnose weiter).", e);
         }
     }
 
@@ -1131,12 +954,7 @@ public final class PunishBridge extends JavaPlugin {
         if (cfConfig == null) {
             return new BridgeDiagnosticsBefehl.ChatfilterInfo(false, "deaktiviert");
         }
-        boolean dateiAktiv;
-        try {
-            dateiAktiv = cfConfig.aktiv();
-        } catch (Exception e) {
-            dateiAktiv = false;
-        }
+        boolean dateiAktiv = cfConfig.aktiv();
         if (dienst == null) {
             return dateiAktiv
                     ? new BridgeDiagnosticsBefehl.ChatfilterInfo(true, "aktiv, aber Dienst fehlt (Wortliste/Modell fehlt?)")
@@ -1153,7 +971,7 @@ public final class PunishBridge extends JavaPlugin {
             if (Boolean.FALSE.equals(dienst.kiAktivOverride())) {
                 return new BridgeDiagnosticsBefehl.ChatfilterInfo(true, "aktiv, KI aus (Laufzeitschalter)");
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Laufzeit-Schalter konnten fuer die Diagnose nicht gelesen werden.", e);
         }
         try {
@@ -1162,107 +980,9 @@ public final class PunishBridge extends JavaPlugin {
                         "aktiv, aber KI defekt (nur Wortliste, " + dienst.kiFehlerFolge()
                                 + " Fehler in Folge) – Modell prüfen");
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("KI-Defekt-Check fehlgeschlagen.", e);
         }
         return new BridgeDiagnosticsBefehl.ChatfilterInfo(true, "aktiv");
-    }
-
-    private void registriereWeiterleitung(String name, ReportWeiterleitung weiterleitung) {
-        if (name == null || name.isBlank()) {
-            LOG.warn("Der Befehl konnte nicht registriert werden, da kein Name angegeben ist.");
-            return;
-        }
-        PluginCommand befehl = getCommand(name);
-        if (befehl == null) {
-            LOG.warn("Der Befehl '{}' ist nicht in der plugin.yml definiert.", name);
-            return;
-        }
-        befehl.setExecutor(weiterleitung);
-        befehl.setTabCompleter(weiterleitung);
-    }
-
-    private BridgeBrigadierBefehle.Eintrag tunnel(String name, BridgeBefehlWeiterleitung weiterleitung) {
-        registriereTunnel(name, weiterleitung);
-        return eintragFuer(name, weiterleitung, true);
-    }
-
-    private BridgeBrigadierBefehle.Eintrag eintragFuer(String name, TunnelVorschlag tunnel,
-                                                      boolean mitNamensraum) {
-        java.util.List<String> aliase = new java.util.ArrayList<>();
-        String beschreibung = "";
-        try {
-            PluginCommand befehl = getCommand(name);
-            if (befehl != null) {
-                if (befehl.getAliases() != null) {
-                    for (String alias : befehl.getAliases()) {
-                        if (alias != null && ! alias.isBlank()) {
-                            aliase.add(alias.trim());
-                        }
-                    }
-                }
-                if (befehl.getDescription() != null) {
-                    beschreibung = befehl.getDescription();
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("Befehls-Metadaten für '{}' konnten nicht gelesen werden.", name, e);
-        }
-        if (mitNamensraum) {
-            java.util.List<String> erweitert = new java.util.ArrayList<>(aliase);
-            erweitert.add("punish:" + name);
-            for (String alias : aliase) {
-                erweitert.add("punish:" + alias);
-            }
-            aliase = erweitert;
-        }
-        return new BridgeBrigadierBefehle.Eintrag(name, aliase, beschreibung, tunnel);
-    }
-
-    private static boolean brigadierVerfuegbar() {
-        try {
-            Class.forName("io.papermc.paper.command.brigadier.Commands");
-            Class.forName("io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents");
-            return true;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    private void registriereBrigadier(java.util.List<BridgeBrigadierBefehle.Eintrag> eintraege) {
-        getLifecycleManager().registerEventHandler(
-                io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS,
-                event -> BridgeBrigadierBefehle.registrieren(event.registrar(), eintraege,
-                        bridgeKonfiguration.befehleUeberschreiben()));
-        LOG.info("Brigadier-TAB für {} Befehle registriert.", eintraege.size());
-    }
-
-    private void registriereTunnel(String name, BridgeBefehlWeiterleitung tunnel) {
-        if (name == null || name.isBlank()) {
-            LOG.warn("Der Tunnel-Befehl konnte nicht registriert werden, da kein Name angegeben ist.");
-            return;
-        }
-        if (tunnel != null) {
-            try {
-                tunnel.mitStrafCaches(banCache, muteCache, timeoutCache, ipMuteCache);
-                tunnel.mitFreezeCache(freezeCache);
-            } catch (Exception e) {
-                LOG.debug("Straf-Caches konnten nicht verdrahtet werden.", e);
-            }
-            try {
-                tunnel.mitSpielerCache(spielerCache);
-            } catch (Exception e) {
-                LOG.debug("Spieler-Cache konnte nicht verdrahtet werden.", e);
-            }
-        }
-        PluginCommand befehl = getCommand(name);
-        if (befehl == null) {
-            LOG.warn("Der Tunnel-Befehl '{}' ist nicht in der plugin.yml definiert.", name);
-            return;
-        }
-        // Der Tunnel prüft auch alternative Rechte wie punish.chatfilter.sync.
-        if (tunnel != null) { befehl.setPermission(null); }
-        befehl.setExecutor(tunnel);
-        befehl.setTabCompleter(tunnel);
     }
 }

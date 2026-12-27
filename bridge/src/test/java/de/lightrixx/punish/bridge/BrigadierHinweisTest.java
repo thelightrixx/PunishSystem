@@ -94,6 +94,53 @@ class BrigadierHinweisTest {
         verify(tunnel, never()).fuehreAus(any(), any());
     }
 
+    private CommandDispatcher<CommandSourceStack> dispatcherFuer(TunnelVorschlag tunnel) {
+        var dispatcher = new CommandDispatcher<CommandSourceStack>();
+        var registrar = mock(Commands.class);
+        doAnswer(aufruf -> {
+            LiteralCommandNode<CommandSourceStack> node = aufruf.getArgument(0);
+            dispatcher.getRoot().addChild(node);
+            return Set.of(node.getLiteral());
+        }).when(registrar).register(any(), anyString(), anyCollection());
+        BridgeBrigadierBefehle.registrieren(registrar, List.of(
+                new BridgeBrigadierBefehle.Eintrag("ban", List.of(), "Test", tunnel)), false);
+        return dispatcher;
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ban", "ban Notch Grund"})
+    void fehlendeRechteNachParsenVerhindernAusfuehrung(String befehl) throws Exception {
+        var quelle = mock(CommandSourceStack.class);
+        var sender = mock(CommandSender.class);
+        when(quelle.getSender()).thenReturn(sender);
+        var tunnel = mock(TunnelVorschlag.class);
+        when(tunnel.darfSehen(sender)).thenReturn(true);
+        var dispatcher = dispatcherFuer(tunnel);
+        var geparst = dispatcher.parse(befehl, quelle);
+        when(tunnel.darfSehen(sender)).thenReturn(false);
+        assertEquals(0, dispatcher.execute(geparst));
+        verify(tunnel).sendeAbweisung(sender);
+        verify(tunnel, never()).fuehreAus(any(), any());
+    }
+
+    @Test
+    void fehlerBeiVorschlaegenOderAusfuehrungMeldenKeinenErfolg() throws Exception {
+        var quelle = mock(CommandSourceStack.class);
+        var sender = mock(CommandSender.class);
+        when(quelle.getSender()).thenReturn(sender);
+        var tunnel = mock(TunnelVorschlag.class);
+        when(tunnel.darfSehen(sender)).thenReturn(true);
+        when(tunnel.vorschlaege(eq(sender), any())).thenThrow(new IllegalStateException());
+        doThrow(new IllegalStateException()).when(tunnel).fuehreAus(eq(sender), any());
+        var dispatcher = dispatcherFuer(tunnel);
+        assertTrue(dispatcher.getCompletionSuggestions(dispatcher.parse("ban No", quelle)).get().isEmpty());
+        assertEquals(0, dispatcher.execute("ban Notch", quelle));
+        assertEquals(0, dispatcher.execute("ban", quelle));
+        when(tunnel.darfSehen(sender)).thenThrow(new IllegalStateException());
+        assertThrows(CommandSyntaxException.class, () -> dispatcher.execute("ban", quelle));
+        verify(tunnel, times(2)).fuehreAus(eq(sender), any());
+    }
+
     private BridgeBefehlWeiterleitung tunnelFuer(String ziel) {
         KanalClient kanal = mock(KanalClient.class);
         return new BridgeBefehlWeiterleitung(kanal, ziel, "punish.test", true, null);

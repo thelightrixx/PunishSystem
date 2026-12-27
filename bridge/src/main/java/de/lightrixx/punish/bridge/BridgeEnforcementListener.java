@@ -1,26 +1,27 @@
 package de.lightrixx.punish.bridge;
 
+import com.destroystokyo.paper.event.server.AsyncTabCompleteEvent;
 import de.lightrixx.punish.bridge.chatfilter.ChatfilterService;
+import de.lightrixx.punish.chatfilter.ChatfilterAusfall;
 import de.lightrixx.punish.chatfilter.FilterKanal;
 import de.lightrixx.punish.chatfilter.FilterTreffer;
-import de.lightrixx.punish.chatfilter.TrefferQuelle;
+import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.model.CachedPlayer;
 import de.lightrixx.punish.net.Protokoll;
 import de.lightrixx.punish.storage.PlayerCache;
-import de.lightrixx.punish.util.MiniMessageUtil;
 import de.lightrixx.punish.util.ZeitFormat;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Vehicle;
+import org.bukkit.event.Cancellable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.player.AsyncPlayerChatEvent;
-import org.bukkit.event.server.PluginDisableEvent;
-import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.SignChangeEvent;
@@ -30,6 +31,8 @@ import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerEditBookEvent;
@@ -40,18 +43,21 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.event.server.PluginDisableEvent;
+import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
 import org.bukkit.event.vehicle.VehicleMoveEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 public final class BridgeEnforcementListener implements Listener {
@@ -69,15 +75,15 @@ public final class BridgeEnforcementListener implements Listener {
     private final BanCache banCache;
     private final TimeoutCache timeoutCache;
     private final FreezeCache freezeCache;
-    private final java.util.concurrent.ConcurrentHashMap<UUID, Long> freezeHinweisCooldown =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, Long> freezeHinweisCooldown =
+            new ConcurrentHashMap<>();
     private static final long FREEZE_HINWEIS_COOLDOWN_MILLIS = 3000L;
-    private final java.util.concurrent.ConcurrentHashMap<UUID, Long> ambossHinweisCooldown =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, Long> ambossHinweisCooldown =
+            new ConcurrentHashMap<>();
     static final long AMBOSS_HINWEIS_COOLDOWN_MILLIS = 1000L;
     private final BridgeKonfiguration config;
     private final KanalClient kanal;
-    private final MiniMessage miniMessage;
+    private final BridgeHinweise hinweise;
     private final PlayerCache playerCache;
     private volatile ChatfilterService chatfilterService;
     private volatile boolean ventureChatAktiv;
@@ -112,14 +118,14 @@ public final class BridgeEnforcementListener implements Listener {
         this.freezeCache = freezeCache;
         this.config = Objects.requireNonNull(config, "Die Konfiguration darf nicht null sein.");
         this.kanal = Objects.requireNonNull(kanal, "Der Kanal darf nicht null sein.");
-        this.miniMessage = Objects.requireNonNull(miniMessage, "MiniMessage darf nicht null sein.");
+        this.hinweise = new BridgeHinweise(config, Objects.requireNonNull(miniMessage, "MiniMessage darf nicht null sein."));
         this.playerCache = Objects.requireNonNull(playerCache, "Der PlayerCache darf nicht null sein.");
     }
 
     private String aktuellerServer() {
         try {
             return config.serverName();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Servername für Bridge-Enforcement konnte nicht gelesen werden.", e);
             return "unbekannt";
         }
@@ -142,7 +148,7 @@ public final class BridgeEnforcementListener implements Listener {
         }
         try {
             return freezeCache.findeAktiv(spieler.getUniqueId(), aktuellerServer(), System.currentTimeMillis());
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Freeze-Check fehlgeschlagen (Fail-Open).", e);
             return Optional.empty();
         }
@@ -161,14 +167,14 @@ public final class BridgeEnforcementListener implements Listener {
 
     private static String ipVon(Player spieler) {
         try {
-            java.net.InetSocketAddress adresse = spieler.getAddress();
+            InetSocketAddress adresse = spieler.getAddress();
             if (adresse != null && adresse.getAddress() != null) {
                 String roh = adresse.getAddress().getHostAddress();
                 if (roh != null && !roh.isBlank()) {
                     return roh;
                 }
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.trace("Spieler-IP konnte nicht gelesen werden.", e);
         }
         return "unbekannt";
@@ -177,9 +183,9 @@ public final class BridgeEnforcementListener implements Listener {
     boolean muteErstSyncFehlt() {
         try {
             return muteCache == null || !muteCache.istJeSynchronisiert();
-        } catch (Exception e) {
-            LOG.debug("Mute-Sync-Status konnte nicht gelesen werden.", e);
-            return false;
+        } catch (RuntimeException e) {
+            LOG.warn("Mute-Status unbekannt. Chat bleibt bis zur Synchronisierung gesperrt.", e);
+            return true;
         }
     }
 
@@ -197,32 +203,9 @@ public final class BridgeEnforcementListener implements Listener {
             }
             ambossHinweisCooldown.put(uuid, jetzt);
             return true;
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Amboss-Hinweis-Cooldown konnte nicht geprüft werden.", e);
             return true;
-        }
-    }
-
-    private void sendeSyncLaeuft(Player spieler) {
-        String vorlage;
-        try {
-            vorlage = config.nachricht(de.lightrixx.punish.core.MessageKeys.MUTE_SYNC_LAEUFT);
-        } catch (Exception e) {
-            LOG.debug("Sync-Hinweis konnte nicht aus der Konfiguration gelesen werden.", e);
-            vorlage = "<yellow>Strafen werden geladen, bitte kurz warten.";
-        }
-        if (vorlage == null || vorlage.isBlank()) {
-            vorlage = "<yellow>Strafen werden geladen, bitte kurz warten.";
-        }
-        try {
-            spieler.sendMessage(mitPraefix(vorlage));
-        } catch (Exception e) {
-            LOG.debug("Formatierter Sync-Hinweis konnte nicht gesendet werden.", e);
-            try {
-                spieler.sendMessage(Component.text("Strafen werden geladen, bitte kurz warten."));
-            } catch (Exception fallbackFehler) {
-                LOG.debug("Sync-Hinweis konnte nicht gesendet werden.", fallbackFehler);
-            }
         }
     }
 
@@ -233,7 +216,7 @@ public final class BridgeEnforcementListener implements Listener {
                 return false;
             }
             return chatfilter.istFilterAusnahme(befehl);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Chatfilter-Ausnahme konnte nicht geprüft werden.", e);
             return false;
         }
@@ -246,11 +229,11 @@ public final class BridgeEnforcementListener implements Listener {
      * Der Proxy bleibt Source of Truth.
      */
     @EventHandler(priority = EventPriority.HIGHEST)
-    public void beiPreLogin(org.bukkit.event.player.AsyncPlayerPreLoginEvent event) {
-        java.util.UUID uuid;
+    public void beiPreLogin(AsyncPlayerPreLoginEvent event) {
+        UUID uuid;
         try {
             uuid = event.getUniqueId();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Bridge-PreLogin ohne UUID, überspringe Fallback-Deny.", e);
             return;
         }
@@ -263,10 +246,10 @@ public final class BridgeEnforcementListener implements Listener {
         if (grund != null) {
             try {
                 event.disallow(grund == LoginSperre.BANN
-                                ? org.bukkit.event.player.AsyncPlayerPreLoginEvent.Result.KICK_BANNED
-                                : org.bukkit.event.player.AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
-                        grund == LoginSperre.SYNC ? syncKick() : fallbackKick());
-            } catch (Exception e) {
+                                ? AsyncPlayerPreLoginEvent.Result.KICK_BANNED
+                                : AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
+                        grund == LoginSperre.SYNC ? hinweise.syncKick() : hinweise.fallbackKick());
+            } catch (RuntimeException e) {
                 LOG.debug("Bridge-PreLogin-Disallow fehlgeschlagen.", e);
             }
         }
@@ -291,19 +274,10 @@ public final class BridgeEnforcementListener implements Listener {
                     return LoginSperre.SONSTIGE;
                 }
                 return null;
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.warn("Bridge-Fallback-Check fehlgeschlagen – Login wird zur Sicherheit abgewiesen.", e);
                 return LoginSperre.SONSTIGE;
             }
-        }
-    }
-
-    private Component fallbackKick() {
-        try {
-            return miniMessage.deserialize("<red>Login derzeit nicht möglich. Bitte erneut versuchen.");
-        } catch (Exception e) {
-            LOG.debug("Fallback-Sperrtext konnte nicht formatiert werden.", e);
-            return Component.text("Login derzeit nicht möglich. Bitte erneut versuchen.");
         }
     }
 
@@ -316,33 +290,14 @@ public final class BridgeEnforcementListener implements Listener {
 
     boolean istSyncSperrfensterAktiv() {
         try {
-            long alter = jetztMinusStart();
+            long alter = Math.max(0L, System.currentTimeMillis() - startMillis);
             boolean banSync = banCache != null && banCache.istJeSynchronisiert();
             boolean timeoutSync = timeoutCache != null && timeoutCache.istJeSynchronisiert();
             boolean muteSync = muteCache != null && muteCache.istJeSynchronisiert();
             return sperrfensterAktiv(alter, banSync, timeoutSync, muteSync);
-        } catch (Exception e) {
-            LOG.debug("Sync-Sperrfenster konnte nicht geprüft werden.", e);
-            return false;
-        }
-    }
-
-    private long jetztMinusStart() {
-        try {
-            return Math.max(0L, System.currentTimeMillis() - startMillis);
-        } catch (Exception e) {
-            LOG.debug("Bridge-Laufzeit konnte nicht ermittelt werden.", e);
-            return SYNC_SPERRFENSTER_MILLIS;
-        }
-    }
-
-    private Component syncKick() {
-        try {
-            return miniMessage.deserialize(
-                    "<yellow>Server startet noch (Sync läuft).<newline><gray>Bitte in wenigen Sekunden erneut joinen.");
-        } catch (Exception e) {
-            LOG.debug("Sync-Sperrtext konnte nicht formatiert werden.", e);
-            return Component.text("Server startet noch (Sync läuft). Bitte in wenigen Sekunden erneut joinen.");
+        } catch (RuntimeException e) {
+            LOG.warn("Status der Strafsynchronisierung unbekannt. Login vorerst abgewiesen.", e);
+            return true;
         }
     }
 
@@ -350,32 +305,20 @@ public final class BridgeEnforcementListener implements Listener {
     public void beiJoin(PlayerJoinEvent event) {
         try {
             Player spieler = event.getPlayer();
-            String ip = "unbekannt";
-            try {
-                java.net.InetSocketAddress adresse = spieler.getAddress();
-                if (adresse != null && adresse.getAddress() != null) {
-                    String roh = adresse.getAddress().getHostAddress();
-                    if (roh != null && !roh.isBlank()) {
-                        ip = roh;
-                    }
-                }
-            } catch (Exception e) {
-                LOG.trace("Join-IP konnte nicht gelesen werden.", e);
-            }
             playerCache.aktualisieren(new CachedPlayer(spieler.getUniqueId(), spieler.getName(),
-                    ip, System.currentTimeMillis()));
-        } catch (Exception e) {
+                    ipVon(spieler), System.currentTimeMillis()));
+        } catch (RuntimeException e) {
             LOG.debug("Bridge-Cache-Update fehlgeschlagen.", e);
         }
         try {
             kanal.sendeHello(aktuellerServer());
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("HELLO-Heilung fehlgeschlagen.", e);
         }
         try {
             Player spieler = event.getPlayer();
             findeAktivenFreeze(spieler).ifPresent(eintrag -> sendeFreezeBlockiert(spieler, eintrag));
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Freeze-Join-Hinweis fehlgeschlagen.", e);
         }
     }
@@ -390,11 +333,11 @@ public final class BridgeEnforcementListener implements Listener {
             playerCache.finden(spieler.getUniqueId()).ifPresent(alt -> {
                 try {
                     playerCache.aktualisieren(alt.mitZuletztGesehen(jetzt));
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     LOG.debug("Quit-Cache-Update fehlgeschlagen.", e);
                 }
             });
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Bridge-Cache-Quit fehlgeschlagen.", e);
         }
     }
@@ -443,7 +386,7 @@ public final class BridgeEnforcementListener implements Listener {
         }
         if (strafen.erstSyncFehlt()) {
             ablehnen.run();
-            sendeSyncLaeuft(spieler);
+            hinweise.sendeSyncLaeuft(spieler);
             return;
         }
         Optional<Protokoll.MuteEintrag> mute = strafen.mute();
@@ -465,7 +408,7 @@ public final class BridgeEnforcementListener implements Listener {
         String text;
         try {
             text = textLieferant.get();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Chat-Text konnte nicht gelesen werden.", e);
             return;
         }
@@ -473,14 +416,14 @@ public final class BridgeEnforcementListener implements Listener {
         try {
             treffer = asynchron ? chatfilter.pruefeChat(spieler, text)
                     : chatfilter.pruefeStufe1(spieler, FilterKanal.CHAT, text);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Chatfilter-Prüfung fehlgeschlagen (Fail-Open).", e);
             return;
         }
         if (treffer.isPresent()) {
             if (!chatfilter.beobachten()) {
                 ablehnen.run();
-                sendeChatfilterBlockiert(spieler, treffer.get());
+                hinweise.sendeChatfilterBlockiert(spieler, treffer.get());
             }
             chatfilter.melden(spieler, text, treffer.get());
             return;
@@ -488,7 +431,7 @@ public final class BridgeEnforcementListener implements Listener {
         if (!asynchron && !chatfilter.umgeht(spieler)) {
             try {
                 chatfilter.pruefeKiNachgelagert(spieler.getUniqueId(), spieler.getName(), FilterKanal.CHAT, text);
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.debug("Nachgelagerte KI-Prüfung (Chat) fehlgeschlagen.", e);
             }
         }
@@ -506,7 +449,7 @@ public final class BridgeEnforcementListener implements Listener {
         }
         if (strafen.erstSyncFehlt()) {
             event.setCancelled(true);
-            sendeSyncLaeuft(spieler);
+            hinweise.sendeSyncLaeuft(spieler);
             return;
         }
         String befehl = extrahiereBefehl(event.getMessage().toLowerCase(Locale.ROOT));
@@ -539,14 +482,14 @@ public final class BridgeEnforcementListener implements Listener {
         Optional<FilterTreffer> treffer;
         try {
             treffer = chatfilter.pruefeStufe1(spieler, FilterKanal.PRIVATNACHRICHT, inhalt);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Chatfilter-Prüfung (Befehl) fehlgeschlagen (Fail-Open).", e);
             return;
         }
         if (treffer.isPresent()) {
             if (!chatfilter.beobachten()) {
                 event.setCancelled(true);
-                sendeChatfilterBlockiert(spieler, treffer.get());
+                hinweise.sendeChatfilterBlockiert(spieler, treffer.get());
             }
             chatfilter.melden(spieler, inhalt, treffer.get());
             return;
@@ -554,48 +497,27 @@ public final class BridgeEnforcementListener implements Listener {
         try {
             chatfilter.pruefeKiNachgelagert(spieler.getUniqueId(), spieler.getName(),
                     FilterKanal.PRIVATNACHRICHT, inhalt);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Nachgelagerte KI-Prüfung (Befehl) fehlgeschlagen.", e);
         }
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void beiBuch(PlayerEditBookEvent event) {
-        Player spieler = event.getPlayer();
-        var strafen = chatStrafen(spieler);
-        if (strafen.erstSyncFehlt()) {
-            event.setCancelled(true);
-            sendeSyncLaeuft(spieler);
-            return;
-        }
-        var freeze = strafen.freeze();
-        if (freeze.isPresent()) {
-            event.setCancelled(true);
-            sendeFreezeBlockiert(spieler, freeze.get());
-            return;
-        }
-        Optional<Protokoll.MuteEintrag> mute = strafen.mute();
-        if (mute.isPresent()) {
-            event.setCancelled(true);
-            sendeBlockiert(spieler, mute.get());
-            return;
-        }
-        var ipMute = strafen.ipMute();
-        if (ipMute.isPresent()) {
-            event.setCancelled(true);
-            sendeIpBlockiert(spieler, ipMute.get());
-            return;
-        }
-        pruefeInhaltNachMute(spieler, FilterKanal.BUCH, buchText(event), b -> event.setCancelled(Boolean.TRUE.equals(b)));
+        pruefeMedium(event.getPlayer(), event, FilterKanal.BUCH, () -> buchText(event));
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void beiSchild(SignChangeEvent event) {
-        Player spieler = event.getPlayer();
+        pruefeMedium(event.getPlayer(), event, FilterKanal.SCHILD, () -> schildText(event));
+    }
+
+    private void pruefeMedium(Player spieler, Cancellable event,
+                              FilterKanal kanal, Supplier<String> text) {
         var strafen = chatStrafen(spieler);
         if (strafen.erstSyncFehlt()) {
             event.setCancelled(true);
-            sendeSyncLaeuft(spieler);
+            hinweise.sendeSyncLaeuft(spieler);
             return;
         }
         var freeze = strafen.freeze();
@@ -616,7 +538,7 @@ public final class BridgeEnforcementListener implements Listener {
             sendeIpBlockiert(spieler, ipMute.get());
             return;
         }
-        pruefeInhaltNachMute(spieler, FilterKanal.SCHILD, schildText(event), b -> event.setCancelled(Boolean.TRUE.equals(b)));
+        pruefeInhaltNachMute(spieler, kanal, text.get(), () -> event.setCancelled(true));
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
@@ -628,7 +550,7 @@ public final class BridgeEnforcementListener implements Listener {
         if (strafen.erstSyncFehlt()) {
             event.setResult(null);
             if (darfAmbossHinweis(spieler.getUniqueId())) {
-                sendeSyncLaeuft(spieler);
+                hinweise.sendeSyncLaeuft(spieler);
             }
             return;
         }
@@ -660,42 +582,11 @@ public final class BridgeEnforcementListener implements Listener {
         String name;
         try {
             name = event.getView().getRenameText();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Amboss-Text konnte nicht gelesen werden.", e);
             return;
         }
-        if (name == null || name.isBlank()) {
-            return;
-        }
-        ChatfilterService chatfilter = chatfilterService;
-        if (chatfilter == null || chatfilter.umgeht(spieler)) {
-            return;
-        }
-        Optional<FilterTreffer> treffer;
-        try {
-            treffer = chatfilter.pruefeBlockierend(spieler, FilterKanal.AMBOSS, name);
-        } catch (de.lightrixx.punish.chatfilter.ChatfilterAusfall e) {
-            LOG.debug("Synchroner KI-Check (AMBOSS) nicht möglich (Timeout/Server-Thread), Fail-Open + nachgelagerte Staffel-Meldung.", e);
-            try {
-                chatfilter.pruefeKiNachgelagert(spieler.getUniqueId(), spieler.getName(),
-                        FilterKanal.AMBOSS, name);
-            } catch (Exception ex) {
-                LOG.debug("Nachgelagerte KI-Prüfung (Amboss) fehlgeschlagen.", ex);
-            }
-            return;
-        } catch (Exception e) {
-            LOG.debug("Chatfilter-Prüfung (Amboss) fehlgeschlagen (Fail-Open).", e);
-            return;
-        }
-        if (treffer.isPresent()) {
-            if (!chatfilter.beobachten()) {
-                event.setResult(null);
-                if (darfAmbossHinweis(spieler.getUniqueId())) {
-                    sendeChatfilterBlockiert(spieler, treffer.get());
-                }
-            }
-            chatfilter.melden(spieler, name, treffer.get());
-        }
+        pruefeInhaltNachMute(spieler, FilterKanal.AMBOSS, name, () -> event.setResult(null));
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -720,7 +611,7 @@ public final class BridgeEnforcementListener implements Listener {
     public void beiFreezeFahrzeug(VehicleMoveEvent event) {
         boolean eingefroren = false;
         try {
-            for (org.bukkit.entity.Entity passagier : event.getVehicle().getPassengers()) {
+            for (Entity passagier : event.getVehicle().getPassengers()) {
                 if (passagier instanceof Player spieler) {
                     var freeze = findeAktivenFreeze(spieler);
                     if (freeze.isPresent()) {
@@ -729,13 +620,13 @@ public final class BridgeEnforcementListener implements Listener {
                     }
                 }
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Freeze-Fahrzeugcheck fehlgeschlagen.", e);
         }
         if (eingefroren) {
             try {
                 BridgePlattform.setzeFahrzeugZurueck(event.getVehicle(), event.getFrom());
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.debug("Freeze-Fahrzeug konnte nicht zurückgesetzt werden.", e);
             }
         }
@@ -759,17 +650,17 @@ public final class BridgeEnforcementListener implements Listener {
                     sendeFreezeBlockiert(einsteiger, gefrorenerInsasse.get());
                 }
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Freeze-Aufsitzcheck fehlgeschlagen.", e);
         }
     }
 
-    private Optional<Protokoll.FreezeEintrag> findeGefrorenenInsassen(org.bukkit.entity.Vehicle fahrzeug) {
+    private Optional<Protokoll.FreezeEintrag> findeGefrorenenInsassen(Vehicle fahrzeug) {
         if (fahrzeug == null || freezeCache == null) {
             return Optional.empty();
         }
         try {
-            for (org.bukkit.entity.Entity passagier : fahrzeug.getPassengers()) {
+            for (Entity passagier : fahrzeug.getPassengers()) {
                 if (passagier instanceof Player spieler) {
                     var freeze = findeAktivenFreeze(spieler);
                     if (freeze.isPresent()) {
@@ -777,7 +668,7 @@ public final class BridgeEnforcementListener implements Listener {
                     }
                 }
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Freeze-Insassen-Check fehlgeschlagen.", e);
         }
         return Optional.empty();
@@ -801,41 +692,22 @@ public final class BridgeEnforcementListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void beiFreezeAbbau(BlockBreakEvent event) {
-        var freeze = findeAktivenFreeze(event.getPlayer());
-        if (freeze.isPresent()) {
-            event.setCancelled(true);
-            sendeFreezeBlockiert(event.getPlayer(), freeze.get());
-        }
+        blockiereBeiFreeze(event.getPlayer(), event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void beiFreezePlatzieren(BlockPlaceEvent event) {
-        var freeze = findeAktivenFreeze(event.getPlayer());
-        if (freeze.isPresent()) {
-            event.setCancelled(true);
-            sendeFreezeBlockiert(event.getPlayer(), freeze.get());
-        }
+        blockiereBeiFreeze(event.getPlayer(), event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void beiFreezeInteraktion(PlayerInteractEvent event) {
-        if (event.getPlayer() == null) {
-            return;
-        }
-        var freeze = findeAktivenFreeze(event.getPlayer());
-        if (freeze.isPresent()) {
-            event.setCancelled(true);
-            sendeFreezeBlockiert(event.getPlayer(), freeze.get());
-        }
+        blockiereBeiFreeze(event.getPlayer(), event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void beiFreezeEntitaetInteraktion(PlayerInteractEntityEvent event) {
-        var freeze = findeAktivenFreeze(event.getPlayer());
-        if (freeze.isPresent()) {
-            event.setCancelled(true);
-            sendeFreezeBlockiert(event.getPlayer(), freeze.get());
-        }
+        blockiereBeiFreeze(event.getPlayer(), event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -850,11 +722,7 @@ public final class BridgeEnforcementListener implements Listener {
         if (angreifer == null) {
             return;
         }
-        var freeze = findeAktivenFreeze(angreifer);
-        if (freeze.isPresent()) {
-            event.setCancelled(true);
-            sendeFreezeBlockiert(angreifer, freeze.get());
-        }
+        blockiereBeiFreeze(angreifer, event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -862,29 +730,17 @@ public final class BridgeEnforcementListener implements Listener {
         if (!(event.getEntity() instanceof Player spieler)) {
             return;
         }
-        var freeze = findeAktivenFreeze(spieler);
-        if (freeze.isPresent()) {
-            event.setCancelled(true);
-            sendeFreezeBlockiert(spieler, freeze.get());
-        }
+        blockiereBeiFreeze(spieler, event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void beiFreezeVerbrauchen(PlayerItemConsumeEvent event) {
-        var freeze = findeAktivenFreeze(event.getPlayer());
-        if (freeze.isPresent()) {
-            event.setCancelled(true);
-            sendeFreezeBlockiert(event.getPlayer(), freeze.get());
-        }
+        blockiereBeiFreeze(event.getPlayer(), event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void beiFreezeDrop(PlayerDropItemEvent event) {
-        var freeze = findeAktivenFreeze(event.getPlayer());
-        if (freeze.isPresent()) {
-            event.setCancelled(true);
-            sendeFreezeBlockiert(event.getPlayer(), freeze.get());
-        }
+        blockiereBeiFreeze(event.getPlayer(), event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -892,11 +748,7 @@ public final class BridgeEnforcementListener implements Listener {
         if (!(event.getEntity() instanceof Player spieler)) {
             return;
         }
-        var freeze = findeAktivenFreeze(spieler);
-        if (freeze.isPresent()) {
-            event.setCancelled(true);
-            sendeFreezeBlockiert(spieler, freeze.get());
-        }
+        blockiereBeiFreeze(spieler, event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -904,11 +756,7 @@ public final class BridgeEnforcementListener implements Listener {
         if (!(event.getWhoClicked() instanceof Player spieler)) {
             return;
         }
-        var freeze = findeAktivenFreeze(spieler);
-        if (freeze.isPresent()) {
-            event.setCancelled(true);
-            sendeFreezeBlockiert(spieler, freeze.get());
-        }
+        blockiereBeiFreeze(spieler, event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -916,11 +764,14 @@ public final class BridgeEnforcementListener implements Listener {
         if (!(event.getWhoClicked() instanceof Player spieler)) {
             return;
         }
-        var freeze = findeAktivenFreeze(spieler);
-        if (freeze.isPresent()) {
+        blockiereBeiFreeze(spieler, event);
+    }
+
+    private void blockiereBeiFreeze(Player spieler, Cancellable event) {
+        findeAktivenFreeze(spieler).ifPresent(freeze -> {
             event.setCancelled(true);
-            sendeFreezeBlockiert(spieler, freeze.get());
-        }
+            sendeFreezeBlockiert(spieler, freeze);
+        });
     }
 
     private void sendeFreezeBlockiert(Player spieler, Protokoll.FreezeEintrag freeze) {
@@ -931,27 +782,14 @@ public final class BridgeEnforcementListener implements Listener {
                 return;
             }
             freezeHinweisCooldown.put(spieler.getUniqueId(), jetzt);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.trace("Freeze-Cooldown konnte nicht geprüft werden.", e);
         }
-        long rest = freeze.istPermanent() ? Long.MAX_VALUE : Math.max(0L, freeze.ablaufAm() - jetzt);
-        Map<String, String> platzhalter = Map.of(
-                "verbleibend", freeze.istPermanent() ? "Permanent" : ZeitFormat.formatRestzeit(rest),
-                "grund", freeze.grund());
-        String vorlage = config.nachricht(de.lightrixx.punish.core.MessageKeys.FREEZE_BLOCKIERT);
-        String ersetzt = MiniMessageUtil.ersetzen(vorlage, platzhalter);
-        try {
-            sendeMitLeerzeilen(spieler, mitPraefix(ersetzt));
-        } catch (Exception e) {
-            try {
-                sendeMitLeerzeilen(spieler, Component.text(ersetzt));
-            } catch (Exception fallbackFehler) {
-                LOG.debug("Fallback-Nachricht konnte nicht gesendet werden.", fallbackFehler);
-            }
-        }
+        String rest = freeze.istPermanent() ? "Permanent" : ZeitFormat.formatRestzeit(Math.max(0L, freeze.ablaufAm() - jetzt));
+        hinweise.sperre(spieler, MessageKeys.FREEZE_BLOCKIERT, freeze.grund(), rest);
     }
 
-    private void pruefeInhaltNachMute(Player spieler, FilterKanal kanal, String text,                                              java.util.function.Consumer<Boolean> abbrechen) {
+    private void pruefeInhaltNachMute(Player spieler, FilterKanal kanal, String text, Runnable abbrechen) {
         if (text == null || text.isBlank()) {
             return;
         }
@@ -962,29 +800,30 @@ public final class BridgeEnforcementListener implements Listener {
         Optional<FilterTreffer> treffer;
         try {
             treffer = chatfilter.pruefeBlockierend(spieler, kanal, text);
-        } catch (de.lightrixx.punish.chatfilter.ChatfilterAusfall e) {
-            LOG.debug("Synchroner KI-Check ({} ) nicht möglich (Timeout/Server-Thread), Fail-Open + nachgelagerte Staffel-Meldung.", kanal, e);
+        } catch (ChatfilterAusfall e) {
+            LOG.debug("Synchroner KI-Check für {} nicht möglich. Prüfe nachgelagert.", kanal, e);
             try {
                 chatfilter.pruefeKiNachgelagert(spieler.getUniqueId(), spieler.getName(), kanal, text);
-            } catch (Exception ex) {
+            } catch (RuntimeException ex) {
                 LOG.debug("Nachgelagerte KI-Prüfung fehlgeschlagen.", ex);
             }
             return;
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Chatfilter-Prüfung fehlgeschlagen (Fail-Open).", e);
             return;
         }
         if (treffer.isPresent()) {
             if (!chatfilter.beobachten()) {
                 try {
-                    abbrechen.accept(true);
-                } catch (Exception e) {
+                    abbrechen.run();
+                } catch (RuntimeException e) {
                     LOG.debug("Event-Abbruch fehlgeschlagen.", e);
                 }
-                sendeChatfilterBlockiert(spieler, treffer.get());
+                if (kanal != FilterKanal.AMBOSS || darfAmbossHinweis(spieler.getUniqueId())) {
+                    hinweise.sendeChatfilterBlockiert(spieler, treffer.get());
+                }
             }
             chatfilter.melden(spieler, text, treffer.get());
-            return;
         }
     }
 
@@ -1005,12 +844,12 @@ public final class BridgeEnforcementListener implements Listener {
                 }
                 try {
                     sb.append(PlainTextComponentSerializer.plainText().serialize(seite));
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     LOG.trace("Buch-Seite konnte nicht gelesen werden.", e);
                 }
             }
             return sb.toString();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Buch-Text konnte nicht gelesen werden.", e);
             return "";
         }
@@ -1025,12 +864,12 @@ public final class BridgeEnforcementListener implements Listener {
                 }
                 try {
                     sb.append(PlainTextComponentSerializer.plainText().serialize(zeile));
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     LOG.trace("Schild-Zeile konnte nicht gelesen werden.", e);
                 }
             }
             return sb.toString();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Schild-Text konnte nicht gelesen werden.", e);
             return "";
         }
@@ -1048,81 +887,14 @@ public final class BridgeEnforcementListener implements Listener {
         return getrimmt.substring(leerzeichen + 1).trim();
     }
 
-    private void sendeChatfilterBlockiert(Player spieler, FilterTreffer treffer) {
-        String quelle = treffer.quelle() == TrefferQuelle.KI ? "KI" : "Wortliste";
-        String kanal = treffer.kanal() == null ? "Chat" : treffer.kanal().anzeige();
-        Map<String, String> platzhalter = Map.of("quelle", quelle, "kanal", kanal);
-        String vorlage = config.nachricht(de.lightrixx.punish.core.MessageKeys.CHATFILTER_BLOCKIERT);
-        String ersetzt = MiniMessageUtil.ersetzen(vorlage, platzhalter);
-        try {
-            spieler.sendMessage(mitPraefix(ersetzt));
-        } catch (Exception e) {
-            try {
-                spieler.sendMessage(Component.text(ersetzt));
-            } catch (Exception fallbackFehler) {
-                LOG.debug("Fallback-Nachricht konnte nicht gesendet werden.", fallbackFehler);
-            }
-        }
-    }
-
-    private Component mitPraefix(String ersetzt) {
-        Component praefix;
-        try {
-            praefix = miniMessage.deserialize(config.praefix());
-        } catch (Exception e) {
-            LOG.debug("Nachrichtenpräfix konnte nicht formatiert werden.", e);
-            praefix = Component.text("[PunishSystem]");
-        }
-        Component inhalt;
-        try {
-            inhalt = miniMessage.deserialize(ersetzt);
-        } catch (Exception e) {
-            LOG.debug("Nachricht konnte nicht formatiert werden.", e);
-            inhalt = Component.text(ersetzt);
-        }
-        return praefix.append(Component.space()).append(inhalt);
-    }
-
     private void sendeBlockiert(Player spieler, Protokoll.MuteEintrag mute) {
-        long jetzt = System.currentTimeMillis();
-        Map<String, String> platzhalter = Map.of(
-                "verbleibend", ZeitFormat.formatRestzeit(mute.verbleibend(jetzt)),
-                "grund", mute.grund());
-        String vorlage = config.nachricht(de.lightrixx.punish.core.MessageKeys.MUTE_BLOCKIERT);
-        String ersetzt = MiniMessageUtil.ersetzen(vorlage, platzhalter);
-        try {
-            sendeMitLeerzeilen(spieler, mitPraefix(ersetzt));
-        } catch (Exception e) {
-            try {
-                sendeMitLeerzeilen(spieler, Component.text(ersetzt));
-            } catch (Exception fallbackFehler) {
-                LOG.debug("Fallback-Nachricht konnte nicht gesendet werden.", fallbackFehler);
-            }
-        }
+        hinweise.sperre(spieler, MessageKeys.MUTE_BLOCKIERT, mute.grund(),
+                ZeitFormat.formatRestzeit(mute.verbleibend(System.currentTimeMillis())));
     }
 
     private void sendeIpBlockiert(Player spieler, Protokoll.IpMuteEintrag mute) {
-        long jetzt = System.currentTimeMillis();
-        Map<String, String> platzhalter = Map.of(
-                "verbleibend", ZeitFormat.formatRestzeit(mute.verbleibend(jetzt)),
-                "grund", mute.grund());
-        String vorlage = config.nachricht(de.lightrixx.punish.core.MessageKeys.MUTE_BLOCKIERT);
-        String ersetzt = MiniMessageUtil.ersetzen(vorlage, platzhalter);
-        try {
-            sendeMitLeerzeilen(spieler, mitPraefix(ersetzt));
-        } catch (Exception e) {
-            try {
-                sendeMitLeerzeilen(spieler, Component.text(ersetzt));
-            } catch (Exception fallbackFehler) {
-                LOG.debug("Fallback-Nachricht konnte nicht gesendet werden.", fallbackFehler);
-            }
-        }
-    }
-
-    private void sendeMitLeerzeilen(Player spieler, Component nachricht) {
-        spieler.sendMessage(Component.empty());
-        spieler.sendMessage(nachricht);
-        spieler.sendMessage(Component.empty());
+        hinweise.sperre(spieler, MessageKeys.MUTE_BLOCKIERT, mute.grund(),
+                ZeitFormat.formatRestzeit(mute.verbleibend(System.currentTimeMillis())));
     }
 
     private String extrahiereBefehl(String nachricht) {
@@ -1152,7 +924,7 @@ public final class BridgeEnforcementListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
-    public void beiTabComplete(com.destroystokyo.paper.event.server.AsyncTabCompleteEvent event) {
+    public void beiTabComplete(AsyncTabCompleteEvent event) {
         if (!(event.getSender() instanceof Player spieler)) {
             return;
         }
@@ -1162,13 +934,13 @@ public final class BridgeEnforcementListener implements Listener {
                 event.setCompletions(List.of());
                 return;
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Freeze-Tab-Complete-Filter fehlgeschlagen.", e);
         }
         String befehl;
         try {
             befehl = extrahiereBefehl(event.getBuffer().toLowerCase(Locale.ROOT));
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Befehl für Tab-Complete-Filter konnte nicht gelesen werden.", e);
             return;
         }
@@ -1180,7 +952,7 @@ public final class BridgeEnforcementListener implements Listener {
                     || strafen.ipMute().isPresent()) {
                 event.setCompletions(List.of());
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Tab-Complete-Filter fehlgeschlagen.", e);
         }
     }
@@ -1192,7 +964,7 @@ public final class BridgeEnforcementListener implements Listener {
             Set<String> neu;
             try {
                 neu = Set.copyOf(config.muteBlockierteBefehle());
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 LOG.debug("Mute-Befehlsliste konnte nicht gelesen werden; verwende Fallback.", e);
                 neu = (gecacht != null) ? gecacht : Set.of(
                         "/msg", "/tell", "/w", "/whisper", "/t",

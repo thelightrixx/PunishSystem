@@ -13,15 +13,21 @@ import java.io.File;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 public final class IpTimeoutRepository {
 
@@ -38,7 +44,7 @@ public final class IpTimeoutRepository {
 
     private volatile Map<IpStrafSchluessel, IpTimeoutRecord> timeouts = new ConcurrentHashMap<>();
 
-    private volatile java.util.List<Object> rohQuarantaeneListe = java.util.List.of();
+    private volatile List<Object> rohQuarantaeneListe = List.of();
     private final File datei;
     private final YamlSpeicher yamlSpeicher;
     private final IoExecutor ioExecutor;
@@ -69,7 +75,7 @@ public final class IpTimeoutRepository {
         return SpeicherTransaktion.karte(this, timeouts);
     }
 
-    public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
+    public <T> T dauerhaft(Supplier<T> arbeit) {
         return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
             SpeicherTransaktion.sichereArbeitskarte(this, timeouts, (vorher, geaendert) -> {
             if (mysql == null) {
@@ -92,12 +98,12 @@ public final class IpTimeoutRepository {
 
     public void laden() {
         try {
-            boolean idle = ioExecutor.warteAufIdle(5, java.util.concurrent.TimeUnit.SECONDS);
+            boolean idle = ioExecutor.warteAufIdle(5, TimeUnit.SECONDS);
             if (!idle) {
                 LOG.warn("IP-Timeout-Reload ohne Idle-Barriere (Queue={}) – stale-Save-Race möglich.",
                         ioExecutor.anzahlAusstehend());
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Idle-Wait vor IP-Timeout-Reload übersprungen.", e);
         }
         if (mysql != null) {
@@ -109,20 +115,20 @@ public final class IpTimeoutRepository {
             int alteGroesse = bestand().size();
             YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
             Map<String, Object> daten = ladeStatus.daten();
-            if (daten.containsKey(SCHLUESSEL_LISTE) && !(daten.get(SCHLUESSEL_LISTE) instanceof java.util.List)) {
+            if (daten.containsKey(SCHLUESSEL_LISTE) && !(daten.get(SCHLUESSEL_LISTE) instanceof List)) {
                 LOG.error("Die IP-Timeout-Datei {} hat einen unbrauchbaren '{}'-Abschnitt – "
                         + "halte den bisherigen Bestand (Fail-Closed).", datei.getName(), SCHLUESSEL_LISTE);
                 return;
             }
             ConcurrentHashMap<IpStrafSchluessel, IpTimeoutRecord> tmp = new ConcurrentHashMap<>();
-            Map<IpStrafSchluessel, Object> quellen = new java.util.HashMap<>();
+            Map<IpStrafSchluessel, Object> quellen = new HashMap<>();
             List<Object> tmpRoh = new ArrayList<>(Karten.liste(daten, QUARANTAENE));
             if (daten.get(QUARANTAENE) != null && !(daten.get(QUARANTAENE) instanceof List<?>)) {
                 tmpRoh.add(daten.get(QUARANTAENE));
             }
-            java.util.List<?> rohListe = Karten.liste(daten, SCHLUESSEL_LISTE);
+            List<?> rohListe = Karten.liste(daten, SCHLUESSEL_LISTE);
             if (rohListe == null) {
-                rohListe = java.util.List.of();
+                rohListe = List.of();
             }
             for (Object rohObj : rohListe) {
                 Map<String, Object> eintrag = Karten.abschnitt(rohObj);
@@ -165,7 +171,7 @@ public final class IpTimeoutRepository {
                                 timeout.ip(), scope.speicherwert());
                         tmpRoh.add(vorher);
                     }
-                } catch (Exception e) {
+                } catch (RuntimeException e) {
                     LOG.error("Ein IP-Timeout-Eintrag ist korrupt und wird QUARANTIERT (nicht gelöscht).", e);
                     tmpRoh.add(rohObj);
                 }
@@ -176,7 +182,7 @@ public final class IpTimeoutRepository {
                         + "behalte alten Stand (Fail-Closed).", alteGroesse);
             } else {
                 timeouts = tmp;
-                rohQuarantaeneListe = java.util.Collections.unmodifiableList(tmpRoh);
+                rohQuarantaeneListe = Collections.unmodifiableList(tmpRoh);
                 if (!tmpRoh.isEmpty()) {
                     LOG.warn("{} korrupte IP-Timeout-Einträge in Quarantäne (bleiben auf Disk erhalten).", tmpRoh.size());
                 }
@@ -195,7 +201,7 @@ public final class IpTimeoutRepository {
         StoreLock.LOCK.writeLock().lock();
         try {
             long jetzt = System.currentTimeMillis();
-            for (java.util.Map.Entry<IpStrafSchluessel, IpTimeoutRecord> eintrag : bestand().entrySet()) {
+            for (Map.Entry<IpStrafSchluessel, IpTimeoutRecord> eintrag : bestand().entrySet()) {
                 IpTimeoutRecord bestehend = eintrag.getValue();
                 if (bestehend != null && eintrag.getKey().ip().equals(timeout.ip())
                         && bestehend.istAktiv(jetzt) && bestehend.scope().decktAb(timeout.scope())) {
@@ -222,21 +228,21 @@ public final class IpTimeoutRepository {
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            java.util.Map<IpStrafSchluessel, IpTimeoutRecord> abgelaufen = new java.util.HashMap<>();
+            Map<IpStrafSchluessel, IpTimeoutRecord> abgelaufen = new HashMap<>();
             bestand().forEach((key, record) -> {
                 if (record.istAbgelaufen(jetztMillis)) {
                     abgelaufen.put(key, record);
                 }
             });
             int entfernt = 0;
-            for (java.util.Map.Entry<IpStrafSchluessel, IpTimeoutRecord> eintrag : abgelaufen.entrySet()) {
+            for (Map.Entry<IpStrafSchluessel, IpTimeoutRecord> eintrag : abgelaufen.entrySet()) {
                 if (bestand().remove(eintrag.getKey(), eintrag.getValue())) {
                     entfernt++;
                 }
             }
             if (entfernt > 0) {
                 if (mysql != null) {
-                    final java.util.List<IpStrafSchluessel> keys = java.util.List.copyOf(abgelaufen.keySet());
+                    final List<IpStrafSchluessel> keys = List.copyOf(abgelaufen.keySet());
                     abgelaufen.values().forEach(alt -> sichereRevision(alt, alt));
                     ioExecutor.ausfuehren(() -> loescheBatchNachMysql(keys));
                 } else {
@@ -277,7 +283,7 @@ public final class IpTimeoutRepository {
     }
 
     public Optional<IpTimeoutRecord> timeoutAufhebenWenn(String ip, ServerScope scope,
-                                                          java.util.function.Predicate<IpTimeoutRecord> bedingung) {
+                                                          Predicate<IpTimeoutRecord> bedingung) {
         if (!SpeicherTransaktion.istGesichert(this)) {
             return dauerhaft(() -> timeoutAufhebenWenn(ip, scope, bedingung));
         }
@@ -307,7 +313,7 @@ public final class IpTimeoutRepository {
     }
 
     public Optional<IpTimeoutRecord> ersetzenWenn(String ip, ServerScope scope,
-                                                 java.util.function.Predicate<IpTimeoutRecord> bedingung,
+                                                 Predicate<IpTimeoutRecord> bedingung,
                                                  IpTimeoutRecord neu) {
         if (!SpeicherTransaktion.istGesichert(this)) {
             return dauerhaft(() -> ersetzenWenn(ip, scope, bedingung, neu));
@@ -347,7 +353,7 @@ public final class IpTimeoutRepository {
         }
     }
 
-    public java.util.Collection<IpTimeoutRecord> alle() {
+    public Collection<IpTimeoutRecord> alle() {
         return List.copyOf(bestand().values());
     }
 
@@ -357,7 +363,7 @@ public final class IpTimeoutRepository {
             return List.of();
         }
         List<IpTimeoutRecord> treffer = new ArrayList<>();
-        for (java.util.Map.Entry<IpStrafSchluessel, IpTimeoutRecord> eintrag : bestand().entrySet()) {
+        for (Map.Entry<IpStrafSchluessel, IpTimeoutRecord> eintrag : bestand().entrySet()) {
             if (eintrag.getKey().ip().equals(normalisiert) && eintrag.getValue() != null) {
                 treffer.add(eintrag.getValue());
             }
@@ -382,7 +388,7 @@ public final class IpTimeoutRepository {
         Objects.requireNonNull(ziel, "Der Ziel-Scope darf nicht null sein.");
         IpTimeoutRecord exakt = null;
         IpTimeoutRecord abdeckend = null;
-        for (java.util.Map.Entry<IpStrafSchluessel, IpTimeoutRecord> eintrag : bestand().entrySet()) {
+        for (Map.Entry<IpStrafSchluessel, IpTimeoutRecord> eintrag : bestand().entrySet()) {
             if (!eintrag.getKey().ip().equals(normalisiert)) {
                 continue;
             }
@@ -407,13 +413,13 @@ public final class IpTimeoutRepository {
     }
 
     private void speichern() {
-        java.util.Collection<IpTimeoutRecord> snapshot = List.copyOf(bestand().values());
+        Collection<IpTimeoutRecord> snapshot = List.copyOf(bestand().values());
         if (mysql != null) {
             List<IpTimeoutRecord> kopie = List.copyOf(snapshot);
             ioExecutor.ausfuehren(() -> speichereNachMysql(kopie));
             return;
         }
-        java.util.List<Object> rohSnapshot = rohQuarantaeneListe;
+        List<Object> rohSnapshot = rohQuarantaeneListe;
         Map<String, Object> root = konfigurationErstellen(snapshot, rohSnapshot);
         ioExecutor.ausfuehrenMitSchluessel(datei.getName(), () -> yamlSpeicher.speichern(root, datei));
     }
@@ -451,27 +457,11 @@ public final class IpTimeoutRepository {
     private void ladeAusMysql() {
         StoreLock.LOCK.writeLock().lock();
         try {
-            ConcurrentHashMap<IpStrafSchluessel, IpTimeoutRecord> tmp = new ConcurrentHashMap<>();
-            StrafAliase neu = new StrafAliase();
-            try (Connection verbindung = mysql.verbindung();
-                 Statement statement = verbindung.createStatement();
-                 ResultSet ergebnis = statement.executeQuery(
-                         "SELECT ip, scope, grund, ausfuehrer, erstellt_am, ablauf_am"
-                                 + " FROM " + MysqlSchema.T_IP_TIMEOUTS)) {
-                while (ergebnis.next()) {
-                    IpTimeoutRecord timeout = zeileLesen(ergebnis);
-                    var key = IpStrafSchluessel.von(timeout.ip(), timeout.scope());
-                    if (tmp.putIfAbsent(key, timeout) != null) {
-                        throw new IllegalStateException("Mehrere SQL-Zeilen für denselben Strafschlüssel. Altbestand prüfen.");
-                    }
-                    neu.merke(timeout.ip(), timeout.scope().speicherwert(),
-                            ergebnis.getString("ip"), ergebnis.getString("scope"));
-                }
-            } catch (Exception e) {
-                throw new IllegalStateException("IP-Timeouts konnten nicht aus MySQL geladen werden – Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
-            }
-            aliase = neu;
-            timeouts = tmp;
+            var neu = StrafMysql.ips(mysql, "SELECT ip, scope, grund, ausfuehrer, erstellt_am, ablauf_am"
+                    + " FROM " + MysqlSchema.T_IP_TIMEOUTS, "IP-Timeouts",
+                    IpTimeoutRepository::zeileLesen, timeout -> IpStrafSchluessel.von(timeout.ip(), timeout.scope()));
+            aliase = neu.aliase();
+            timeouts = neu.eintraege();
             LOG.info("Es wurden {} IP-Timeouts aus MySQL geladen.", bestand().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
@@ -479,12 +469,7 @@ public final class IpTimeoutRepository {
     }
 
     private void speichereNachMysql(Collection<IpTimeoutRecord> snapshot) {
-        Connection verbindung = null;
-        boolean autoCommit = true;
-        try {
-            verbindung = mysql.verbindung();
-            autoCommit = verbindung.getAutoCommit();
-            verbindung.setAutoCommit(false);
+        StrafMysql.schreiben(mysql, "IP-Timeouts konnten nicht nach MySQL geschrieben werden.", verbindung -> {
             try (Statement loeschen = verbindung.createStatement()) {
                 loeschen.execute("DELETE FROM " + MysqlSchema.T_IP_TIMEOUTS);
             }
@@ -506,35 +491,11 @@ public final class IpTimeoutRepository {
                 }
                 einfuegen.executeBatch();
             }
-            verbindung.commit();
-        } catch (Exception e) {
-            try {
-                if (verbindung != null) {
-                    verbindung.rollback();
-                }
-            } catch (Exception rollbackFehler) {
-                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
-            }
-            LOG.error("IP-Timeouts konnten nicht nach MySQL geschrieben werden.", e);
-            throw new IllegalStateException("IP-Timeouts konnten nicht nach MySQL geschrieben werden.", e);
-        } finally {
-            if (verbindung != null) {
-                try {
-                    verbindung.setAutoCommit(autoCommit);
-                } catch (Exception restoreFehler) {
-                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
-                }
-                try {
-                    verbindung.close();
-                } catch (Exception closeFehler) {
-                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
-                }
-            }
-        }
+        });
     }
 
     void upsertZeileNachMysql(IpTimeoutRecord timeout) {
-        java.util.Objects.requireNonNull(timeout, "Der IP-Timeout darf nicht null sein.");
+        Objects.requireNonNull(timeout, "Der IP-Timeout darf nicht null sein.");
         try (Connection verbindung = mysql.verbindung();
                 PreparedStatement upsert = verbindung.prepareStatement(
                         "INSERT INTO " + MysqlSchema.T_IP_TIMEOUTS
@@ -549,7 +510,7 @@ public final class IpTimeoutRepository {
             upsert.setLong(5, timeout.erstelltAm());
             upsert.setLong(6, timeout.ablaufAm());
             upsert.executeUpdate();
-        } catch (Exception e) {
+        } catch (SQLException e) {
             LOG.error("IP-Timeout-Zeile für {} konnte nicht nach MySQL geschrieben werden.", timeout.ip(), e);
             throw new IllegalStateException("IP-Timeout-Zeile konnte nicht nach MySQL geschrieben werden.", e);
         }
@@ -559,67 +520,23 @@ public final class IpTimeoutRepository {
         if (ip == null) {
             return;
         }
-        java.util.Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
+        Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         try (Connection verbindung = mysql.verbindung();
                 PreparedStatement loeschen = verbindung.prepareStatement(
                         "DELETE FROM " + MysqlSchema.T_IP_TIMEOUTS + " WHERE ip = ? AND scope = ?")) {
             aliase.binde(loeschen, ip, scope.speicherwert());
             loeschen.executeUpdate();
-        } catch (Exception e) {
+        } catch (SQLException e) {
             LOG.error("IP-Timeout-Zeile für {} konnte nicht aus MySQL gelöscht werden.", ip, e);
             throw new IllegalStateException("IP-Timeout-Zeile konnte nicht aus MySQL gelöscht werden.", e);
         }
     }
 
-    void loescheBatchNachMysql(java.util.Collection<IpStrafSchluessel> keys) {
-        if (keys == null || keys.isEmpty()) {
-            return;
-        }
-        Connection verbindung = null;
-        boolean autoCommit = true;
-        try {
-            verbindung = mysql.verbindung();
-            autoCommit = verbindung.getAutoCommit();
-            verbindung.setAutoCommit(false);
-            try (PreparedStatement loeschen = verbindung.prepareStatement(
-                    "DELETE FROM " + MysqlSchema.T_IP_TIMEOUTS + " WHERE ip = ? AND scope = ?")) {
-                for (IpStrafSchluessel key : keys) {
-                    if (key == null) {
-                        continue;
-                    }
-                    aliase.binde(loeschen, key.ip(), key.scope());
-                    loeschen.addBatch();
-                }
-                loeschen.executeBatch();
-            }
-            verbindung.commit();
-        } catch (Exception e) {
-            try {
-                if (verbindung != null) {
-                    verbindung.rollback();
-                }
-            } catch (Exception rollbackFehler) {
-                LOG.debug("Rollback fehlgeschlagen.", rollbackFehler);
-            }
-            LOG.error("IP-Timeout-Batch-Löschung ({} Zeilen) fehlgeschlagen.", keys.size(), e);
-            throw new IllegalStateException("IP-Timeout-Batch-Löschung fehlgeschlagen.", e);
-        } finally {
-            if (verbindung != null) {
-                try {
-                    verbindung.setAutoCommit(autoCommit);
-                } catch (Exception restoreFehler) {
-                    LOG.debug("autoCommit konnte nicht wiederhergestellt werden.", restoreFehler);
-                }
-                try {
-                    verbindung.close();
-                } catch (Exception closeFehler) {
-                    LOG.debug("MySQL-Verbindung konnte nicht geschlossen werden.", closeFehler);
-                }
-            }
-        }
+    void loescheBatchNachMysql(Collection<IpStrafSchluessel> keys) {
+        StrafMysql.loescheIps(mysql, MysqlSchema.T_IP_TIMEOUTS, aliase, keys);
     }
 
-    private static IpTimeoutRecord zeileLesen(ResultSet ergebnis) throws Exception {
+    private static IpTimeoutRecord zeileLesen(ResultSet ergebnis) throws SQLException {
         return new IpTimeoutRecord(ergebnis.getString("ip"),
                 ergebnis.getString("grund"),
                 ergebnis.getString("ausfuehrer"),
@@ -628,8 +545,8 @@ public final class IpTimeoutRepository {
                 StrafAliase.scope(ergebnis.getString("scope")));
     }
 
-    private Map<String, Object> konfigurationErstellen(java.util.Collection<IpTimeoutRecord> eintraege,
-                                                      java.util.List<?> rohQuarantaeneListe) {
+    private Map<String, Object> konfigurationErstellen(Collection<IpTimeoutRecord> eintraege,
+                                                      List<?> rohQuarantaeneListe) {
         Map<String, Object> root = new LinkedHashMap<>();
         List<Object> liste = new ArrayList<>();
         for (IpTimeoutRecord timeout : eintraege) {

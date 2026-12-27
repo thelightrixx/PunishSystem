@@ -6,6 +6,7 @@ import de.lightrixx.punish.core.RangBuendel;
 import de.lightrixx.punish.model.ParseResult;
 import de.lightrixx.punish.model.ServerScope;
 import de.lightrixx.punish.model.VerstossStufe;
+import de.lightrixx.punish.storage.DateiSicherung;
 import de.lightrixx.punish.storage.Karten;
 import de.lightrixx.punish.storage.mysql.MysqlKonfiguration;
 import de.lightrixx.punish.storage.mysql.SpeicherTyp;
@@ -14,11 +15,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
-import java.io.InputStream;
+import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -30,7 +34,6 @@ public final class VelocityKonfiguration implements Konfiguration {
 
     private static final Logger LOG = LoggerFactory.getLogger(VelocityKonfiguration.class);
     private static final String STANDARD_PREFIX = "<dark_gray>[<red>PunishSystem<dark_gray>]";
-    private static final String STANDARD_NACHRICHT = "<red>Eine Nachricht konnte nicht geladen werden.";
     private static final String STANDARD_GRUND = "Regelverstoß";
 
     private final ProxyServer proxy;
@@ -57,7 +60,6 @@ public final class VelocityKonfiguration implements Konfiguration {
         this.konfiguration = kandidat;
     }
 
-
     public void sicherstellen() {
         dateien.sicherstellen();
     }
@@ -65,18 +67,18 @@ public final class VelocityKonfiguration implements Konfiguration {
     public synchronized void laden() {
         try {
             migriereLegacyFallsNoetig();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             throw new IllegalStateException("Konfiguration wegen fehlgeschlagener Legacy-Migration nicht geladen.", e);
         }
         try {
             sicherstellen();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("Standard-Config konnte nicht sichergestellt werden.", e);
         }
-        java.util.List<String> korrupt = new java.util.ArrayList<>();
+        List<String> korrupt = new ArrayList<>();
         Map<String, Object> zusammen = dateien.laden(korrupt);
         Map<String, Object> speicher = Karten.abschnitt(zusammen, "speicher");
-        if (speicher == null || !gueltigerSpeicher(speicher.get("typ"))) {
+        if (speicher == null || !SpeicherEinstellungen.gueltigerTyp(speicher.get("typ"))) {
             korrupt.add("general.yml (speicher.typ muss mysql oder yaml sein)");
         }
         try {
@@ -91,19 +93,19 @@ public final class VelocityKonfiguration implements Konfiguration {
         }
         letzterLadefehler = "";
         this.konfiguration = zusammen;
-        liesChatfilterStaffel();
+        chatfilterStaffel = ChatfilterStaffelKonfiguration.lesen(abschnitt("chatfilter"), muteMaxMinuten(), chatfilterStaffel);
         try {
             RangBuendel.ladenAusAbschnitt(Karten.abschnitt(zusammen, "rang-buendel"));
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("Rang-Bündel konnten nicht geladen werden (nur direkte Rechte aktiv).", e);
         }
         try {
             RangBuendel.ladenGewichteAusAbschnitt(Karten.abschnitt(zusammen, "rang-gewicht"));
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Rang-Gewichte konnten nicht geladen werden, nutze Standards.", e);
         }
         pruefeConfigVersion();
-        validiere();
+        new KonfigurationsPruefung(this).validiere();
         generation++;
         LOG.info("Die Konfiguration wurde geladen (config/general.yml, messages.yml, screens.yml, broadcasts.yml).");
     }
@@ -117,18 +119,21 @@ public final class VelocityKonfiguration implements Konfiguration {
     }
 
     @Override
-    public String configVersion() {        try {
+    public String configVersion() {
+        try {
             Object roh = konfiguration.get("config-version");
             if (roh == null || String.valueOf(roh).isBlank()) {
                 return Konfiguration.AKTUELLE_CONFIG_VERSION;
             }
             return String.valueOf(roh).trim();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
+            LOG.warn("Konfigurationsversion nicht lesbar. Verwende die aktuelle Version.", e);
             return Konfiguration.AKTUELLE_CONFIG_VERSION;
         }
     }
 
-    void pruefeConfigVersion() {        try {
+    void pruefeConfigVersion() {
+        try {
             Object roh = konfiguration.get("config-version");
             if (roh == null || String.valueOf(roh).isBlank()) {
                 return;
@@ -139,154 +144,21 @@ public final class VelocityKonfiguration implements Konfiguration {
                                 + "Neue Optionen werden ignoriert, kein Startabbruch. Für volle Funktion updaten.",
                         config, Konfiguration.AKTUELLE_CONFIG_VERSION);
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Config-Versionscheck übersprungen.", e);
         }
     }
 
-    private void validiere() {
-        String fehlmeldungslink = holeText("vpn-schutz", "fehlmeldungslink", "").trim();
-        if (!fehlmeldungslink.isEmpty() && pruefeVpnFehlmeldungslink(fehlmeldungslink).isEmpty()) {
-            LOG.warn("vpn-schutz.fehlmeldungslink ist ungültig. Erwartet wird eine absolute HTTPS-URL ohne Zugangsdaten.");
-        }
-        if (holeInt("verstoesse", "max-punkte", 6) < 1) {
-            LOG.warn("verstoesse.max-punkte < 1 ist ungültig, nutze 1 als Minimum (config/general.yml).");
-        }
-        String autoDauer = holeText("verstoesse", "auto-bann-dauer", "7d");
-        try {
-            var geparst = new TimeParser().parsen(autoDauer);
-            if (!(geparst instanceof ParseResult.Geltzeit)
-                    && !(geparst instanceof ParseResult.Permanent)) {
-                LOG.warn("verstoesse.auto-bann-dauer '{}' ist ungültig, nutze 7d-Fallback (config/general.yml).", autoDauer);
-            }
-        } catch (Exception e) {
-            LOG.warn("verstoesse.auto-bann-dauer '{}' ist ungültig, nutze 7d-Fallback (config/general.yml).", autoDauer, e);
-        }
-        if (VerstossStufe.parse(holeText("verstoesse", "default-stufe", "medium")).isEmpty()) {
-            LOG.warn("verstoesse.default-stufe '{}' ist ungültig (erlaubt: low, medium, high), nutze medium (config/general.yml).",
-                    holeText("verstoesse", "default-stufe", "?"));
-        }
-        for (VerstossStufe stufe : VerstossStufe.values()) {
-            Map<String, Object> stufen = Karten.abschnitt(abschnitt("verstoesse"), "stufen");
-            Map<String, Object> eintrag = stufen == null
-                    ? null : Karten.abschnitt(stufen, stufe.schluessel());
-            String dauer = eintrag == null
-                    ? stufe.standardDauerText() : Karten.text(eintrag, "dauer", stufe.standardDauerText());
-            try {
-                var geparst = new TimeParser().parsen(
-                        dauer == null ? "" : dauer.trim());
-                if (!(geparst instanceof ParseResult.Geltzeit)) {
-                    LOG.warn("verstoesse.stufen.{}.dauer '{}' ist ungültig (erlaubt: Dauer wie 30d, kein perm), "
-                            + "nutze {} (config/general.yml).", stufe.schluessel(), dauer, stufe.standardDauerText());
-                }
-            } catch (Exception e) {
-                LOG.warn("verstoesse.stufen.{}.dauer '{}' ist ungültig, nutze {} (config/general.yml).",
-                        stufe.schluessel(), dauer, stufe.standardDauerText(), e);
-            }
-        }
-        try {
-            Map<String, Object> eskalation = warnEskalationAbschnitt();
-            if (eskalation != null && eskalation.containsKey("schwellen")) {
-                List<?> roh = Karten.liste(eskalation, "schwellen");
-                Map<Integer, VerstossStufe> normiert = Konfiguration.normiereWarnSchwellen(roh);
-                if (!roh.isEmpty() && normiert.isEmpty()) {
-                    LOG.warn("warns.eskalation.schwellen enthält keine gültige Schwelle "
-                            + "(erwartet Liste wie '- { ab: 3, stufe: low }'), Eskalation löst nie aus (config/general.yml).");
-                } else if (normiert.size() < roh.size()) {
-                    LOG.warn("warns.eskalation.schwellen: {} von {} Einträgen ungültig (übersprungen) (config/general.yml).",
-                            roh.size() - normiert.size(), roh.size());
-                }
-            }
-        } catch (Exception e) {
-            LOG.warn("warns.eskalation konnte nicht validiert werden (config/general.yml).", e);
-        }
-        try {
-            anzeigeZone();
-        } catch (Exception e) {
-            LOG.warn("anzeige-zone ist ungültig, nutze System-Default (config/general.yml, Key anzeige-zone).", e);
-        }
-        int seite = holeInt("history", "eintraege-pro-seite", 10);
-        if (seite < 1 || seite > 100) {
-            LOG.warn("history.eintraege-pro-seite außerhalb 1-100, wird auf 1-100 geclampt (config/general.yml).");
-        }
-        validiereLimits();
-        validiereReports();
-    }
-
-    private void validiereLimits() {
-        validiereLimit("timeout-max-minuten", timeoutMaxMinuten(), 1440L);
-        validiereLimit("mute-max-minuten", muteMaxMinuten(), 43200L);
-        validiereLimit("ban-max-minuten", banMaxMinuten(), 525600L);
-        Object freezeRoh = holeRoh("limits", "freeze-max-minuten");
-        if (freezeRoh != null) {
-            try {
-                long freezeWert = Karten.zahl(abschnitt("limits"), "freeze-max-minuten", 43200L);
-                if (freezeWert <= 0) {
-                    LOG.warn("limits.freeze-max-minuten ({}): ungültig, es gilt mute-max-minuten "
-                            + "als Fallback (config/general.yml).", freezeWert);
-                }
-            } catch (Exception e) {
-                LOG.debug("Freeze-Limit-Validierung übersprungen.", e);
-            }
-        }
-        Object banMinRoh = holeRoh("limits", "ban-min-minuten");
-        if (banMinRoh != null) {
-            try {
-                long banMinWert = Karten.zahl(abschnitt("limits"), "ban-min-minuten", 1440L);
-                if (banMinWert <= 0) {
-                    LOG.warn("limits.ban-min-minuten ({}): ungültig, es gilt timeout-max-minuten "
-                            + "als Ban-Min (config/general.yml).", banMinWert);
-                }
-            } catch (Exception e) {
-                LOG.debug("Ban-Min-Validierung übersprungen.", e);
-            }
-        }
-        if (ipGeteiltWarnAb() > ipGeteiltBlockAb()) {
-            LOG.warn("limits.ip-geteilt-warn-ab ({}) liegt über limits.ip-geteilt-block-ab ({}) (config/general.yml).",
-                    ipGeteiltWarnAb(), ipGeteiltBlockAb());
-        }
-    }
-
-    private void validiereLimit(String schluessel, long effektiv, long standard) {
-        Object roh = holeRoh("limits", schluessel);
-        if (roh != null && effektiv == standard) {
-            try {
-                long gewuenscht = Karten.zahl(abschnitt("limits"), schluessel, standard);
-                if (gewuenscht != standard) {
-                    LOG.warn("limits.{} ({}) ungültig, nutze {} (config/general.yml).",
-                            schluessel, gewuenscht, standard);
-                }
-            } catch (Exception e) {
-                LOG.debug("Limit-Validierung für {} übersprungen.", schluessel, e);
-            }
-        }
-    }
-
-    private void validiereReports() {
-        long cooldown = holeLang("reports", "cooldown-sekunden", 60L);
-        if (cooldown < 0) {
-            LOG.warn("reports.cooldown-sekunden < 0, nutze 0 (config/general.yml).");
-        }
-        int maxOffen = holeInt("reports", "max-offen-pro-reporter", 3);
-        if (maxOffen < 1) {
-            LOG.warn("reports.max-offen-pro-reporter < 1, nutze 1 (config/general.yml).");
-        }
-        long duplikat = holeLang("reports", "duplikat-sperre-minuten", 10L);
-        if (duplikat < 0) {
-            LOG.warn("reports.duplikat-sperre-minuten < 0, nutze 0 (config/general.yml).");
-        }
-    }
-
-    private Map<String, Object> abschnitt(String name) {
+    Map<String, Object> abschnitt(String name) {
         Map<String, Object> abschnitt = Karten.abschnitt(konfiguration, name);
         return abschnitt == null ? Map.of() : abschnitt;
     }
 
-    private String holeText(String abschnitt, String schluessel, String standard) {
+    String holeText(String abschnitt, String schluessel, String standard) {
         return Karten.text(abschnitt(abschnitt), schluessel, standard);
     }
 
-    private int holeInt(String abschnitt, String schluessel, int standard) {
+    int holeInt(String abschnitt, String schluessel, int standard) {
         long wert = Karten.zahl(abschnitt(abschnitt), schluessel, standard);
         return intImBereich(wert, standard, abschnitt + "." + schluessel);
     }
@@ -299,7 +171,7 @@ public final class VelocityKonfiguration implements Konfiguration {
         return (int) wert;
     }
 
-    private long holeLang(String abschnitt, String schluessel, long standard) {
+    long holeLang(String abschnitt, String schluessel, long standard) {
         return Karten.zahl(abschnitt(abschnitt), schluessel, standard);
     }
 
@@ -313,7 +185,7 @@ public final class VelocityKonfiguration implements Konfiguration {
         return ergebnis;
     }
 
-    private Object holeRoh(String abschnitt, String schluessel) {
+    Object holeRoh(String abschnitt, String schluessel) {
         return abschnitt(abschnitt).get(schluessel);
     }
 
@@ -341,8 +213,8 @@ public final class VelocityKonfiguration implements Konfiguration {
     Map<String, Object> moderationsAbschnitt(String schluessel) {
         // Map.copyOf verbietet Nullwerte; einzelne leere YAML-Schlüssel ("aktiv:")
         // sind aber gültig und werden von den Karten-Helfern als Standard gelesen.
-        return java.util.Collections.unmodifiableMap(
-                new java.util.LinkedHashMap<>(abschnitt(schluessel)));
+        return Collections.unmodifiableMap(
+                new LinkedHashMap<>(abschnitt(schluessel)));
     }
 
     @Override
@@ -351,26 +223,14 @@ public final class VelocityKonfiguration implements Konfiguration {
     }
 
     public boolean chatfilterKlartextUbertragen() {
-        java.util.Map<String, Object> abschnitt = abschnitt("chatfilter");
-        if (!abschnitt.containsKey("klartext-uebertragen")) {
-            return true;
-        }
-        return Karten.wahr(abschnitt, "klartext-uebertragen", true);
+        return Karten.wahr(abschnitt("chatfilter"), "klartext-uebertragen", true);
     }
 
     public boolean chatfilterModellSync() {
-        Object roh = abschnitt("chatfilter").get("modell-sync");
-        if (roh == null) {
-            return true;
-        }
         return Karten.wahr(abschnitt("chatfilter"), "modell-sync", true);
     }
 
     public boolean chatfilterAutoDownload() {
-        Object roh = abschnitt("chatfilter").get("auto-download");
-        if (roh == null) {
-            return true;
-        }
         return Karten.wahr(abschnitt("chatfilter"), "auto-download", true);
     }
 
@@ -463,10 +323,6 @@ public final class VelocityKonfiguration implements Konfiguration {
     }
 
     public boolean updateAutoCheckBeimStart() {
-        Object roh = abschnitt("update").get("auto-check-beim-start");
-        if (roh == null) {
-            return true;
-        }
         return Karten.wahr(abschnitt("update"), "auto-check-beim-start", true);
     }
 
@@ -486,10 +342,6 @@ public final class VelocityKonfiguration implements Konfiguration {
     }
 
     public boolean updateBestaetigungFuerApply() {
-        Object roh = abschnitt("update").get("bestaetigung-fuer-apply");
-        if (roh == null) {
-            return true;
-        }
         return Karten.wahr(abschnitt("update"), "bestaetigung-fuer-apply", true);
     }
 
@@ -505,54 +357,6 @@ public final class VelocityKonfiguration implements Konfiguration {
         return chatfilterStaffel;
     }
 
-    private void liesChatfilterStaffel() {
-        Map<String, Object> chatfilter = abschnitt("chatfilter");
-        if (!chatfilter.containsKey("staffel")) {
-            chatfilterStaffel = List.of(new ChatfilterStaffelService.Stufe(5,
-                    ChatfilterStaffelService.Aktion.WARN, 0L, null));
-            return;
-        }
-        if (!(chatfilter.get("staffel") instanceof List<?> liste)) {
-            LOG.warn("chatfilter.staffel muss eine Liste sein. Bisherige Staffel bleibt erhalten.");
-            return;
-        }
-        List<ChatfilterStaffelService.Stufe> ergebnis = new ArrayList<>();
-        for (int i = 0; i < liste.size(); i++) {
-            try {
-                Map<String, Object> eintrag = Karten.abschnitt(liste.get(i));
-                if (eintrag == null) {
-                    throw new IllegalArgumentException("Listeneintrag muss eine Zuordnung sein.");
-                }
-                int anzahl = Integer.parseInt(Karten.text(eintrag, "anzahl", "").trim());
-                ChatfilterStaffelService.Aktion aktion =
-                        ChatfilterStaffelService.parseAktion(Karten.text(eintrag, "aktion", null));
-                if (anzahl < 1 || aktion == null) {
-                    throw new IllegalArgumentException("anzahl muss positiv sein, aktion muss warn oder mute sein.");
-                }
-                long dauer = 0L;
-                if (aktion == ChatfilterStaffelService.Aktion.MUTE) {
-                    dauer = ChatfilterStaffelService.parseDauerMillis(Karten.text(eintrag, "dauer", null), 0L);
-                    if (dauer <= 0L) {
-                        throw new IllegalArgumentException("Mute braucht eine gültige positive dauer.");
-                    }
-                    long max = muteMaxMinuten() * 60L * 1000L;
-                    if (dauer > max) {
-                        LOG.warn("chatfilter.staffel[{}]: mute-dauer über mute-max, gedeckelt.", i + 1);
-                        dauer = max;
-                    }
-                }
-                ergebnis.add(new ChatfilterStaffelService.Stufe(anzahl, aktion, dauer,
-                        Karten.text(eintrag, "grund", null)));
-            } catch (IllegalArgumentException e) {
-                LOG.warn("chatfilter.staffel[{}] ungültig. Bisherige Staffel bleibt erhalten. {}",
-                        i + 1, e instanceof NumberFormatException ? "anzahl muss eine gültige Ganzzahl sein." : e.getMessage());
-                return;
-            }
-        }
-        ergebnis.sort(java.util.Comparator.comparingInt(ChatfilterStaffelService.Stufe::anzahl));
-        chatfilterStaffel = ergebnis.stream().distinct().toList();
-    }
-
     @Override
     public String praefix() {
         String wert = Karten.text(konfiguration, "prefix", null);
@@ -565,110 +369,7 @@ public final class VelocityKonfiguration implements Konfiguration {
 
     @Override
     public String nachricht(String schluessel) {
-        Map<String, Object> messages = abschnitt("messages");
-        if (!messages.containsKey(schluessel)) {
-            String eingebaut = eingebauteNachricht(schluessel);
-            if (eingebaut != null) {
-                LOG.debug("messages-Key '{}' fehlt in config/messages.yml, nutze eingebauten Standard.", schluessel);
-                return eingebaut;
-            }
-            LOG.warn("Fehlender messages-Key '{}' in config/messages.yml, nutze Fallback-Text.", schluessel);
-            return STANDARD_NACHRICHT;
-        }
-        Object roh = messages.get(schluessel);
-        if (roh == null) {
-            String eingebaut = eingebauteNachricht(schluessel);
-            return eingebaut != null ? eingebaut : STANDARD_NACHRICHT;
-        }
-        String wert = String.valueOf(roh);
-        if (wert.isBlank()) {
-            String eingebaut = eingebauteNachricht(schluessel);
-            return eingebaut != null ? eingebaut : STANDARD_NACHRICHT;
-        }
-        return wert;
-    }
-
-    static String eingebauteNachricht(String schluessel) {
-        if (schluessel == null) {
-            return null;
-        }
-        String ausJar = nachrichtAusJarDefault(schluessel);
-        if (ausJar != null && !ausJar.isBlank()) {
-            return ausJar;
-        }
-        return switch (schluessel) {
-            case "scope-unbekannt-warnung" ->
-                    "<yellow>Warnung: <white>%scope% <yellow>ist kein bekannter Server – die Strafe wirkt dort ggf. nirgends (Tippfehler?). Bekannt: <white>%bekannt%";
-            case "scope-abdeckend-hinweis" ->
-                    "<yellow>Hinweis: <white>%spieler% <yellow>ist in einem anderen Scope weiter aktiv (<white>%scope%<yellow>). Nutze den passenden Scope (z. B. --global), siehe /punish-status bzw. /punish-history.";
-            case "limit-unterschritten" ->
-                    "<red>Die Dauer unterschreitet das Minimum von <white>%min% Minuten<red>. Nutze für kurze Strafen einen Timeout.";
-            case "silent-ohne-recht" ->
-                    "<yellow>Silent erfordert <white>punish.allow-silent-syntax<yellow> – die Strafe wurde laut ausgeführt.";
-            case "alts-syntax" ->
-                    "<red>Verwendung: /alts <Spieler|IP> [--global|--server=NAME|--unbekannt]";
-            case "alts-kopf" ->
-                    "<yellow>Alt-Accounts für <white>%spieler% <yellow>(IP <white>%ip%<yellow>, <white>%anzahl%<yellow>)%ipstatus% <gray>(IP-Heuristik, kein Beweis)";
-            case "alts-eintrag" ->
-                    "<gray>• <white>%spieler% <gray>| zuletzt: <white>%zuletzt% <gray>| Ban: %banstatus%";
-            case "alts-ban-frei" -> "<green>kein Ban";
-            case "alts-ban-aktiv" -> "<red>aktiv [%scope%] (noch %rest%)";
-            case "alts-ip-frei" -> "";
-            case "alts-ip-gebannt" -> " <red>[IP gebannt: %scope%]";
-            case "alts-leer" ->
-                    "<green>Keine Accounts mit der IP <white>%ip% <green>gefunden.";
-            case "punish-version" ->
-                    "<gray>PunishSystem <white>%version% <gray>by <white>lightrixx";
-            case "punish-help-kopf" -> "<yellow>PunishSystem <gray>by <white>lightrixx <yellow>– Befehle:";
-            case "punish-help-eintrag" -> "<gray>• <green>/%befehl% <gray>%nutzung%";
-            case "punish-help-leer" -> "<gray>Keine Befehle für deine Rechte verfügbar.";
-            case "punish-help-fuss" ->
-                    "<gray>PunishSystem by <white>lightrixx <gray>• Tipp: <white>--global <gray>oder <white>--server=lobby <gray>anhängen, Details per TAB. <gray>Weitere Befehle: <white>/chatfilter <gray>(KI), <white>/alts <gray>(Heuristik), <white>/punish-gui<gray>.";
-            case "chatfilter-blockiert" ->
-                    "<red>Deine Nachricht wurde blockiert (Chatfilter: %quelle%).";
-            case "reload-teilweise" ->
-                    "<yellow>Die Konfiguration wurde geladen, aber Teile schlugen fehl: <white>%detail% <yellow>Details in der Konsole und /punish-diagnostics.";
-            default -> null;
-        };
-    }
-
-    private static volatile Map<String, Object> jarDefaultCache;
-
-    static String nachrichtAusJarDefault(String schluessel) {
-        try {
-            Map<String, Object> jar = jarDefaultCache;
-            if (jar == null) {
-                try (InputStream in = VelocityKonfiguration.class.getResourceAsStream("/config/messages.yml")) {
-                    if (in == null) {
-                        return null;
-                    }
-                    Object geladen = KonfigurationsDateien.safeYaml().load(in);
-                    if (!(geladen instanceof Map)) {
-                        return null;
-                    }
-                    Map<String, Object> tmp = new java.util.LinkedHashMap<>();
-                    for (Map.Entry<?, ?> e : ((Map<?, ?>) geladen).entrySet()) {
-                        if (e.getKey() != null) {
-                            tmp.put(String.valueOf(e.getKey()), e.getValue());
-                        }
-                    }
-                    jar = tmp;
-                    jarDefaultCache = tmp;
-                }
-            }
-            Object messages = jar.get("messages");
-            if (!(messages instanceof Map)) {
-                return null;
-            }
-            Object wert = ((Map<?, ?>) messages).get(schluessel);
-            if (wert == null) {
-                return null;
-            }
-            String text = String.valueOf(wert);
-            return text.isBlank() ? null : text;
-        } catch (Exception e) {
-            return null;
-        }
+        return ProxyTexte.nachricht(abschnitt("messages"), schluessel);
     }
 
     @Override
@@ -711,7 +412,7 @@ public final class VelocityKonfiguration implements Konfiguration {
             }
             LOG.warn("verstoesse.stufen.{}.dauer '{}' ist ungültig, nutze {}.",
                     effektiv.schluessel(), roh, effektiv.standardDauerText());
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.warn("verstoesse.stufen.{}.dauer '{}' ist ungültig, nutze {}.",
                     effektiv.schluessel(), roh, effektiv.standardDauerText(), e);
         }
@@ -792,22 +493,19 @@ public final class VelocityKonfiguration implements Konfiguration {
         return new LimitSnapshot(max, dauer);
     }
 
+    private long limitMinuten(String schluessel, long standard) {
+        long wert = holeLang("limits", schluessel, standard);
+        return wert <= 0 ? standard : Math.min(wert, Long.MAX_VALUE / 60000L);
+    }
+
     @Override
     public long timeoutMaxMinuten() {
-        long wert = holeLang("limits", "timeout-max-minuten", 1440L);
-        if (wert <= 0) {
-            return 1440L;
-        }
-        return Math.min(wert, Long.MAX_VALUE / 60000L);
+        return limitMinuten("timeout-max-minuten", 1440L);
     }
 
     @Override
     public long muteMaxMinuten() {
-        long wert = holeLang("limits", "mute-max-minuten", 43200L);
-        if (wert <= 0) {
-            return 43200L;
-        }
-        return Math.min(wert, Long.MAX_VALUE / 60000L);
+        return limitMinuten("mute-max-minuten", 43200L);
     }
 
     @Override
@@ -844,11 +542,7 @@ public final class VelocityKonfiguration implements Konfiguration {
 
     @Override
     public long banMaxMinuten() {
-        long wert = holeLang("limits", "ban-max-minuten", 525600L);
-        if (wert <= 0) {
-            return 525600L;
-        }
-        return Math.min(wert, Long.MAX_VALUE / 60000L);
+        return limitMinuten("ban-max-minuten", 525600L);
     }
 
     @Override
@@ -908,135 +602,45 @@ public final class VelocityKonfiguration implements Konfiguration {
     }
 
     private boolean leseBestaetigung(String schluessel) {
-        Object roh = holeRoh("bestaetigungen", schluessel);
+        return schalter("bestaetigungen", schluessel, true);
+    }
+
+    private boolean schalter(String abschnitt, String schluessel, boolean standard) {
+        Object roh = holeRoh(abschnitt, schluessel);
         if (roh instanceof Boolean bool) {
             return bool;
         }
-        if (roh == null) {
-            return true;
+        if (roh != null) {
+            LOG.warn("{}.{} ist kein Boolean. Verwende den sicheren Standard {}.", abschnitt, schluessel, standard);
         }
-        LOG.warn("bestaetigungen.{} ist kein Boolean (Wert: '{}'), erzwinge true (fail-closed). Erlaubt: true/false.",
-                schluessel, roh);
-        return true;
+        return standard;
     }
 
     @Override
     public boolean schutzFailClosed() {
-        Object roh = holeRoh("schutz", "fail-closed");
-        if (roh instanceof Boolean bool) {
-            return bool;
-        }
-        if (roh == null) {
-            return true;
-        }
-        LOG.warn("schutz.fail-closed ist kein Boolean (Wert: '{}'), erzwinge true (fail-closed).", roh);
-        return true;
+        return schalter("schutz", "fail-closed", true);
     }
 
     @Override
     public boolean selbstbestrafungErlaubt() {
-        Object roh = holeRoh("schutz", "selbstbestrafung-erlaubt");
-        if (roh instanceof Boolean bool) {
-            return bool;
-        }
-        if (roh == null) {
-            return false;
-        }
-        LOG.warn("schutz.selbstbestrafung-erlaubt ist kein Boolean (Wert: '{}'), nutze false.", roh);
-        return false;
+        return schalter("schutz", "selbstbestrafung-erlaubt", false);
     }
 
     @Override
     public boolean offlineAllowNeverSeen() {
-        Object roh = holeRoh("offline-resolution", "allow-never-seen");
-        if (roh instanceof Boolean bool) {
-            return bool;
-        }
-        if (roh == null) {
-            return false;
-        }
-        LOG.warn("offline-resolution.allow-never-seen ist kein Boolean (Wert: '{}'), nutze false.", roh);
-        return false;
-    }
-
-    private static boolean gueltigerSpeicher(Object roh) {
-        if (!(roh instanceof String text) || text.isBlank()) { return false; }
-        try {
-            SpeicherTyp.ausWertStrikt(text);
-            return true;
-        } catch (IllegalArgumentException e) {
-            return false;
-        }
+        return schalter("offline-resolution", "allow-never-seen", false);
     }
 
     public SpeicherTyp speicherTyp() {
-        Object roh = holeRoh("speicher", "typ");
-        if (roh == null) {
-            return SpeicherTyp.MYSQL;
-        }
-        if (!(roh instanceof String text)) {
-            LOG.warn("speicher.typ ist kein Text (Wert: '{}'), nutze mysql.", roh);
-            return SpeicherTyp.MYSQL;
-        }
-        SpeicherTyp typ;
-        try {
-            typ = SpeicherTyp.ausWertStrikt(text);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalStateException("speicher.typ ist ungültig: '" + text + "'", e);
-        }
-        if (typ != SpeicherTyp.MYSQL) {
-            LOG.warn("speicher.typ=yaml ist deprecated (Single-Server only). Für Netzwerke MySQL nutzen.");
-        }
-        return typ;
+        return SpeicherEinstellungen.typ(abschnitt("speicher"));
     }
 
     public boolean speicherMigration() {
-        Object roh = holeRoh("speicher", "migration-beim-start");
-        if (roh == null) {
-            return true;
-        }
-        if (roh instanceof Boolean bool) {
-            return bool;
-        }
-        String text = String.valueOf(roh).trim().toLowerCase(Locale.ROOT);
-        if (List.of("true", "yes", "on", "1").contains(text)) {
-            return true;
-        }
-        if (List.of("false", "no", "off", "0").contains(text)) {
-            return false;
-        }
-        // Ein unbekannter Wert startet keine Migration; das entspricht dem bisherigen
-        // Verhalten und verhindert einen unbeabsichtigten YAML-Import.
-        LOG.warn("speicher.migration-beim-start ist kein gültiger Boolean (Wert: '{}'), nutze false.", roh);
-        return false;
+        return SpeicherEinstellungen.migration(abschnitt("speicher"));
     }
 
     public MysqlKonfiguration mysqlKonfiguration() {
-        Map<String, Object> unter = Karten.abschnitt(abschnitt("speicher"), "mysql");
-        if (unter == null) {
-            unter = Map.of();
-        }
-        String host = Karten.text(unter, "host", "127.0.0.1");
-        long port = Karten.zahl(unter, "port", 3306L);
-        String datenbank = Karten.text(unter, "datenbank", "punishsystem");
-        String benutzer = Karten.text(unter, "benutzer", "punish");
-        Object passwortRoh = unter.get("passwort");
-        String passwort = passwortRoh == null ? "" : String.valueOf(passwortRoh);
-        Object sslRoh = unter.get("use-ssl");
-        if (sslRoh != null && !(sslRoh instanceof Boolean)) {
-            LOG.warn("speicher.mysql.use-ssl ist kein Boolean (Wert: '{}'), werte als Text aus.", sslRoh);
-        }
-        boolean useSsl = sslRoh != null && Karten.wahr(unter, "use-ssl", false);
-        long poolMax = Karten.zahl(unter, "pool-max", 10L);
-        try {
-            return new MysqlKonfiguration(host, Math.toIntExact(port), datenbank, benutzer, passwort, useSsl,
-                    Math.toIntExact(poolMax));
-        } catch (ArithmeticException e) {
-            throw new IllegalArgumentException("speicher.mysql.port oder pool-max ist außerhalb des Integer-Bereichs.", e);
-        } catch (IllegalArgumentException e) {
-            LOG.error("speicher.mysql ist ungültig: {}", e.getMessage());
-            throw e;
-        }
+        return SpeicherEinstellungen.mysql(abschnitt("speicher"));
     }
 
     @Override
@@ -1047,7 +651,7 @@ public final class VelocityKonfiguration implements Konfiguration {
         }
         try {
             return ZoneId.of(roh.trim());
-        } catch (Exception e) {
+        } catch (DateTimeException e) {
             LOG.warn("Ungültige anzeige-zone '{}', nutze Europe/Berlin.", roh);
             return ZoneId.of("Europe/Berlin");
         }
@@ -1150,7 +754,7 @@ public final class VelocityKonfiguration implements Konfiguration {
         }
         return Karten.liste(mute, "blockierte-befehle").stream()
                 .filter(e -> e != null && !String.valueOf(e).isBlank())
-                .map(e -> String.valueOf(e).trim().toLowerCase(java.util.Locale.ROOT))
+                .map(e -> String.valueOf(e).trim().toLowerCase(Locale.ROOT))
                 .map(e -> e.startsWith("/") ? e : "/" + e)
                 .distinct()
                 .toList();
@@ -1173,7 +777,7 @@ public final class VelocityKonfiguration implements Konfiguration {
         Object roh = screens.get(typ);
         if (roh == null) {
             LOG.warn("screens.{} fehlt in config/screens.yml, nutze eingebauten Fallback-Text.", typ);
-            return standardScreen(typ);
+            return ProxyTexte.standardScreen(typ);
         }
         return String.valueOf(roh);
     }
@@ -1270,28 +874,6 @@ public final class VelocityKonfiguration implements Konfiguration {
         return prefix;
     }
 
-    private String standardScreen(String typ) {
-        return switch (typ) {
-            case "bann" ->
-                    "<red>Du wurdest gebannt!<newline><newline><gray>Grund: <white>%grund%<newline><gray>Verbleibend: <white>%verbleibend%<newline><gray>Endet am: <white>%ablauf%<newline><gray>Von: <white>%ausfuehrer%";
-            case "bann-permanent" ->
-                    "<red>Du wurdest permanent gebannt!<newline><newline><gray>Grund: <white>%grund%<newline><gray>Von: <white>%ausfuehrer%";
-            case "bann-auto" ->
-                    "<red>Du wurdest automatisch gebannt (Verstoß-Limit erreicht).<newline><newline><gray>Grund: <white>%grund%<newline><gray>Verbleibend: <white>%verbleibend%<newline><gray>Endet am: <white>%ablauf%<newline><gray>Von: <white>%ausfuehrer%";
-            case "ip-bann" ->
-                    "<red>Deine IP-Adresse ist gebannt!<newline><newline><gray>Grund: <white>%grund%<newline><gray>Verbleibend: <white>%verbleibend%<newline><gray>Endet am: <white>%ablauf%<newline><gray>Von: <white>%ausfuehrer%";
-            case "timeout" ->
-                    "<yellow>Du befindest dich im Timeout.<newline><newline><gray>Grund: <white>%grund%<newline><gray>Verbleibend: <white>%verbleibend%<newline><gray>Endet am: <white>%ablauf%<newline><gray>Von: <white>%ausfuehrer%";
-            case "ip-timeout" ->
-                    "<yellow>Deine IP-Adresse befindet sich im Timeout.<newline><newline><gray>Grund: <white>%grund%<newline><gray>Verbleibend: <white>%verbleibend%<newline><gray>Endet am: <white>%ablauf%<newline><gray>Von: <white>%ausfuehrer%";
-            case "kick" ->
-                    "<red>Du wurdest vom Server gekickt!<newline><newline><gray>Grund: <white>%grund%<newline><gray>Von: <white>%ausfuehrer%";
-            case "ip-kick" ->
-                    "<red>Deine IP-Adresse wurde vom Server gekickt!<newline><newline><gray>Grund: <white>%grund%<newline><gray>Von: <white>%ausfuehrer%";
-            default -> "<red>Zugriff verweigert.";
-        };
-    }
-
     @Override
     public String serverName() {
         Map<String, Object> netzwerk = abschnitt("netzwerk");
@@ -1308,38 +890,7 @@ public final class VelocityKonfiguration implements Konfiguration {
      * Ein globales tunnel-secret wird auf dem Proxy nicht mehr verwendet.
      */
     public Map<String, String> brueckenSecrets() {
-        try {
-            Map<String, Object> netzwerk = abschnitt("netzwerk");
-            Map<String, Object> roh = Karten.abschnitt(netzwerk, "bridge-secrets");
-            Map<String, String> ergebnis = new LinkedHashMap<>();
-            if (roh != null) {
-                for (Map.Entry<String, Object> eintrag : roh.entrySet()) {
-                    String name = ServerScope.normalisiereServerName(eintrag.getKey());
-                    if (name == null) {
-                        LOG.warn("netzwerk.bridge-secrets: ungültiger Servername '{}' ignoriert.",
-                                eintrag.getKey());
-                        continue;
-                    }
-                    String secret = eintrag.getValue() == null ? ""
-                            : String.valueOf(eintrag.getValue()).trim();
-                    if (secret.isEmpty()) {
-                        continue;
-                    }
-                    ergebnis.put(name, secret);
-                }
-            }
-            if (ergebnis.isEmpty()) {
-                String alt = Karten.text(netzwerk, "tunnel-secret", null);
-                if (alt != null && !alt.isBlank()) {
-                    LOG.warn("netzwerk.tunnel-secret wird auf dem Proxy nicht mehr verwendet. "
-                            + "Bitte netzwerk.bridge-secrets mit einem eigenen Secret je Bridge setzen.");
-                }
-            }
-            return Map.copyOf(ergebnis);
-        } catch (Exception e) {
-            LOG.warn("netzwerk.bridge-secrets konnte nicht gelesen werden.", e);
-            return Map.of();
-        }
+        return BrueckenKonfiguration.leseSecrets(abschnitt("netzwerk"));
     }
 
     public boolean direktAktiv() {
@@ -1363,15 +914,15 @@ public final class VelocityKonfiguration implements Konfiguration {
         Objects.requireNonNull(secrets, "Die Secrets dürfen nicht null sein.");
         try {
             var pfad = generalDatei.toPath();
-            String alt = java.nio.file.Files.readString(pfad);
+            String alt = Files.readString(pfad);
             String neu = ersetzeBridgeSecrets(alt, secrets);
             var fehler = new ArrayList<String>();
             var kandidat = dateien.laden(fehler);
             var speicher = Karten.abschnitt(kandidat, "speicher");
-            if (!fehler.isEmpty() || speicher == null || !gueltigerSpeicher(speicher.get("typ"))) {
+            if (!fehler.isEmpty() || speicher == null || !SpeicherEinstellungen.gueltigerTyp(speicher.get("typ"))) {
                 throw new IllegalStateException("Setup abgebrochen. Zuerst alle Konfigurationsdateien prüfen.");
             }
-            de.lightrixx.punish.storage.DateiSicherung.aktualisiereKonfiguration(pfad, alt, neu);
+            DateiSicherung.aktualisiereKonfiguration(pfad, alt, neu);
             try {
                 laden();
                 if (!letzterLadefehler.isBlank() || !brueckenSecrets().equals(secrets)) {
@@ -1379,16 +930,16 @@ public final class VelocityKonfiguration implements Konfiguration {
                 }
             } catch (RuntimeException fehlerBeimLaden) {
                 try {
-                    String aktuell = java.nio.file.Files.readString(pfad);
+                    String aktuell = Files.readString(pfad);
                     if (aktuell.equals(neu)) {
-                        de.lightrixx.punish.storage.DateiSicherung.aktualisiereKonfiguration(pfad, neu, alt);
+                        DateiSicherung.aktualisiereKonfiguration(pfad, neu, alt);
                     }
-                } catch (java.io.IOException e) {
+                } catch (IOException e) {
                     fehlerBeimLaden.addSuppressed(e);
                 }
                 throw fehlerBeimLaden;
             }
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             throw new IllegalStateException("general.yml konnte nicht geschrieben werden.", e);
         }
     }
@@ -1416,7 +967,7 @@ public final class VelocityKonfiguration implements Konfiguration {
                     normiert.add(name);
                 }
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LOG.debug("Live-Serverliste nicht verfügbar, nutze Config-Fallback.", e);
         }
         String eigener = serverName();
