@@ -23,6 +23,7 @@ import java.util.function.Function;
 public final class DirektServer implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(DirektServer.class);
     private final ServerSocket listener;
+    private final Thread annahme;
     private final ConcurrentHashMap<String, DirektVerbindung> verbunden = new ConcurrentHashMap<>();
     private final Set<Socket> sockets = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<Socket, Long> anmeldeFristen = new ConcurrentHashMap<>();
@@ -41,7 +42,7 @@ public final class DirektServer implements AutoCloseable {
             listener.close();
             throw e;
         }
-        Thread.ofVirtual().name("punish-tunnel-annehmen").start(() -> {
+        annahme = Thread.ofVirtual().name("punish-tunnel-annehmen").start(() -> {
             while (!geschlossen.get()) {
                 long jetzt = System.nanoTime();
                 anmeldeFristen.forEach((socket, frist) -> {
@@ -122,6 +123,17 @@ public final class DirektServer implements AutoCloseable {
         if (!geschlossen.compareAndSet(false, true)) { return; }
         try { listener.close(); }
         catch (IOException e) { LOG.debug("Direkttunnel-Listener schließen fehlgeschlagen.", e); }
+        // Ein blockierendes accept kann den Port bis zur Rückkehr aus dem Systemaufruf
+        // belegen. Erst danach ist auch die Menge angenommener Sockets vollständig.
+        try {
+            annahme.join(TimeUnit.SECONDS.toMillis(2));
+            if (annahme.isAlive()) {
+                LOG.warn("Die Annahme von Direkttunneln ist nach zwei Sekunden noch nicht beendet.");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOG.warn("Warten auf das Ende des Direkttunnel-Listeners unterbrochen.", e);
+        }
         verbunden.values().forEach(DirektVerbindung::close);
         verbunden.clear();
         for (Socket socket : sockets) {

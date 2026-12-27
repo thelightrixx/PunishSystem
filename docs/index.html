@@ -4350,6 +4350,7 @@ Verstöße: %punish_verstoss_punkte%</pre>
 </ul>
 <details class="cl-details" data-anchor="v4-7-1-details"><summary>Weitere Korrekturen und Änderungen für Entwickler</summary>
 <ul>
+  <li>Beim schnellen Neustart des Direkttunnels konnte der bisherige Listener den Port noch belegen. Der Proxy wartet jetzt beim Schließen auf das Ende der Verbindungsannahme.</li>
   <li>Bei einer späteren Anmeldung liest die Bridge den aktuellen Servernamen erneut. Unvollständig übertragene Textfelder führen zur Ablehnung der Anmeldung. Ältere Pakete ohne optionale Felder bleiben lesbar.</li>
   <li>Kann die Bridge die Einstellung zur Klartextübertragung nicht lesen, überträgt sie keinen Nachrichtentext. Die Statusansicht kann auch die IPv6-Adresse <code>::</code> maskieren.</li>
   <li>Der Spielercache, der Strafverlauf und die Netzwerkverarbeitung sind auf kleinere Klassen verteilt. Gemeinsame MySQL-Routinen übernehmen das Laden und Schreiben mehrerer Strafarten. Befehle und Rechte bleiben gleich.</li>

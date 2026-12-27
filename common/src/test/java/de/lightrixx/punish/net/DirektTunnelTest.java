@@ -34,6 +34,18 @@ class DirektTunnelTest {
             }
         } finally { server.close(); }
     }
+    @Test
+    void portIstNachDemSchliessenAuchOhneAnmeldungSofortWiederVerwendbar() throws Exception {
+        int port = 0;
+        for (int i = 0; i < 20; i++) {
+            try (var server = new DirektServer("127.0.0.1", port, 1, name -> null,
+                    (name, paket) -> fail("Keine Anmeldung erwartet"), name -> fail())) {
+                if (port == 0) { port = server.port(); }
+                assertEquals(port, server.port());
+            }
+        }
+    }
+
     @Test void falschesSecretErhaeltKeinenZugang() throws Exception {
         var zugang = new LinkedBlockingQueue<String>();
         try (var server = new DirektServer("127.0.0.1", 0, 2, name -> TunnelSitzungTest.sitzung(true),
