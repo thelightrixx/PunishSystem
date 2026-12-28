@@ -76,7 +76,7 @@ SOFTWARE.
 
   --mc-bg:#0b0e13;
 
-  --sidebar-w:272px; --toc-w:252px; --header-h:60px;
+  --sidebar-w:272px; --toc-w:252px; --bar-h:60px; --notice-h:0px; --header-h:calc(var(--bar-h) + var(--notice-h));
   --font:'Inter',system-ui,'Segoe UI',sans-serif;
   --display:var(--font);
   --mono:'JetBrains Mono',ui-monospace,'SF Mono',SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace;
@@ -131,7 +131,11 @@ hr{border:0;border-top:1px solid var(--line);margin:40px 0}
 kbd{font:500 11.5px/1 var(--mono);border:1px solid var(--line-2);border-bottom-width:2px;border-radius:5px;padding:3px 6px;background:var(--surface);color:var(--text-2)}
 
 /* ---------- Kopfzeile ---------- */
-.header{position:fixed;inset:0 0 auto 0;height:var(--header-h);background:var(--chrome);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--chrome-line);display:flex;align-items:center;gap:14px;padding:0 20px;z-index:50;color:var(--chrome-text)}
+html{scroll-padding-top:var(--notice-h)}
+.release-notice{position:fixed;inset:0 0 auto;z-index:51;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 12px;padding:7px 14px;background:var(--accent-soft);color:var(--accent-ink);font:500 14px/1.4 var(--display);text-align:center;text-decoration:none;overflow-wrap:anywhere}
+.release-notice strong{background:var(--accent-ink);color:var(--accent-soft);border-radius:var(--r-pill);padding:2px 10px}
+.release-notice:hover span{text-decoration:underline}
+.header{position:fixed;inset:var(--notice-h) 0 auto 0;height:var(--bar-h);background:var(--chrome);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--chrome-line);display:flex;align-items:center;gap:14px;padding:0 20px;z-index:50;color:var(--chrome-text)}
 .brand{display:flex;align-items:center;gap:11px;color:var(--chrome-hi);background:none;border:0;padding:4px 6px 4px 0;border-radius:var(--r-m);font:700 17px/1 var(--display);letter-spacing:-.02em}
 .brand .mark{display:block;width:28px;height:28px;flex:none}
 .brand .mark>rect:first-child{fill:var(--accent)}
@@ -560,7 +564,7 @@ details>div{padding:14px 18px 2px}
   main{padding-inline:40px}
 }
 @media (max-width:860px){
-  :root{--header-h:56px}
+  :root{--bar-h:56px}
   .menu-btn{display:inline-grid}
   .sidebar-grip{display:none}
   body:not(.nav-open) .sidebar{visibility:hidden}
@@ -606,7 +610,7 @@ details>div{padding:14px 18px 2px}
 
 /* ---------- Druck ---------- */
 @media print{
-  .header,.sidebar,.sidebar-grip,.overlay,.toc,.page-toc,.pager,.copy,.wk,.scrim,#progress,.hero-actions,.command-tools,#commandEmpty,#changelogEmpty,.hash{display:none!important}
+  .release-notice,.header,.sidebar,.sidebar-grip,.overlay,.toc,.page-toc,.pager,.copy,.wk,.scrim,#progress,.hero-actions,.command-tools,#commandEmpty,#changelogEmpty,.hash{display:none!important}
   .card,.cmd-card{box-shadow:none}
   .shell{display:block;padding:0}
   main{padding:0}
@@ -4340,7 +4344,7 @@ Verstöße: %punish_verstoss_punkte%</pre>
   <h1>Changelog</h1>
 <div class="command-tools" role="search" aria-label="Versionen filtern"><label for="changelogFilter">Versionen filtern</label><div class="command-filter-row"><input id="changelogFilter" type="search" placeholder="Version, Stichwort oder Kategorie" autocomplete="off" spellcheck="false" aria-controls="changelogVersions" aria-describedby="changelogFilterHint"><button type="button" id="changelogReset">Zurücksetzen</button></div><p id="changelogFilterHint">Mehrere Begriffe grenzen die Treffer ein.</p><p id="changelogCount" role="status"></p></div><p id="changelogEmpty" class="empty" hidden>Keine passenden Treffer. Filter zurücksetzen.</p>
 <h2 class="cl-entry" data-anchor="v4-7-1" data-cats="netzwerk stabilitaet sicherheit speicher chatfilter"><span class="cl-ver">v4.7.1</span> <span class="cl-title">Fehlerbehebungen bei Bridge-Anmeldung und Sperrprüfung, neue MySQL-Tests</span></h2>
-<p><time datetime="2026-12-27">27.12.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.1" target="_blank" rel="noopener">Release und Downloads</a></p>
+<p><time datetime="2026-12-27" data-published-at="2026-12-27T14:14:05Z">27.12.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.1" target="_blank" rel="noopener">Release und Downloads</a></p>
 <ul class="cl-highlights">
   <li>v4.7.1 behebt Fehler bei der Anmeldung von Bridges und der Prüfung von Sperren. Konnte Velocity den registrierten Servernamen nicht liefern, konnte die Bridge bisher mit ihrem selbst gemeldeten Namen weiterarbeiten. Der Proxy weist solche Anmeldungen jetzt ab.</li>
   <li>Kann der Proxy beim Login die Spielerdaten oder beim Serverwechsel den Zielserver nicht lesen, greift jetzt auch dort <code>schutz.fail-closed</code>. Mit dem Standardwert <code>true</code> verweigert der Proxy den betroffenen Zugang.</li>
@@ -5711,7 +5715,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     var isChangelog = p.id === 'changelog';
     var html = '';
     $$('[data-anchor]', p.el).forEach(function (el) {
-      if (el.hidden) return;
+      if (el.closest('[hidden]')) return;
       var tag = el.tagName;
       var isCard = el.classList.contains('cmd-card');
       var isDetail = tag === 'DETAILS';
@@ -5722,7 +5726,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       var a = el.getAttribute('data-anchor');
       if (isChangelog) {
         if (tag === 'H3') {
-          var parent = el.previousElementSibling;
+          var parent = (el.closest('.cl-archiv') || el).previousElementSibling;
           while (parent && parent.tagName !== 'H2') parent = parent.previousElementSibling;
           var parentText = parent ? h2Title(parent) : '';
           var parentVer = parentText.match(/^v\d+\.\d+\.\d+/);
@@ -5807,6 +5811,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         active = tocItems[tocItems.length - 1];
       } else {
         for (var i = 0; i < tocItems.length; i++) {
+          if (!tocItems[i].el.getClientRects().length) continue;
           if (tocItems[i].el.getBoundingClientRect().top <= line) active = tocItems[i]; else break;
         }
       }
@@ -5862,11 +5867,19 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   function goAnchor(p, anchor, toTop) {
     var target = anchor ? findAnchor(p.el, anchor) : null;
     lockAnchor = null;
+    if (p.id === 'changelog' && !$('#changelogFilter').value.trim() && changelogCat === 'alle') {
+      changelogEntries.forEach(function (entry, index) {
+        entry.archive.open = index === 0;
+      });
+    }
     if (target) {
       if (p.id === 'changelog' && target.closest('[hidden]')) {
         changelogCat = 'alle';
         $('#changelogFilter').value = '';
         $('#changelogFilter').dispatchEvent(new Event('input'));
+      }
+      if (target.classList.contains('cl-entry')) {
+        changelogEntries.find(function (entry) { return entry.nodes[0] === target; }).archive.open = true;
       }
       for (var panel = target.closest('details'); panel; panel = panel.parentElement.closest('details')) {
         panel.open = true;
@@ -6119,7 +6132,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           var panel = e.panels.find(function (item) {
             return terms.some(function (k) { return item.text.indexOf(k) >= 0; });
           });
-          if (panel) anchor = panel.anchor;
+          if (panel && panel.anchor) anchor = panel.anchor;
         }
         var href = '#/' + e.page.id + (anchor ? '/' + anchor : '');
         var top = e.kind === 'page' ? e.page.group : e.page.title;
@@ -6232,6 +6245,22 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     for (var node = heading.nextElementSibling; node && node.tagName !== 'H2' && !node.classList.contains('pager'); node = node.nextElementSibling) {
       nodes.push(node);
     }
+    // Frühere Handbücher haben nur einen Teil der Versionen ins Archiv eingeklappt.
+    var archive = nodes.find(function (el) { return el.classList.contains('cl-archiv'); });
+    if (!archive) {
+      archive = document.createElement('details');
+      archive.className = 'cl-details cl-archiv';
+      archive.innerHTML = '<summary>Änderungen</summary>';
+      nodes[1].after(archive);
+    }
+    nodes.slice(2).reverse().forEach(function (el) {
+      if (el !== archive) archive.firstElementChild.after(el);
+    });
+    nodes = [heading, nodes[1], archive];
+    archive.open = heading.matches('h2:first-of-type');
+    var summary = $('summary', archive);
+    summary.textContent = 'Änderungen';
+    summary.setAttribute('aria-label', 'Änderungen in ' + h2Title(heading));
     var details = [];
     nodes.forEach(function (node) {
       if (!node.classList.contains('cl-details')) return;
@@ -6248,12 +6277,67 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     }).join(' ') + labels, true);
     return {
       nodes: nodes,
+      archive: archive,
       details: details,
       cats: cats,
       text: searchText(nodes.map(plain).join(' ') + labels, true),
       summaryText: summaryText
     };
   });
+  (function () {
+    if (!changelogEntries.length) return;
+    var heading = changelogEntries[0].nodes[0];
+    var meta = heading.nextElementSibling;
+    var date = $('time', meta);
+    var version = $('.cl-ver', heading);
+    var title = $('.cl-title', heading);
+    if (!date || !version || !title) return;
+    var day = 86400000;
+    function announce(timestamp) {
+      var start = Date.parse(timestamp);
+      var remaining = start + day - Date.now();
+      if (!(remaining > 0 && remaining <= day)) return;
+      var badge = document.createElement('a');
+      badge.className = 'release-notice';
+      badge.href = '#/changelog/' + heading.dataset.anchor;
+      badge.addEventListener('click', function (event) {
+        if (badge.hash !== location.hash || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        route();
+      });
+      badge.innerHTML = '<strong></strong><span></span>';
+      $('strong', badge).textContent = version.textContent.trim() + ' veröffentlicht';
+      $('span', badge).textContent = title.textContent.trim();
+      $('.header').before(badge);
+      function resize() {
+        document.documentElement.style.setProperty('--notice-h', badge.offsetHeight + 'px');
+      }
+      resize();
+      var observer = new ResizeObserver(resize);
+      observer.observe(badge);
+      function expire() {
+        if (Date.now() < start + day) return;
+        observer.disconnect();
+        badge.remove();
+        document.documentElement.style.removeProperty('--notice-h');
+        document.removeEventListener('visibilitychange', expire);
+      }
+      document.addEventListener('visibilitychange', expire);
+      setTimeout(expire, remaining);
+    }
+    if (date.dataset.publishedAt) return announce(date.dataset.publishedAt);
+    // Das Handbuch geht vor dem Release online. Das Kalenderdatum allein belegt keine Freigabe.
+    if (location.protocol === 'file:') return;
+    var link = $('a[href^="https://github.com/"]', meta);
+    var repo = link && link.pathname.match(/^\/([^/]+\/[^/]+)\/releases\/tag\//);
+    if (!repo) return;
+    fetch('https://api.github.com/repos/' + repo[1] + '/releases/tags/' + encodeURIComponent(version.textContent.trim()))
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .then(function (release) {
+        if (release && !release.draft && !release.prerelease) announce(release.published_at);
+      })
+      .catch(function (error) { console.warn('Veröffentlichungszeit nicht abrufbar', error); });
+  })();
   (function () {
     var field = $('#changelogFilter');
     if (!field) return;
