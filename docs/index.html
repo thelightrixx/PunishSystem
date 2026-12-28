@@ -132,8 +132,9 @@ kbd{font:500 11.5px/1 var(--mono);border:1px solid var(--line-2);border-bottom-w
 
 /* ---------- Kopfzeile ---------- */
 html{scroll-padding-top:var(--notice-h)}
-.release-notice{position:fixed;inset:0 0 auto;z-index:51;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 12px;padding:7px 14px;background:var(--accent-soft);color:var(--accent-ink);font:500 14px/1.4 var(--display);text-align:center;text-decoration:none;overflow-wrap:anywhere}
-.release-notice strong{background:var(--accent-ink);color:var(--accent-soft);border-radius:var(--r-pill);padding:2px 10px}
+.release-notice{position:fixed;inset:0 0 auto;z-index:51;display:flex;align-items:center;justify-content:center;gap:16px;padding:13px 24px;background:var(--accent-soft);color:var(--accent-ink);font:500 14px/20px var(--display);text-decoration:none;overflow-wrap:anywhere}
+.release-notice strong{flex:none;background:var(--accent-ink);color:var(--accent-soft);border-radius:var(--r-pill);padding:4px 12px}
+.release-notice::after{content:"";flex:none;width:8px;height:8px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg)}
 .release-notice:hover span{text-decoration:underline}
 .header{position:fixed;inset:var(--notice-h) 0 auto 0;height:var(--bar-h);background:var(--chrome);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--chrome-line);display:flex;align-items:center;gap:14px;padding:0 20px;z-index:50;color:var(--chrome-text)}
 .brand{display:flex;align-items:center;gap:11px;color:var(--chrome-hi);background:none;border:0;padding:4px 6px 4px 0;border-radius:var(--r-m);font:700 17px/1 var(--display);letter-spacing:-.02em}
@@ -151,7 +152,7 @@ html{scroll-padding-top:var(--notice-h)}
 .icon-btn:hover{background:var(--chrome-hover);color:var(--chrome-hi)}
 .icon-btn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .menu-btn{display:none}
-#progress{position:fixed;top:0;left:0;height:2px;width:0;background:var(--accent);z-index:99;pointer-events:none}
+#progress{position:fixed;top:var(--notice-h);left:0;height:2px;width:0;background:var(--accent);z-index:99;pointer-events:none}
 
 /* ---------- Layout ---------- */
 .sidebar-grip{user-select:none;position:fixed;inset:var(--header-h) auto 0 var(--sidebar-w);transform:translateX(-50%);z-index:12;width:12px;cursor:col-resize;touch-action:none;display:grid;place-items:center}
@@ -565,6 +566,11 @@ details>div{padding:14px 18px 2px}
 }
 @media (max-width:860px){
   :root{--bar-h:56px}
+  .release-notice{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 14px;padding:11px 20px;font-size:13px;line-height:18px}
+  .release-notice strong{display:flex;align-items:center;gap:7px;background:none;color:inherit;padding:0}
+  .release-notice strong::before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+  .release-notice span{color:var(--text);text-wrap:pretty}
+  .release-notice::after{grid-column:2;grid-row:1/3}
   .menu-btn{display:inline-grid}
   .sidebar-grip{display:none}
   body:not(.nav-open) .sidebar{visibility:hidden}
@@ -6310,7 +6316,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       $('span', badge).textContent = title.textContent.trim();
       $('.header').before(badge);
       function resize() {
-        document.documentElement.style.setProperty('--notice-h', badge.offsetHeight + 'px');
+        document.documentElement.style.setProperty('--notice-h', badge.getBoundingClientRect().height + 'px');
       }
       resize();
       var observer = new ResizeObserver(resize);

@@ -31,9 +31,9 @@
     "scripts/templates/UpdateDatei.java.template": "bcf2ee8eb2b2d09e64b71304e26cd01de96d7deebe9e0db92a23e21bf0447c6e",
     "scripts/templates/UpdateReloadTest.java.template": "a846301e4702143fd051d6a7ebfce380f42ff286be173f01c1d631e5c6fd5f17"
   },
-  "handbookCss": "ea7fd0bb36ce84116bb1555af072e5b093776d55fd9915b135e1fa9d10c4a62e",
+  "handbookCss": "c905eba8a36b6609235a821e8d119eb6470f6fc0ed5a8b35d54b94caac255499",
   "handbookBoot": "fb715aea6db8b85cd11d0dd3519be566cacaed820ce455f44d1799b771e75a76",
-  "handbookEngine": "e5d6d97c87a4fef4e825d79c011b85d687c099bf60d3d00028094c5d9bafa2ba",
+  "handbookEngine": "60b787bd9ff80f6d312351fbb79996eb6baab3f3bc9dbdac4baec98f6938153b",
   "handbookFragments": {
     "navigation-help": "b537f79c816a2c60c6f047983210b7ddc8e426a0f4be0e5394a518459990709d",
     "offline-help": "d1821f9a41a9bdec55ed0d8a40fae20646f5b7b2c6c7ff30376d12a45f542050",
