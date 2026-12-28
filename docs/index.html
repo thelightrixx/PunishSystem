@@ -6333,8 +6333,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     if (date.dataset.publishedAt) return announce(date.dataset.publishedAt);
     // Das Handbuch geht vor dem Release online. Das Kalenderdatum allein belegt keine Freigabe.
     if (location.protocol === 'file:') return;
-    var link = $('a[href^="https://github.com/"]', meta);
-    var repo = link && link.pathname.match(/^\/([^/]+\/[^/]+)\/releases\/tag\//);
+    var link = $('a[href^="https://github.com/"][href*="/releases/tag/"]', meta)
+      || $('a[href^="https://github.com/"][href$="/releases"]');
+    var repo = link && link.pathname.match(/^\/([^/]+\/[^/]+)\/releases(?:\/|$)/);
     if (!repo) return;
     fetch('https://api.github.com/repos/' + repo[1] + '/releases/tags/' + encodeURIComponent(version.textContent.trim()))
       .then(function (response) { return response.ok ? response.json() : null; })
