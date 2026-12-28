@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+from project_tools import module_paths
 from documentation import check_structure, fragments
 from command_standard import check as check_commands
 
@@ -38,7 +39,8 @@ def check(root=ROOT):
         errors.append("Gemeinsame README-Texte weichen von der Vorlage ab.")
     check_structure(root, handbook)
     check_commands(root)
-    for source in root.glob("*/src/*/java/**/*.java"):
+    sources = (source for path in module_paths(root).values() for source in (root / path).glob("src/*/java/**/*.java"))
+    for source in sources:
         text = source.read_text(encoding="utf-8")
         for number, line in enumerate(text.splitlines(), start=1):
             if line.endswith((" ", "\t")) or line.startswith("\t"):

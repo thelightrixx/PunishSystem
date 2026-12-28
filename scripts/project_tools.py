@@ -291,8 +291,8 @@ def check_versions(root: Path = ROOT, tag: str | None = None) -> str:
         raise ValueError("Diese Version wurde zurückgezogen und darf nicht erneut veröffentlicht werden: " + current)
     if tag is not None and tag != current:
         raise ValueError(f"Tag {tag} passt nicht zur Projektversion {current}.")
-    modules = module_names(root)
-    for module in modules:
+    modules = module_paths(root)
+    for module in modules.values():
         pom = ET.parse(root / module / "pom.xml")
         if pom.findtext("m:parent/m:version", namespaces=NS) != current:
             raise ValueError("Abweichende Parent-Version in " + module)
@@ -327,21 +327,23 @@ def check_versions(root: Path = ROOT, tag: str | None = None) -> str:
     return current
 
 
-def module_names(root: Path) -> list[str]:
-    modules = [m.text or "" for m in ET.parse(root / "pom.xml").findall("m:modules/m:module", NS)]
-    if len(modules) != len(set(modules)) or any(not re.fullmatch(r"[a-z][a-z0-9.-]*", m) for m in modules):
-        raise ValueError("Ungültige oder doppelte Modulpfade in pom.xml.")
-    for module in modules:
-        path = root / module
-        if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
-            raise ValueError("Ein Modul zeigt aus dem Projekt heraus: " + module)
-    return modules
+def module_paths(root: Path) -> dict[str, str]:
+    """Ordnet stabile Modulnamen den Maven-Pfaden der jeweiligen Projektvorlage zu."""
+    paths = {}
+    for entry in ET.parse(root / "pom.xml").findall("m:modules/m:module", NS):
+        relative = entry.text or ""
+        name = relative.removeprefix("modules/")
+        if not re.fullmatch(r"[a-z][a-z0-9.-]*", name) or name in paths:
+            raise ValueError("Ungültige oder doppelte Modulpfade in pom.xml.")
+        project_path(root, relative)
+        paths[name] = relative
+    return paths
 
 
 def jar_path(root: Path, artifact: dict, current: str) -> Path:
     name = config(root)["name"]
     module = artifact["module"]
-    return root / module / "target" / f"{name}-{current}-{module}.jar"
+    return root / module_paths(root)[module] / "target" / f"{name}-{current}-{module}.jar"
 
 
 def check_jar(path: Path, artifact: dict, current: str, settings: dict) -> dict:
@@ -569,7 +571,7 @@ def write_sources(path: Path, root: Path, current: str, name: str, files: dict[s
                                    date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.create_system = 3
-            info.external_attr = (0o100755 if relative == "mvnw" else 0o100644) << 16
+            info.external_attr = (0o100755 if relative == "scripts/mvnw" else 0o100644) << 16
             archive.writestr(info, content)
 
 
@@ -583,9 +585,8 @@ def git_output(root: Path, *args: str, data: bytes | None = None) -> bytes:
 
 
 def source_filter(root: Path, entries: list[str]) -> list[str]:
-    root_files = {"pom.xml", "README.md", "LICENSE", "THIRD_PARTY.md", "build_all_jars.bat", "mvnw", "mvnw.cmd",
-                  ".editorconfig", ".gitattributes", ".gitignore"}
-    allowed = {".mvn", ".github", "scripts", "docs", *module_names(root)}
+    root_files = {"pom.xml", "README.md", "LICENSE", "THIRD_PARTY.md", ".gitattributes", ".gitignore"}
+    allowed = (".mvn/", ".github/", "scripts/", "docs/", *(path + "/" for path in module_paths(root).values()))
     excluded = {"target", "dist", "__pycache__", "node_modules", "test-server", ".tools",
                 ".git", ".secrets", ".idea", ".vscode", ".agents", ".codex", ".aws"}
     included = []
@@ -593,7 +594,7 @@ def source_filter(root: Path, entries: list[str]) -> list[str]:
         parts = entry.split("/")
         if len(parts) == 1 and entry in root_files:
             included.append(entry)
-        if (len(parts) > 1 and parts[0] in allowed and not (excluded & set(parts[:-1]))
+        if (len(parts) > 1 and entry.startswith(allowed) and not (excluded & set(parts[:-1]))
                 and parts[-1] != "AGENTS.md" and not parts[-1].startswith(".env")
                 and Path(parts[-1]).suffix not in {".log", ".tmp", ".bak", ".pyc"}):
             included.append(entry)
@@ -679,7 +680,8 @@ def set_version(root: Path, target: str | None = None, increment: str | None = N
         raise ValueError("Die Version muss vMajor.Minor.Patch entsprechen.")
     if target in retired:
         raise ValueError("Eine zurückgezogene Version darf nicht erneut verwendet werden: " + target)
-    paths = [root / "pom.xml"] + [root / module / "pom.xml" for module in module_names(root)]
+    modules = module_paths(root)
+    paths = [root / "pom.xml"] + [root / module / "pom.xml" for module in modules.values()]
     updates = {}
     for path in paths:
         text = path.read_text(encoding="utf-8-sig")
@@ -687,8 +689,8 @@ def set_version(root: Path, target: str | None = None, increment: str | None = N
         if not pattern.search(text):
             raise ValueError("Versionsangabe fehlt in " + str(path))
         updates[path] = pattern.sub("<version>" + target + "</version>", text, count=1)
-    velocity = root / "velocity/src/main/java/de/lightrixx/punish/velocity/PunishVelocity.java"
-    if velocity.exists():
+    if "velocity" in modules:
+        velocity = root / modules["velocity"] / "src/main/java/de/lightrixx/punish/velocity/PunishVelocity.java"
         text = velocity.read_text(encoding="utf-8-sig")
         if text.count('version = "' + old + '"') != 1:
             raise ValueError("Die Velocity-Annotation passt nicht zur bisherigen Projektversion.")

@@ -2768,7 +2768,7 @@ vorschlaege:
   <h2 data-anchor="standarddatei">Vollständige Standarddatei</h2>
   <p>Hier steht die mitgelieferte <code>general.yml</code> für Velocity einschließlich der Kommentare. Vergleiche einzelne Werte mit deiner Datei. Behalte deine Zugangsdaten und Tunnel-Schlüssel.</p>
   <details data-anchor="vollstaendige-standardwerte-der-proxy-general-yml"><summary>Vollständige Standardwerte der Proxy-general.yml</summary><div>
-  <pre data-lang="yaml" data-source="velocity/src/main/resources/config/general.yml"># =========================================================
+  <pre data-lang="yaml" data-source="modules/velocity/src/main/resources/config/general.yml"># =========================================================
 # PunishSystem - Allgemeine Konfiguration (general.yml, Velocity)
 # =========================================================
 # Entwickelt von: lightrixx
@@ -3487,7 +3487,7 @@ defaults:
   </table></div>
   <p>Die Zuordnung auf dem Proxy lautet <code>netzwerk.bridge-secrets.&lt;Servername&gt;</code>. Diese Secrets werden nicht als allgemeine Textkonfiguration an alle Backends verteilt. Für weitere Werte siehe <a href="#/config-gui">gui.yml</a> und <a href="#/config-chatfilter">chatfilter.yml</a>.</p>
   <h2 data-anchor="standarddatei">Mitgelieferte Bridge-general.yml</h2>
-  <pre data-lang="yaml" data-source="bridge/src/main/resources/config/general.yml"># =========================================================
+  <pre data-lang="yaml" data-source="modules/bridge/src/main/resources/config/general.yml"># =========================================================
 # PunishSystemBridge - Allgemeine Konfiguration (general.yml)
 # =========================================================
 # Entwickelt von: lightrixx
@@ -3696,7 +3696,7 @@ rang-gewicht:
   <p>Im normalen Betrieb kommen befehlsspezifische Gründe und Dauern aus <code>vorschlaege</code> der Proxy-<code>general.yml</code>. Ohne eigene Liste greifen die allgemeinen <code>tab</code>-Listen. <code>gui.yml</code> hält die Ausweichwerte bereit. Eine frei gewählte oder vorgeschlagene Dauer muss trotzdem die <a href="#/dauer">Dauerregeln</a> erfüllen.</p>
   <p>Die GUI wartet bei einer Proxy-Anfrage bis zu vier Sekunden. Erfolgreiche Katalogantworten hält sie fünf Minuten im Cache. Ein Fallback ersetzt weder eine erfolgreiche Rechteprüfung noch die Ausführung auf dem Proxy. Wenn Vorschläge fehlen, zunächst Verbindung und Sync prüfen.</p>
   <h2 data-anchor="standard">Standarddatei</h2>
-  <pre data-lang="yaml" data-source="velocity/src/main/resources/config/gui.yml"># =========================================================
+  <pre data-lang="yaml" data-source="modules/velocity/src/main/resources/config/gui.yml"># =========================================================
 # PunishSystem - PunishGUI (gui.yml, Velocity/Proxy-Master)
 # =========================================================
 # Diese Datei wird per Text-Sync an alle Bridges verteilt (Proxy-only).
@@ -3990,7 +3990,7 @@ gratis vip rank</pre>
   <p><code>/chatfilter on</code> und <code>off</code> sowie <code>ai_on</code> und <code>ai_off</code> werden lokal als <code>chatfilter.laufzeit-filter</code> und <code>chatfilter.laufzeit-ki</code> gespeichert. Diese optionalen booleschen Übersteuerungen haben Vorrang und bleiben über Reloads und Neustarts erhalten. Sie gehören nicht zu den mitgelieferten Standardwerten.</p>
   <p>Wenn der Proxy den Filter einschaltet, ein Backend aber weiterhin nichts blockiert, dessen Laufzeitzustand und Bypass-Recht prüfen. Das Deaktivieren der KI lässt die Wortliste weiterlaufen. <code>/chatfilter sync</code> braucht das separate Recht <code>punish.chatfilter.sync</code>.</p>
   <h2 data-anchor="standard">Lokale Standarddatei</h2>
-  <pre data-lang="yaml" data-source="bridge/src/main/resources/config/chatfilter.yml"># =========================================================
+  <pre data-lang="yaml" data-source="modules/bridge/src/main/resources/config/chatfilter.yml"># =========================================================
 # PunishSystemBridge - KI-Chatfilter (chatfilter.yml)
 # =========================================================
 # Ordner: plugins/PunishSystemBridge/config/

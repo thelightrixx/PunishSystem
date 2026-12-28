@@ -52,13 +52,15 @@ Direkt zu den [ersten Schritten](docs/index.html#/schnellstart), [Befehlen](docs
 
 ## Download und eigener Build
 
+Die Java-Module liegen unter [modules/](modules/). [common](modules/common/) enthält die gemeinsame Logik, [velocity](modules/velocity/) den Proxy und [bridge](modules/bridge/) die Backend-Anbindung. [bridge-1.21](modules/bridge-1.21/) übernimmt die gemeinsamen Bridge-Quellen für Paper 1.21. Führe die Build-Befehle im Hauptverzeichnis aus.
+
 Im [Release v4.7.1](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.1) findest du die JARs und `SHA256SUMS.txt`. Prüfe den Hash der gewählten Datei vor der Installation.
 
 <!-- SHARED:readme-build -->
-Zum Bauen brauchst du JDK 25 oder neuer und Python ab 3.10. Unter Windows führt `build_all_jars.bat nobump ci` alle Prüfungen aus und stellt die Ergebnisse in `dist/` bereit. Unter Linux und macOS baust und testest du mit `./mvnw clean verify`, unter Windows auch mit `.\mvnw.cmd clean verify`. Der Wrapper lädt die festgelegte Maven-Version beim ersten Aufruf und prüft das Archiv. Ein Build erhöht keine Versionsnummer.
+Zum Bauen brauchst du JDK 25 oder neuer und Python ab 3.10. Unter Windows führt `.\scripts\build_all_jars.bat nobump ci` alle Prüfungen aus und stellt die Ergebnisse in `dist/` bereit. Unter Linux und macOS baust und testest du mit `./scripts/mvnw clean verify`, unter Windows auch mit `.\scripts\mvnw.cmd clean verify`. Der Wrapper lädt die festgelegte Maven-Version beim ersten Aufruf und prüft das Archiv. Ein Build erhöht keine Versionsnummer.
 <!-- /SHARED:readme-build -->
 
-Mit `./mvnw -Pcoverage clean verify` oder unter Windows mit `.\scripts\build.ps1 -Coverage` prüfst du zusätzlich PMD sowie Mindestwerte für Zeilen- und Zweigabdeckung pro Modul. Die Berichte liegen unter `<Modul>/target/site/jacoco/` und `<Modul>/target/pmd.xml`.
+Mit `./scripts/mvnw -Pcoverage clean verify` oder unter Windows mit `.\scripts\build.ps1 -Coverage` prüfst du zusätzlich PMD sowie Mindestwerte für Zeilen- und Zweigabdeckung pro Modul. Die Berichte liegen unter `modules/<Modul>/target/site/jacoco/` und `modules/<Modul>/target/pmd.xml`.
 
 Die Linux-CI startet MySQL 8.4 in einem eigenen Container und prüft unter anderem die Migration, Verbindungsabbrüche und fehlende Rechte. Für einen lokalen Lauf mit Docker, Bash, Python, OpenSSL, curl und sha256sum verwende `RUNNER_TEMP="$(mktemp -d)" bash scripts/mysql-ci.sh`. **Die Datenbanktests leeren Tabellen.** Verwende für eigene Tests mit `PUNISH_IT_*` nur eine leere, isolierte Testdatenbank.
 

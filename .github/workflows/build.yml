@@ -48,9 +48,9 @@ jobs:
           if [[ "$RUNNER_OS" == Linux && "$(python -c 'import json; print(json.load(open("scripts/project.json"))["name"])')" == PunishSystem ]]; then
             bash scripts/mysql-ci.sh 2>&1 | tee mvn.log
           elif [[ "$RUNNER_OS" == Windows ]]; then
-            ./mvnw.cmd -B -ntp clean verify 2>&1 | tee mvn.log
+            ./scripts/mvnw.cmd -B -ntp clean verify 2>&1 | tee mvn.log
           else
-            bash mvnw -B -ntp clean verify 2>&1 | tee mvn.log
+            bash scripts/mvnw -B -ntp clean verify 2>&1 | tee mvn.log
           fi
       - name: Testabdeckung und statische Analyse sichern
         if: runner.os == 'Linux' && hashFiles('scripts/mysql-ci.sh') != ''

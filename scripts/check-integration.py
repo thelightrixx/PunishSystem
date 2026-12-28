@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def pruefe(modul, klasse):
-    berichte = ROOT / modul / "target/surefire-reports"
+    berichte = ROOT / "modules" / modul / "target/surefire-reports"
     (datei,) = berichte.glob(f"TEST-*.{klasse}.xml")
     suite = ElementTree.parse(datei).getroot()
     faelle = suite.findall("testcase")

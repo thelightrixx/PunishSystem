@@ -47,7 +47,7 @@ class LocalToolsTest(unittest.TestCase):
             '@echo off\r\n"%ComSpec%" /d /u /c cd > "%U2W_START_LOG%"\r\nexit /b 17\r\n',
             encoding="ascii", newline="")
         (self.root / "pom.xml").write_text("<project><version>v1.2.3</version></project>", encoding="ascii")
-        bridge = self.root / "bridge-1.21/target/PunishSystem-v1.2.3-bridge-1.21.jar"
+        bridge = self.root / "modules/bridge-1.21/target/PunishSystem-v1.2.3-bridge-1.21.jar"
         bridge.parent.mkdir(parents=True)
         bridge.write_bytes(b"new")
         server = self.root / "test-server"

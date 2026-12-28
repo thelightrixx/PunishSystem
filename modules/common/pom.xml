@@ -5,6 +5,7 @@
     <groupId>de.lightrixx</groupId>
     <artifactId>punish-parent</artifactId>
     <version>v4.7.1</version>
+    <relativePath>../../pom.xml</relativePath>
   </parent>
   <artifactId>punish-common</artifactId>
   <packaging>jar</packaging>

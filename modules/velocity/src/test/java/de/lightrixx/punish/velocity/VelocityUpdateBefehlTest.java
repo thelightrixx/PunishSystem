@@ -85,7 +85,7 @@ class VelocityUpdateBefehlTest {
     @Test
     void verteilungWirdVorRegisterErzeugt() throws Exception {
         String quelle = Files.readString(projektWurzel().resolve(
-                Path.of("velocity", "src", "main", "java", "de", "lightrixx", "punish",
+                Path.of("modules", "velocity", "src", "main", "java", "de", "lightrixx", "punish",
                         "velocity", "PunishVelocity.java")));
         int zuweisung = quelle.indexOf("this.updateVerteilung = updateVerteilung;");
         int register = quelle.indexOf("VelocityBefehle.register(");

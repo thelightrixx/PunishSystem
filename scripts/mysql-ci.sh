@@ -35,5 +35,5 @@ export PUNISH_CHATFILTER_VOCAB="$RUNNER_TEMP/punish-vocab.txt"
 curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 60 \
   https://huggingface.co/ankekat1000/toxic-bert-german/resolve/main/vocab.txt -o "$PUNISH_CHATFILTER_VOCAB"
 echo "982f8396ec746db0ed414dcc4789398ab6b365663cada50f776afb905dacbb61  $PUNISH_CHATFILTER_VOCAB" | sha256sum --check
-bash mvnw -B -ntp -Pcoverage clean verify
+bash scripts/mvnw -B -ntp -Pcoverage clean verify
 python scripts/check-integration.py

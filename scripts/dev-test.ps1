@@ -155,7 +155,7 @@ if ($McVersion -notmatch '^1\.21(?:[.-]|$)') {
 Write-Host "Bridge-Modul für Paper ${McVersion}: $BridgeModul"
 [xml]$ProjectPom = Get-Content -LiteralPath $PomPath -Raw -Encoding UTF8
 $Version = $ProjectPom.project.version
-$JarPath = Join-Path $Root "$BridgeModul/target/PunishSystem-$Version-$BridgeModul.jar"
+$JarPath = Join-Path $Root "modules/$BridgeModul/target/PunishSystem-$Version-$BridgeModul.jar"
 if (!(Test-Path -LiteralPath $JarPath -PathType Leaf)) { throw "JAR fehlt: $JarPath. Zuerst vollständig bauen." }
 $Jar = Get-Item -LiteralPath $JarPath
 Write-Host "Bridge: $($Jar.FullName)"

@@ -532,8 +532,8 @@ class ReleaseContractTest(unittest.TestCase):
 
     @requires_git
     def test_source_archive_keeps_resources_and_omits_local_data(self):
-        keep = {"mvnw", "mvnw.cmd", ".mvn/wrapper/maven-wrapper.properties", "paper/src/main/resources/icon.png", "paper/src/main/resources/schema.sql", "paper/src/main/resources/LICENSE", "paper/src/main/resources/messages.properties", "paper/src/test/resources/fixture.bin", ".github/workflows/build.yml"}
-        exclude = {"paper/target/Generated.java", ".tools/private.py", "AGENTS.md", "docs/.env", "scripts/__pycache__/private.py", "docs/private.log", ".secrets/private.txt"}
+        keep = {"scripts/mvnw", "scripts/mvnw.cmd", "scripts/build_all_jars.bat", ".mvn/wrapper/maven-wrapper.properties", "paper/src/main/resources/icon.png", "paper/src/main/resources/schema.sql", "paper/src/main/resources/LICENSE", "paper/src/main/resources/messages.properties", "paper/src/test/resources/fixture.bin", ".github/workflows/build.yml"}
+        exclude = {".editorconfig", "paper/target/Generated.java", ".tools/private.py", "AGENTS.md", "docs/.env", "scripts/__pycache__/private.py", "docs/private.log", ".secrets/private.txt"}
         for name in keep | exclude:
             self.write(name, "fixture")
         subprocess.run(["git", "init", "-q", str(self.root)], check=True, capture_output=True)
@@ -544,7 +544,7 @@ class ReleaseContractTest(unittest.TestCase):
         archive = self.root / "sources.zip"
         tools.write_sources(archive, self.root, "v1.2.3", "Test")
         with zipfile.ZipFile(archive) as source:
-            self.assertEqual(0o755, source.getinfo("Test-v1.2.3/mvnw").external_attr >> 16 & 0o777)
+            self.assertEqual(0o755, source.getinfo("Test-v1.2.3/scripts/mvnw").external_attr >> 16 & 0o777)
 
     @requires_git
     def test_git_ignored_files_stay_local(self):
@@ -558,6 +558,20 @@ class ReleaseContractTest(unittest.TestCase):
         os.utime(self.root / "README.md", (1000000000, 1000000000))
         tools.write_sources(second, self.root, "v1.2.3", "Test")
         self.assertEqual(first.read_bytes(), second.read_bytes())
+
+    def test_nested_modules_keep_artifact_names_and_archive_boundaries(self):
+        pom = self.root / "pom.xml"
+        self.write("pom.xml", pom.read_text().replace(">paper<", ">modules/paper<"))
+        (self.root / "modules").mkdir()
+        (self.root / "paper").rename(self.root / "modules/paper")
+        self.assertEqual("v1.2.3", tools.check_versions(self.root))
+        artifact = tools.config(self.root)["artifacts"][0]
+        self.assertTrue(tools.jar_path(self.root, artifact, "v1.2.3").is_file())
+        entries = ["modules/paper/pom.xml", "modules/other/private.txt", "modules/paper/target/generated.txt"]
+        self.assertEqual(["modules/paper/pom.xml"], tools.source_filter(self.root, entries))
+        self.write("pom.xml", pom.read_text().replace("</modules>", "<module>paper</module></modules>"))
+        with self.assertRaises(ValueError):
+            tools.module_paths(self.root)
 
     def test_invalid_manifest_and_module_paths(self):
         for value in ("../outside", "/outside", "paper/../../outside", "paper"):
@@ -708,6 +722,7 @@ class CommandStandardTest(unittest.TestCase):
             root = Path(temporary)
             (root / "scripts").mkdir()
             (root / "scripts/project.json").write_text(json.dumps(manifest), encoding="utf-8")
+            (root / "pom.xml").write_text('<project xmlns="http://maven.apache.org/POM/4.0.0"><modules><module>paper</module></modules></project>', encoding="utf-8")
             templates = Path(__file__).resolve().parent / "templates"
             for template in templates.glob("*.template"):
                 target = root / "scripts/templates" / template.name

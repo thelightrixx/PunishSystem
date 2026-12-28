@@ -3,6 +3,7 @@ import json
 from html import escape
 from pathlib import Path
 import re
+from project_tools import module_paths
 
 
 REQUIRED = {"help", "version", "reload", "diagnostics", "update"}
@@ -267,10 +268,11 @@ def check(root):
         path = root / relative
         if not path.is_file() or path.read_bytes().replace(b"\r\n", b"\n") != expected.replace(b"\r\n", b"\n"):
             raise ValueError("Gemeinsamer Befehlscode weicht ab: " + relative)
+    modules = module_paths(root)
     for artifact in manifest["artifacts"]:
         if artifact["metadata"] != "plugin.yml":
             continue
-        path = root / artifact["module"] / "src/main/resources/plugin.yml"
+        path = root / modules[artifact["module"]] / "src/main/resources/plugin.yml"
         if not path.is_file() and artifact["module"] == "paper-1.21":
             path = root / "paper/src/main/resources/plugin.yml"
         text = path.read_text(encoding="utf-8")

@@ -38,7 +38,7 @@ class PermissionsKonsistenzTest {
     }
 
     private static String pluginYml(String modul) {
-        Path pfad = projektWurzel().resolve(Path.of(modul, "src", "main", "resources", "plugin.yml"));
+        Path pfad = projektWurzel().resolve(Path.of("modules", modul, "src", "main", "resources", "plugin.yml"));
         try {
             return Files.readString(pfad, StandardCharsets.UTF_8);
         } catch (Exception e) {

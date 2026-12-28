@@ -45,7 +45,7 @@ try {
     & $python.Source -c 'import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)'
     if ($LASTEXITCODE -ne 0) { throw 'Python 3.10 oder neuer fehlt.' }
     if (!$MavenPath) {
-        $MavenPath = Join-Path $projectRoot 'mvnw.cmd'
+        $MavenPath = Join-Path $PSScriptRoot 'mvnw.cmd'
         if ($Offline) {
             # Der Wrapper lädt die Distribution bei Bedarf vor Auswertung von -o.
             $maven = Get-Command mvn -ErrorAction SilentlyContinue

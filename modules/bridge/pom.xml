@@ -5,11 +5,12 @@
     <groupId>de.lightrixx</groupId>
     <artifactId>punish-parent</artifactId>
     <version>v4.7.1</version>
+    <relativePath>../../pom.xml</relativePath>
   </parent>
-  <artifactId>punish-bridge-1.21</artifactId>
+  <artifactId>punish-bridge</artifactId>
   <packaging>jar</packaging>
-  <name>PunishSystem (Bridge 1.21)</name>
-  <description>Backend für Paper/Purpur 1.21.x mit Strafdurchsetzung, Befehls-Tunnel, Menüs, Chatfilter und PlaceholderAPI-Anbindung.</description>
+  <name>PunishSystem (Bridge)</name>
+  <description>Backend für Paper/Purpur ab 26.1 mit Strafdurchsetzung, Befehls-Tunnel, Menüs, Chatfilter und PlaceholderAPI-Anbindung.</description>
   <repositories>
     <repository>
       <id>extendedclip</id>
@@ -36,7 +37,7 @@
     <dependency>
       <groupId>io.papermc.paper</groupId>
       <artifactId>paper-api</artifactId>
-      <version>${paper.legacy.version}</version>
+      <version>${paper.version}</version>
       <scope>provided</scope>
     </dependency>
     <dependency>
@@ -58,12 +59,10 @@
     </dependency>
   </dependencies>
   <build>
-    <finalName>PunishSystem-${project.version}-bridge-1.21</finalName>
-    <sourceDirectory>${project.build.directory}/generated-sources/bridge</sourceDirectory>
-    <testSourceDirectory>${project.build.directory}/generated-test-sources/bridge</testSourceDirectory>
+    <finalName>PunishSystem-${project.version}-bridge</finalName>
     <resources>
       <resource>
-        <directory>${project.basedir}/../bridge/src/main/resources</directory>
+        <directory>src/main/resources</directory>
         <filtering>false</filtering>
         <excludes>
           <exclude>plugin.yml</exclude>
@@ -78,70 +77,6 @@
       </resource>
     </resources>
     <plugins>
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-resources-plugin</artifactId>
-        <executions>
-          <execution>
-            <id>gemeinsame-bridge-quellen</id>
-            <phase>generate-sources</phase>
-            <goals>
-              <goal>copy-resources</goal>
-            </goals>
-            <configuration>
-              <outputDirectory>${project.build.sourceDirectory}</outputDirectory>
-              <resources>
-                <resource>
-                  <directory>${project.basedir}/../bridge/src/main/java</directory>
-                  <filtering>false</filtering>
-                  <includes>
-                    <include>**/*.java</include>
-                  </includes>
-                  <excludes>
-                    <exclude>de/lightrixx/punish/bridge/BridgePlattform.java</exclude>
-                  </excludes>
-                </resource>
-                <resource>
-                  <directory>${project.basedir}/src/main/java</directory>
-                  <filtering>false</filtering>
-                  <includes>
-                    <include>**/*.java</include>
-                  </includes>
-                </resource>
-              </resources>
-            </configuration>
-          </execution>
-          <execution>
-            <id>gemeinsame-bridge-tests</id>
-            <phase>generate-test-sources</phase>
-            <goals>
-              <goal>copy-resources</goal>
-            </goals>
-            <configuration>
-              <outputDirectory>${project.build.testSourceDirectory}</outputDirectory>
-              <resources>
-                <resource>
-                  <directory>${project.basedir}/../bridge/src/test/java</directory>
-                  <filtering>false</filtering>
-                  <includes>
-                    <include>**/*.java</include>
-                  </includes>
-                  <excludes>
-                    <exclude>de/lightrixx/punish/bridge/BridgePlattformTest.java</exclude>
-                  </excludes>
-                </resource>
-                <resource>
-                  <directory>${project.basedir}/src/test/java</directory>
-                  <filtering>false</filtering>
-                  <includes>
-                    <include>**/*.java</include>
-                  </includes>
-                </resource>
-              </resources>
-            </configuration>
-          </execution>
-        </executions>
-      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-shade-plugin</artifactId>
@@ -163,8 +98,8 @@
                 <!-- Nur Straf-Logik-Pakete aus punish-common werfen (command/service/hook).
                                      Storage/Model/Util/Core bleiben drin (fettes, aber wartungsfreies Jar):
                                      Bridge referenziert sie nicht (siehe BridgeShadeGuardTest.keineBridgeKlasseReferenziertExkludiertes),
-                                      ungenutzte Klassen werden nie geladen. minimizeJar geht nicht
-                                      (shade 3.6.0 + Java 21, "Unsupported class file major version 65"). -->
+                                     ungenutzte Klassen werden nie geladen. minimizeJar geht nicht
+                                     (shade 3.6.0 + Java 21, "Unsupported class file major version 65"). -->
                 <filter>
                   <artifact>de.lightrixx:punish-common</artifact>
                   <excludes>
