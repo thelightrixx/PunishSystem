@@ -14,6 +14,7 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -83,7 +84,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         if (sender == null) {
             return false;
         }
-        if (permission == null || permission.isBlank()) {
+        if (permission.isBlank()) {
             return true;
         }
         if (hat(sender, permission)) {
@@ -98,9 +99,6 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
     }
 
     private List<String> alternativRechte() {
-        if (zielBefehl == null) {
-            return List.of();
-        }
         return switch (zielBefehl.trim().toLowerCase(Locale.ROOT)) {
             case "chatfilter" -> List.of("punish.chatfilter.sync");
             case "verstoss" -> List.of("punish.verstoss.add",
@@ -109,15 +107,15 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                     "punish.verstoss.edit", "punish.warn", "punish.note", "punish.ban",
                     "punish.mute", "punish.timeout", "punish.banip", "punish.muteip",
                     "punish.timeoutip");
-            case "punish-status", "psstatus" -> List.of("punish.own", "punish.status.server");
-            case "pscheck" -> List.of("punish.own", "punish.status.server");
+            case "punish-status", "psstatus", "pscheck" -> List.of("punish.own", "punish.status.server");
             case "punish-history", "pshistory" -> List.of("punish.own", "punish.history.server");
             default -> List.of();
         };
     }
 
     @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+    public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
+                             @NotNull String label, String @NotNull [] args) {
         fuehreAus(sender, args);
         return true;
     }
@@ -131,7 +129,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             LOG.warn("Lokale Ablehnung /{} von {} ohne Recht {} (Proxy-Re-Check bleibt).",
                     zielBefehl, nameFuerLog(sender), permission);
             try {
-                sender.sendMessage(prefixHinweis("Dazu hast du keine Berechtigung.", NamedTextColor.RED));
+                sender.sendMessage(prefixHinweis("Dazu hast du keine Berechtigung."));
             } catch (RuntimeException e) {
                 LOG.debug("Kein-Recht-Hinweis konnte nicht gesendet werden.", e);
             }
@@ -146,12 +144,11 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             }
         }
         if (!(sender instanceof Player spieler)) {
-            sender.sendMessage(prefixHinweis("Bitte diesen Befehl in der Proxy-Konsole ausführen.", NamedTextColor.RED));
+            sender.sendMessage(prefixHinweis("Bitte diesen Befehl in der Proxy-Konsole ausführen."));
             return;
         }
         if (zeile.length() > 500) {
-            sender.sendMessage(prefixHinweis("Der Befehl ist zu lang. Kürze ihn auf höchstens 500 Zeichen.",
-                    NamedTextColor.RED));
+            sender.sendMessage(prefixHinweis("Der Befehl ist zu lang. Kürze ihn auf höchstens 500 Zeichen."));
             return;
         }
         UUID alsUuid = spieler.getUniqueId();
@@ -159,17 +156,18 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             kanal.sendeBefehl(alsUuid, zeile.toString());
         } catch (RuntimeException e) {
             LOG.debug("Weiterleitung von /{} an den Proxy fehlgeschlagen.", zielBefehl, e);
-            sender.sendMessage(prefixHinweis("Der Proxy ist nicht erreichbar. Verbindung und Diagnose prüfen.", NamedTextColor.RED));
+            sender.sendMessage(prefixHinweis("Der Proxy ist nicht erreichbar. Verbindung und Diagnose prüfen."));
         }
     }
 
-    private static Component prefixHinweis(String text, NamedTextColor farbe) {
+    private static Component prefixHinweis(String text) {
         return Component.text().append(Component.text("[PunishSystem] ", NamedTextColor.RED))
-                .append(Component.text(text, farbe)).build();
+                .append(Component.text(text, NamedTextColor.RED)).build();
     }
 
     @Override
-    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+    public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
+                                      @NotNull String alias, String @NotNull [] args) {
         return vorschlaege(sender, args);
     }
 
@@ -219,7 +217,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         }
         return switch (befehl) {
             case "ban", "mute", "timeout" -> strafeMitDauer(sender, args, aktuell, befehl);
-            case "permabann" -> grundAb(sender, args, aktuell, "ban", 2);
+            case "permabann" -> args.length == 1 ? ziele.namen(sender, aktuell) : grundOderEnde(sender, args, 1, "ban");
             case "kick" -> kickNormal(sender, args, aktuell);
             case "ban-all" -> banAll(sender, args, aktuell);
             case "mute-all" -> muteTimeoutAll(sender, args, aktuell, "mute");
@@ -237,20 +235,22 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
             case "pscheck" -> args.length == 1 ? ziele.namen(sender, aktuell) : List.of();
             case "alts" -> alts(args, aktuell, sender);
             case "punish-delete-ip", "psdelete-ip", "psdeleteip" -> ipLoeschen(sender, aktuell);
-            case "punish-version", "psversion" -> args.length <= 1
+            case "punish-version", "psversion" -> args.length == 1
                     ? TabHinweis.filtere(List.of("server", "proxy"), aktuell) : List.of();
-            case "punish-help", "pshelp" -> List.of();
-            case "punish-stats", "psstats" -> args.length <= 1
+            case "punish-help", "pshelp", "punish-export", "psexport", "punish-search" -> List.of();
+            case "punish-stats", "psstats" -> args.length == 1
                     ? TabHinweis.filtere(List.of("7d", "30d", "90d", "all"), aktuell)
                     : ziele.namen(sender, aktuell);
-            case "punish-export", "psexport", "punish-search" -> List.of();
-            case "punish-katalog" -> args.length <= 1 ? ziele.namen(sender, aktuell)
-                    : args.length == 2 ? TabHinweis.filtere(config.strafkatalogRegeln(), aktuell) : endFlags(sender, aktuell);
-            case "punish-fall" -> args.length <= 1
+            case "punish-katalog" -> switch (args.length) {
+                case 1 -> ziele.namen(sender, aktuell);
+                case 2 -> config == null ? List.of() : TabHinweis.filtere(config.strafkatalogRegeln(), aktuell);
+                default -> endFlags(sender, aktuell);
+            };
+            case "punish-fall" -> args.length == 1
                     ? TabHinweis.filtere(List.of("list", "info", "create", "notiz", "beweis", "report", "strafe", "close", "reopen"), aktuell)
                     : args.length == 2 && (args[0].equalsIgnoreCase("create") || args[0].equalsIgnoreCase("list"))
                             ? ziele.namen(sender, aktuell) : List.of();
-            case "chatfilter-pruefung" -> args.length <= 1
+            case "chatfilter-pruefung" -> args.length == 1
                     ? TabHinweis.filtere(List.of("list", "info", "berechtigt", "fehlalarm", "korrektur"), aktuell) : List.of();
             default -> args.length <= 2 ? ziele.namen(sender, aktuell) : endFlags(sender, aktuell);
         };
@@ -259,7 +259,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
     @Override
     public String hinweisFuer(String vorschlag, String[] args) {
         String kategorie = TabHinweis.kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         String befehl = zielBefehl.trim().toLowerCase(Locale.ROOT);
@@ -310,12 +310,11 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 if (position <= 1) {
                     yield "Spieler oder IP";
                 }
-                String letztes = (args == null || args.length == 0) ? "" : args[args.length - 1];
+                String letztes = args[position - 1];
                 yield TabHinweis.dauerFoermig(letztes) ? "Dauer" : "Grund";
             }
             case "permabann", "kick" -> position <= 1 ? "Spieler" : "Grund";
             case "punish" -> position <= 1 ? "Spieler" : position == 2 ? "Vorlage" : "Text";
-            case "punish-undo", "psundo" -> "Spieler";
             case "punish-stats", "psstats" -> position <= 1 ? "Zeitraum" : "Staff";
             case "punish-export", "psexport", "punish-search" -> "";
             case "kick-ip" -> position <= 1 ? "Spieler oder IP" : "Grund";
@@ -332,12 +331,11 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 if (position <= 1) {
                     yield "Spieler oder Unterbefehl";
                 }
-                if (position == 2 && args != null && args.length > 0 && args[0] != null) {
+                if (position == 2 && args[0] != null) {
                     String sub = args[0].toLowerCase(Locale.ROOT);
                     if (sub.equals("add") || sub.equals("delete") || sub.equals("list")) {
                         yield "Spieler";
                     }
-                    yield "Grund";
                 }
                 yield "Grund";
             }
@@ -355,10 +353,9 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 }
                 yield "Feld";
             }
-            case "punish-status", "psstatus", "punish-history", "pshistory" -> "Spieler";
-            case "pscheck" -> "Spieler";
+            case "punish-status", "psstatus", "punish-history", "pshistory", "punish-undo", "psundo",
+                    "pscheck", "alts" -> "Spieler";
             case "chatfilter" -> "Unterbefehl";
-            case "alts" -> "Spieler";
             case "punish-delete-ip", "psdelete-ip", "psdeleteip" -> "Spieler oder IP";
             default -> null;
         };
@@ -371,7 +368,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         }
         if (args.length == 2) {
             List<String> dauern = new ArrayList<>(dauernOhnePermFuer(befehl));
-            if ("ban-ip".equals(befehl) && ! dauern.stream().anyMatch(d -> d.equalsIgnoreCase("perm"))
+            if ("ban-ip".equals(befehl) && dauern.stream().noneMatch(d -> d.equalsIgnoreCase("perm"))
                     && hat(sender, "punish.permabann")) {
                 dauern.add("perm");
             }
@@ -383,22 +380,12 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         return grundOderEnde(sender, args, 2, befehlOhneIp(befehl));
     }
 
-    private List<String> grundAb(CommandSender sender, String[] args, String aktuell,
-                                 String grundSchluessel, int abPosition) {
-        if (args.length == 1) {
-            return ziele.namen(sender, aktuell);
-        }
-        return grundOderEnde(sender, args, abPosition - 1, grundSchluessel);
-    }
-
     private List<String> grundOderEnde(CommandSender sender, String[] args, int grundStartIndex,
                                        String grundSchluessel) {
         if (TabHinweis.hatGrundBegonnen(args, grundStartIndex)) {
             return endFlags(sender, args[args.length - 1]);
         }
-        List<String> gemischt = new ArrayList<>(grundFuer(grundSchluessel));
-        gemischt.addAll(endFlags(sender, ""));
-        return TabHinweis.filtere(gemischt, args[args.length - 1]);
+        return grundUndEnde(sender, args[args.length - 1], grundSchluessel);
     }
 
     private List<String> grundUndEnde(CommandSender sender, String aktuell, String grundSchluessel) {
@@ -582,22 +569,21 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         String sub = args[0].toLowerCase(Locale.ROOT);
         if (args.length == 2) {
             return switch (sub) {
-                case "add" -> ziele.namen(sender, aktuell);
-                case "delete", "list" -> ziele.namen(sender, aktuell);
-                default -> grundUndEndeOhneScope(sender, aktuell, "warn");
+                case "add", "delete", "list" -> ziele.namen(sender, aktuell);
+                default -> warnGruende(sender, aktuell);
             };
         }
         if ("add".equals(sub)) {
             if (args.length > 3) {
                 return darfSilent(sender) ? TabHinweis.filtere(List.of("-s"), aktuell) : List.of();
             }
-            return grundUndEndeOhneScope(sender, aktuell, "warn");
+            return warnGruende(sender, aktuell);
         }
         return darfSilent(sender) ? TabHinweis.filtere(List.of("-s"), aktuell) : List.of();
     }
 
-    private List<String> grundUndEndeOhneScope(CommandSender sender, String aktuell, String grundSchluessel) {
-        List<String> gemischt = new ArrayList<>(grundFuer(grundSchluessel));
+    private List<String> warnGruende(CommandSender sender, String aktuell) {
+        List<String> gemischt = new ArrayList<>(grundFuer("warn"));
         if (darfSilent(sender)) {
             gemischt.add("-s");
         }
@@ -968,7 +954,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                 return "?";
             }
             String name = sender.getName();
-            return name == null || name.isBlank() ? "?" : name;
+            return name.isBlank() ? "?" : name;
         } catch (RuntimeException e) {
             LOG.trace("Name des Absenders nicht lesbar.", e);
             return "?";

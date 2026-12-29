@@ -16,6 +16,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class VerstossHistoryKoaleszierungTest {
 
@@ -63,9 +64,12 @@ class VerstossHistoryKoaleszierungTest {
         ioExecutor.ausfuehren(() -> {
             angekommen.countDown();
             try {
-                blockiert.await(10, TimeUnit.SECONDS);
+                if (!blockiert.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Testfreigabe fehlt");
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                throw new IllegalStateException("Warten auf Testfreigabe unterbrochen", e);
             }
         });
         assertTrue(angekommen.await(5, TimeUnit.SECONDS),
@@ -85,6 +89,7 @@ class VerstossHistoryKoaleszierungTest {
         }
         schreiben.get(5, TimeUnit.SECONDS);
         assertTrue(ioExecutor.warteAufIdle(5, TimeUnit.SECONDS));
+        assertEquals(0, ioExecutor.anzahlFehler());
 
         File verstoessDatei = new File(new File(temp, "verstoesse"), uuid + ".yml");
         File historyDatei = new File(new File(temp, "history"), uuid + ".yml");

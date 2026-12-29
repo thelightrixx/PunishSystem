@@ -609,7 +609,7 @@ public final class BanService {
         String herkunftNorm = normalisiereHerkunft(herkunft);
         List<BanRecord> kandidaten = new ArrayList<>();
         for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
-            if (ausfuehrerUuid != null && online.uuid().equals(ausfuehrerUuid)) {
+            if (online.uuid().equals(ausfuehrerUuid)) {
                 continue;
             }
             if (protectionService.istOnlineGeschuetzt(online, ProtectionService.IgnoreTyp.BAN)
@@ -655,7 +655,7 @@ public final class BanService {
 
         String dauerText = permanent ? Limits.PERMANENT_ANZEIGE : ZeitFormat.formatRestzeit(dauerMillis);
         String verbleibendText = permanent ? Limits.PERMANENT_ANZEIGE : ZeitFormat.formatRestzeit(dauerMillis);
-        String ablaufText = (permanent || ablaufAm == null) ? Limits.PERMANENT_ANZEIGE : ZeitFormat.formatZeitpunkt(ablaufAm);
+        String ablaufText = permanent ? Limits.PERMANENT_ANZEIGE : ZeitFormat.formatZeitpunkt(ablaufAm);
 
         Map<String, String> platzhalter = BanKickHelper.platzhalter(
                 "", ausfuehrer, grund, dauerText, verbleibendText, ablaufText, null);
@@ -671,7 +671,7 @@ public final class BanService {
             Map<String, String> einzel = new HashMap<>(platzhalter);
             einzel.put("spieler", record.spielerName());
             einzel.put("grund", grund);
-            if (permanent || ablaufAm == null) {
+            if (permanent) {
                 einzel.put("dauer", Limits.PERMANENT_ANZEIGE);
                 einzel.put("verbleibend", Limits.PERMANENT_ANZEIGE);
                 einzel.put("ablauf", Limits.PERMANENT_ANZEIGE);
@@ -693,7 +693,7 @@ public final class BanService {
     public int zaehleBanAlleKandidaten(UUID ausfuehrerUuid) {
         int anzahl = 0;
         for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
-            if (ausfuehrerUuid != null && online.uuid().equals(ausfuehrerUuid)) {
+            if (online.uuid().equals(ausfuehrerUuid)) {
                 continue;
             }
             if (protectionService.istOnlineGeschuetzt(online, ProtectionService.IgnoreTyp.BAN)
@@ -891,7 +891,7 @@ public final class BanService {
 
         boolean einerEntfernt = false;
         for (BanRecord kandidat : List.copyOf(banRepository.alleFuer(zielUuid))) {
-            if (kandidat == null || kandidat.autoBann()
+            if (kandidat.autoBann()
                     || !kandidat.istAbgelaufen(System.currentTimeMillis())) {
                 continue;
             }

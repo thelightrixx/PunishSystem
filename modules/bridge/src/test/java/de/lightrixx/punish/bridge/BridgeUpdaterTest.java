@@ -84,6 +84,7 @@ class BridgeUpdaterTest {
             jar.closeEntry();
             jar.putNextEntry(eintrag(hauptklasse.replace('.', '/') + ".class"));
             try (var klasse = BridgeUpdaterTest.class.getResourceAsStream("PunishBridge.class")) {
+                org.junit.jupiter.api.Assertions.assertNotNull(klasse, "PunishBridge.class fehlt");
                 klasse.transferTo(jar);
             }
             jar.closeEntry();

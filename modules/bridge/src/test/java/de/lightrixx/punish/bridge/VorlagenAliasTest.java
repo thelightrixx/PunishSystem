@@ -1,7 +1,6 @@
 package de.lightrixx.punish.bridge;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.Mockito.*;
 
 import org.bukkit.command.PluginCommand;
@@ -21,6 +20,7 @@ class VorlagenAliasTest {
     void vorlagenAliasVerwendetDasselbeZielRechtUndTab(String label) throws Exception {
         var plugin = mock(Plugin.class);
         try (var input = getClass().getResourceAsStream("/plugin.yml")) {
+            assertNotNull(input, "plugin.yml fehlt");
             when(plugin.getDescription()).thenReturn(new PluginDescriptionFile(input));
         }
         when(plugin.isEnabled()).thenReturn(true);
@@ -48,17 +48,10 @@ class VorlagenAliasTest {
         command.setExecutor(tunnel);
         command.setTabCompleter(tunnel);
         assertTrue(command.execute(player, label, new String[] {"Steve", "Cheating", "--global"}));
-        verify(tunnel)
-                .onCommand(
-                        eq(player),
-                        eq(command),
-                        eq(label),
-                        aryEq(new String[] {"Steve", "Cheating", "--global"}));
+        verify(tunnel).onCommand(player, command, label, new String[] {"Steve", "Cheating", "--global"});
         assertEquals(
                 List.of("Cheating"),
                 command.tabComplete(player, label, new String[] {"Steve", "Ch"}));
-        verify(tunnel)
-                .onTabComplete(
-                        eq(player), eq(command), eq(label), aryEq(new String[] {"Steve", "Ch"}));
+        verify(tunnel).onTabComplete(player, command, label, new String[] {"Steve", "Ch"});
     }
 }

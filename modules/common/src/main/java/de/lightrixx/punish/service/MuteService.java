@@ -14,7 +14,6 @@ import de.lightrixx.punish.storage.MuteRepository;
 import de.lightrixx.punish.util.ZeitFormat;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -355,7 +354,7 @@ public final class MuteService {
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
         List<MuteRecord> kandidaten = new ArrayList<>();
         for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
-            if (ausfuehrerUuid != null && online.uuid().equals(ausfuehrerUuid)) {
+            if (online.uuid().equals(ausfuehrerUuid)) {
                 continue;
             }
             if (protectionService.istOnlineGeschuetzt(online, ProtectionService.IgnoreTyp.MUTE)
@@ -431,7 +430,7 @@ public final class MuteService {
     public int zaehleMuteAlleKandidaten(UUID ausfuehrerUuid) {
         int anzahl = 0;
         for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
-            if (ausfuehrerUuid != null && online.uuid().equals(ausfuehrerUuid)) {
+            if (online.uuid().equals(ausfuehrerUuid)) {
                 continue;
             }
             if (protectionService.istOnlineGeschuetzt(online, ProtectionService.IgnoreTyp.MUTE)

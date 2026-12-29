@@ -165,7 +165,7 @@ public final class ReportsCommand extends PunishCommand {
             messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
             return;
         }
-        if (liste == null || liste.isEmpty()) {
+        if (liste.isEmpty()) {
             messageService.senden(sender, MessageKeys.REPORTS_LEER);
             return;
         }
@@ -288,7 +288,7 @@ public final class ReportsCommand extends PunishCommand {
             LOG.debug("Offene Reports für die Tab-Vervollständigung konnten nicht geladen werden.", e);
             return List.of();
         }
-        if (offene == null || offene.isEmpty()) {
+        if (offene.isEmpty()) {
             return List.of();
         }
         List<String> ids = offene.stream()

@@ -49,6 +49,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 public final class PunishStatusCommand extends PunishCommand {
 
@@ -264,7 +265,7 @@ public final class PunishStatusCommand extends PunishCommand {
             var banns = banRepository.alleFuer(zielUuid).stream()
                     .filter(b -> b != null && b.istAktiv(jetzt))
                     .filter(b -> passtScopeFilter(b.scope().anzeige(), scopeFilter))
-                    .sorted(Comparator.comparingLong((BanRecord record) -> record.erstelltAm()).reversed())
+                    .sorted(Comparator.comparingLong(BanRecord::erstelltAm).reversed())
                     .toList();
             for (var bann : banns) {
                 aktivZeilen.add(statusZeilen.baueBannZeile(sender, bann, jetzt));
@@ -275,7 +276,7 @@ public final class PunishStatusCommand extends PunishCommand {
             var mutes = muteRepository.alleFuer(zielUuid).stream()
                     .filter(m -> m != null && m.istAktiv(jetzt))
                     .filter(m -> passtScopeFilter(m.scope().anzeige(), scopeFilter))
-                    .sorted(Comparator.comparingLong((MuteRecord record) -> record.erstelltAm()).reversed())
+                    .sorted(Comparator.comparingLong(MuteRecord::erstelltAm).reversed())
                     .toList();
             for (var mute : mutes) {
                 aktivZeilen.add(statusZeilen.baueMuteZeile(sender, mute, jetzt));
@@ -286,7 +287,7 @@ public final class PunishStatusCommand extends PunishCommand {
             var timeouts = timeoutRepository.alleFuer(zielUuid).stream()
                     .filter(t -> t != null && t.istAktiv(jetzt))
                     .filter(t -> passtScopeFilter(t.scope().anzeige(), scopeFilter))
-                    .sorted(Comparator.comparingLong((TimeoutRecord record) -> record.erstelltAm()).reversed())
+                    .sorted(Comparator.comparingLong(TimeoutRecord::erstelltAm).reversed())
                     .toList();
             for (var timeout : timeouts) {
                 aktivZeilen.add(statusZeilen.baueTimeoutZeile(sender, timeout, jetzt));
@@ -297,7 +298,7 @@ public final class PunishStatusCommand extends PunishCommand {
             var freezes = freezeRepository.alleFuer(zielUuid).stream()
                     .filter(f -> f != null && f.istAktiv(jetzt))
                     .filter(f -> passtScopeFilter(f.scope().anzeige(), scopeFilter))
-                    .sorted(Comparator.comparingLong((FreezeRecord record) -> record.erstelltAm()).reversed())
+                    .sorted(Comparator.comparingLong(FreezeRecord::erstelltAm).reversed())
                     .toList();
             for (var freeze : freezes) {
                 aktivZeilen.add(statusZeilen.baueFreezeZeile(sender, freeze, jetzt));
@@ -308,7 +309,7 @@ public final class PunishStatusCommand extends PunishCommand {
             if (filter.zeigtIpBanns()) {
                 var ipBanns = findeIpBannsFuer(zielUuid, jetzt).stream()
                         .filter(b -> passtScopeFilter(b.scope().anzeige(), scopeFilter))
-                        .sorted(Comparator.comparingLong((IpBanRecord record) -> record.erstelltAm()).reversed())
+                        .sorted(Comparator.comparingLong(IpBanRecord::erstelltAm).reversed())
                         .toList();
                 for (var ipBann : ipBanns) {
                     aktivZeilen.add(statusZeilen.baueIpBannZeile(sender, ipBann));
@@ -318,7 +319,7 @@ public final class PunishStatusCommand extends PunishCommand {
             if (filter.zeigtIpMutes()) {
                 var ipMutes = findeIpMutesFuer(zielUuid, jetzt).stream()
                         .filter(b -> passtScopeFilter(b.scope().anzeige(), scopeFilter))
-                        .sorted(Comparator.comparingLong((IpMuteRecord record) -> record.erstelltAm()).reversed())
+                        .sorted(Comparator.comparingLong(IpMuteRecord::erstelltAm).reversed())
                         .toList();
                 for (var ipMute : ipMutes) {
                     aktivZeilen.add(statusZeilen.baueIpMuteZeile(sender, ipMute));
@@ -328,7 +329,7 @@ public final class PunishStatusCommand extends PunishCommand {
             if (filter.zeigtIpTimeouts()) {
                 var ipTimeouts = findeIpTimeoutsFuer(zielUuid, jetzt).stream()
                         .filter(b -> passtScopeFilter(b.scope().anzeige(), scopeFilter))
-                        .sorted(Comparator.comparingLong((IpTimeoutRecord record) -> record.erstelltAm()).reversed())
+                        .sorted(Comparator.comparingLong(IpTimeoutRecord::erstelltAm).reversed())
                         .toList();
                 for (var ipTimeout : ipTimeouts) {
                     aktivZeilen.add(statusZeilen.baueIpTimeoutZeile(sender, ipTimeout));
@@ -398,8 +399,8 @@ public final class PunishStatusCommand extends PunishCommand {
 
     private Optional<String> letzteIpFuer(UUID zielUuid) {
         return playerCache.finden(zielUuid)
-                .map(player -> player.letzteIp())
-                .filter(ip -> ip != null && !ip.isBlank() && !"unbekannt".equalsIgnoreCase(ip.trim()));
+                .map(CachedPlayer::letzteIp)
+                .filter(ip -> !ip.isBlank() && !"unbekannt".equalsIgnoreCase(ip.trim()));
     }
 
     private List<IpMuteRecord> findeIpMutesFuer(UUID zielUuid, long jetzt) {
@@ -460,7 +461,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .filter(Objects::nonNull)
                     .filter(b -> b.istAktiv(jetzt))
                     .filter(b -> passtScopeFilter(b.scope().anzeige(), scopeFilter))
-                    .sorted(Comparator.comparingLong((BanRecord record) -> record.erstelltAm()).reversed())
+                    .sorted(Comparator.comparingLong(BanRecord::erstelltAm).reversed())
                     .toList();
             aktivAnzahl += banns.size();
             aktivZeilen.addAll(kappeServerZeilen(banns, b -> statusZeilen.baueBannZeile(sender, b, jetzt)));
@@ -470,7 +471,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .filter(Objects::nonNull)
                     .filter(m -> m.istAktiv(jetzt))
                     .filter(m -> passtScopeFilter(m.scope().anzeige(), scopeFilter))
-                    .sorted(Comparator.comparingLong((MuteRecord record) -> record.erstelltAm()).reversed())
+                    .sorted(Comparator.comparingLong(MuteRecord::erstelltAm).reversed())
                     .toList();
             aktivAnzahl += mutes.size();
             aktivZeilen.addAll(kappeServerZeilen(mutes, m -> statusZeilen.baueMuteZeile(sender, m, jetzt)));
@@ -480,7 +481,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .filter(Objects::nonNull)
                     .filter(t -> t.istAktiv(jetzt))
                     .filter(t -> passtScopeFilter(t.scope().anzeige(), scopeFilter))
-                    .sorted(Comparator.comparingLong((TimeoutRecord record) -> record.erstelltAm()).reversed())
+                    .sorted(Comparator.comparingLong(TimeoutRecord::erstelltAm).reversed())
                     .toList();
             aktivAnzahl += timeouts.size();
             aktivZeilen.addAll(kappeServerZeilen(timeouts, t -> statusZeilen.baueTimeoutZeile(sender, t, jetzt)));
@@ -490,7 +491,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .filter(Objects::nonNull)
                     .filter(f -> f.istAktiv(jetzt))
                     .filter(f -> passtScopeFilter(f.scope().anzeige(), scopeFilter))
-                    .sorted(Comparator.comparingLong((FreezeRecord record) -> record.erstelltAm()).reversed())
+                    .sorted(Comparator.comparingLong(FreezeRecord::erstelltAm).reversed())
                     .toList();
             aktivAnzahl += freezes.size();
             aktivZeilen.addAll(kappeServerZeilen(freezes, f -> statusZeilen.baueFreezeZeile(sender, f, jetzt)));
@@ -500,7 +501,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .filter(Objects::nonNull)
                     .filter(ip -> ip.istAktiv(jetzt))
                     .filter(ip -> passtScopeFilter(ip.scope().anzeige(), scopeFilter))
-                    .sorted(Comparator.comparingLong((IpBanRecord record) -> record.erstelltAm()).reversed())
+                    .sorted(Comparator.comparingLong(IpBanRecord::erstelltAm).reversed())
                     .toList();
             aktivAnzahl += ipBanns.size();
             aktivZeilen.addAll(kappeServerZeilen(ipBanns, ip -> statusZeilen.baueIpBannZeile(sender, ip)));
@@ -510,7 +511,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .filter(Objects::nonNull)
                     .filter(ip -> ip.istAktiv(jetzt))
                     .filter(ip -> passtScopeFilter(ip.scope().anzeige(), scopeFilter))
-                    .sorted(Comparator.comparingLong((IpMuteRecord record) -> record.erstelltAm()).reversed())
+                    .sorted(Comparator.comparingLong(IpMuteRecord::erstelltAm).reversed())
                     .toList();
             aktivAnzahl += ipMutes.size();
             aktivZeilen.addAll(kappeServerZeilen(ipMutes, ip -> statusZeilen.baueIpMuteZeile(sender, ip)));
@@ -520,7 +521,7 @@ public final class PunishStatusCommand extends PunishCommand {
                     .filter(Objects::nonNull)
                     .filter(ip -> ip.istAktiv(jetzt))
                     .filter(ip -> passtScopeFilter(ip.scope().anzeige(), scopeFilter))
-                    .sorted(Comparator.comparingLong((IpTimeoutRecord record) -> record.erstelltAm()).reversed())
+                    .sorted(Comparator.comparingLong(IpTimeoutRecord::erstelltAm).reversed())
                     .toList();
             aktivAnzahl += ipTimeouts.size();
             aktivZeilen.addAll(kappeServerZeilen(ipTimeouts, ip -> statusZeilen.baueIpTimeoutZeile(sender, ip)));
@@ -540,7 +541,7 @@ public final class PunishStatusCommand extends PunishCommand {
             aktivAnzahl += proSpieler.stream().mapToInt(e -> e.getValue().size()).sum();
             for (var eintrag : proSpieler) {
                 List<VerstossRecord> liste = eintrag.getValue();
-                VerstossRecord letzter = liste.get(liste.size() - 1);
+                VerstossRecord letzter = liste.getLast();
                 aktivZeilen.add(messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATUS_VERSTOSS_ZEILE, Map.of(
                         "spieler", anzeigeNameFuer(eintrag.getKey(), liste),
                         "anzahl", String.valueOf(liste.size()),
@@ -564,7 +565,7 @@ public final class PunishStatusCommand extends PunishCommand {
             aktivAnzahl += proSpielerWarn.stream().mapToInt(e -> e.getValue().size()).sum();
             for (var eintrag : proSpielerWarn) {
                 List<WarnRecord> liste = eintrag.getValue();
-                WarnRecord letzter = liste.get(liste.size() - 1);
+                WarnRecord letzter = liste.getLast();
                 aktivZeilen.add(messageService.komponenteOhnePraefix(MessageKeys.PUNISH_STATUS_WARN_EINTRAG, Map.of(
                         "id", String.valueOf(letzter.nummer()),
                         "spieler", anzeigeNameFuerWarn(eintrag.getKey(), liste),
@@ -578,17 +579,17 @@ public final class PunishStatusCommand extends PunishCommand {
     }
 
     private String anzeigeNameFuer(UUID uuid, List<VerstossRecord> liste) {
-        if (liste != null && !liste.isEmpty() && liste.get(0) != null) {
-            return liste.get(0).spielerName();
+        if (liste != null && !liste.isEmpty() && liste.getFirst() != null) {
+            return liste.getFirst().spielerName();
         }
-        return playerCache.finden(uuid).map(player -> player.name()).orElse(uuid.toString());
+        return playerCache.finden(uuid).map(CachedPlayer::name).orElse(uuid.toString());
     }
 
     private String anzeigeNameFuerWarn(UUID uuid, List<WarnRecord> liste) {
-        if (liste != null && !liste.isEmpty() && liste.get(0) != null) {
-            return liste.get(0).spielerName();
+        if (liste != null && !liste.isEmpty() && liste.getFirst() != null) {
+            return liste.getFirst().spielerName();
         }
-        return playerCache.finden(uuid).map(player -> player.name()).orElse(uuid.toString());
+        return playerCache.finden(uuid).map(CachedPlayer::name).orElse(uuid.toString());
     }
 
     private <T> List<Component> kappeServerZeilen(List<T> alle, Function<T, Component> mapper) {
@@ -663,7 +664,7 @@ public final class PunishStatusCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         if (vorschlag != null) {
@@ -700,9 +701,9 @@ public final class PunishStatusCommand extends PunishCommand {
             String rest = aktuell.substring(trenner + 1);
             return switch (schluessel) {
                 case "filter", "typ", "type" -> filtere(
-                        List.of("all", "bans", "mutes", "timeouts", "freezes", "verstoesse", "warns", "ipbans",
+                        Stream.of("all", "bans", "mutes", "timeouts", "freezes", "verstoesse", "warns", "ipbans",
                                         "ipmutes", "iptimeouts")
-                                .stream().map(w -> praefix + w).toList(), aktuell);
+                                .map(w -> praefix + w).toList(), aktuell);
                 case "player", "spieler", "target", "ziel", "p" ->
                         filtere(spielerKandidatenMitPraefix(sender, praefix, rest), aktuell);
                 default -> List.of();
@@ -798,7 +799,7 @@ public final class PunishStatusCommand extends PunishCommand {
         if (sender == null || sender.hatRecht(Permissions.PUNISH_STATUS_SERVER.node())) {
             kombiniert.add("server");
         }
-        kombiniert.addAll(onlineTreffer(prefix, 30));
+        kombiniert.addAll(onlineTreffer(prefix));
         if (prefix != null && prefix.trim().length() >= 3) {
             kombiniert.addAll(offlineSpielerVorschlaege(prefix));
         }
@@ -812,7 +813,7 @@ public final class PunishStatusCommand extends PunishCommand {
         if (!darfFremd) {
             return List.of();
         }
-        for (String name : onlineTreffer(rest, 30)) {
+        for (String name : onlineTreffer(rest)) {
             kombiniert.add(praefix + name);
         }
         if (rest != null && rest.trim().length() >= 3) {
@@ -823,7 +824,7 @@ public final class PunishStatusCommand extends PunishCommand {
         return new ArrayList<>(kombiniert);
     }
 
-    private List<String> onlineTreffer(String prefix, int limit) {
+    private List<String> onlineTreffer(String prefix) {
         String vergleich = prefix == null ? "" : prefix.trim().toLowerCase(Locale.ROOT);
         List<String> treffer = new ArrayList<>();
         if (verzeichnis == null) {
@@ -844,7 +845,7 @@ public final class PunishStatusCommand extends PunishCommand {
                 if (!treffer.contains(name)) {
                     treffer.add(name);
                 }
-                if (treffer.size() >= limit) {
+                if (treffer.size() >= 30) {
                     break;
                 }
             }

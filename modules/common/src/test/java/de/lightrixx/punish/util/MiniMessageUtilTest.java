@@ -57,17 +57,17 @@ class MiniMessageUtilTest {
     @Test
     void legacyParagrafCodesWerdenEntschaerftStattZuWerfen() {
         MiniMessage sicher = MiniMessageUtil.miniMessage();
-        var komponente = assertDoesNotThrow(() -> sicher.deserialize("\u00A7cHallo \u00A7lWelt"));
+        var komponente = assertDoesNotThrow(() -> sicher.deserialize("§cHallo §lWelt"));
         assertEquals("&cHallo &lWelt", sicher.serialize(komponente));
 
         String ersetzt = MiniMessageUtil.ersetzen("<gray>Grund: <white>%grund%",
-                Map.of("grund", "\u00A74Regelversto\u00DF"));
+                Map.of("grund", "§4Regelverstoß"));
         assertDoesNotThrow(() -> sicher.deserialize(ersetzt));
     }
 
     @Test
     void paragrafOhneLegacyZeichenBleibtUnveraendert() {
         MiniMessage sicher = MiniMessageUtil.miniMessage();
-        assertEquals("\u00A7 5 StGB", sicher.serialize(sicher.deserialize("\u00A7 5 StGB")));
+        assertEquals("§ 5 StGB", sicher.serialize(sicher.deserialize("§ 5 StGB")));
     }
 }

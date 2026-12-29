@@ -178,7 +178,7 @@ public final class KickService {
         List<OnlineSpieler> zuKicken = new ArrayList<>();
         for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
             try {
-                if (ausfuehrerUuid != null && online.uuid().equals(ausfuehrerUuid)) {
+                if (online.uuid().equals(ausfuehrerUuid)) {
                     continue;
                 }
                 if (protectionService.istOnlineGeschuetzt(online, ProtectionService.IgnoreTyp.KICK)
@@ -232,7 +232,7 @@ public final class KickService {
 
         if (!erfolgreich.isEmpty()) {
             Map<String, String> broadcastPlatzhalter = new HashMap<>();
-            broadcastPlatzhalter.put("spieler", erfolgreich.size() == 1 ? erfolgreich.get(0).name() : kanonischeIp);
+            broadcastPlatzhalter.put("spieler", erfolgreich.size() == 1 ? erfolgreich.getFirst().name() : kanonischeIp);
             broadcastPlatzhalter.put("ip", kanonischeIp);
             broadcastPlatzhalter.put("ausfuehrer", effektiverAusfuehrer);
             broadcastPlatzhalter.put("grund", effektiveGrund);
@@ -278,7 +278,7 @@ public final class KickService {
         List<OnlineSpieler> zuKicken = new ArrayList<>();
         for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
             try {
-                if (ausfuehrerUuid != null && online.uuid().equals(ausfuehrerUuid)) {
+                if (online.uuid().equals(ausfuehrerUuid)) {
                     continue;
                 }
                 if (protectionService.istOnlineGeschuetzt(online, ProtectionService.IgnoreTyp.KICK)
@@ -342,7 +342,7 @@ public final class KickService {
         try {
             for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
                 try {
-                    if (ausfuehrerUuid != null && online.uuid().equals(ausfuehrerUuid)) {
+                    if (online.uuid().equals(ausfuehrerUuid)) {
                         continue;
                     }
                     if (protectionService.istOnlineGeschuetzt(online, ProtectionService.IgnoreTyp.KICK)

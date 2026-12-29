@@ -584,7 +584,7 @@ public final class VerstossService {
 
     public int bereinigeAlleVerfallenen() {
         if (!SpeicherTransaktion.istAktiv()) {
-            return SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), () -> bereinigeAlleVerfallenen());
+            return SpeicherTransaktion.ausfuehren(verstossRepository.ioExecutor(), this::bereinigeAlleVerfallenen);
         }
         java.util.Set<UUID> spieler;
         try {
@@ -595,9 +595,6 @@ public final class VerstossService {
         }
         int gesamt = 0;
         for (UUID uuid : List.copyOf(spieler)) {
-            if (uuid == null) {
-                continue;
-            }
             try {
                 gesamt += bereinigeVerfallene(uuid, null);
             } catch (Exception e) {

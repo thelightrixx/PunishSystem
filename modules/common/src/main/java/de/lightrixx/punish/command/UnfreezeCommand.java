@@ -93,7 +93,7 @@ public final class UnfreezeCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        return kategorie != null && !kategorie.isBlank() ? kategorie : "Aktiver Freeze";
+        return !kategorie.isBlank() ? kategorie : "Aktiver Freeze";
     }
 
     @Override

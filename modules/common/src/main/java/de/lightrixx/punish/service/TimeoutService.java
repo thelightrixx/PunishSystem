@@ -18,7 +18,6 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -70,7 +69,7 @@ public final class TimeoutService {
     }
 
     private void benachrichtige() {
-        if (SpeicherTransaktion.verzoegere(() -> benachrichtige())) {
+        if (SpeicherTransaktion.verzoegere(this::benachrichtige)) {
             return;
         }
         if (beobachter.isEmpty()) {
@@ -370,7 +369,7 @@ public final class TimeoutService {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         int anzahl = 0;
         for (TimeoutRecord kandidat : List.copyOf(timeoutRepository.alleFuer(spielerUuid))) {
-            if (kandidat == null || !kandidat.istAbgelaufen(System.currentTimeMillis())) {
+            if (!kandidat.istAbgelaufen(System.currentTimeMillis())) {
                 continue;
             }
             Optional<TimeoutRecord> entfernt = timeoutRepository.timeoutAufhebenWenn(
@@ -499,7 +498,7 @@ public final class TimeoutService {
                 : herkunft.trim().toLowerCase(java.util.Locale.ROOT);
         List<TimeoutRecord> kandidaten = new ArrayList<>();
         for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
-            if (ausfuehrerUuid != null && online.uuid().equals(ausfuehrerUuid)) {
+            if (online.uuid().equals(ausfuehrerUuid)) {
                 continue;
             }
             if (protectionService.istOnlineGeschuetzt(online, ProtectionService.IgnoreTyp.TIMEOUT)
@@ -573,7 +572,7 @@ public final class TimeoutService {
     public int zaehleTimeoutAlleKandidaten(UUID ausfuehrerUuid) {
         int anzahl = 0;
         for (OnlineSpieler online : verzeichnis.onlineSpieler()) {
-            if (ausfuehrerUuid != null && online.uuid().equals(ausfuehrerUuid)) {
+            if (online.uuid().equals(ausfuehrerUuid)) {
                 continue;
             }
             if (protectionService.istOnlineGeschuetzt(online, ProtectionService.IgnoreTyp.TIMEOUT)

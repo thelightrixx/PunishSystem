@@ -249,7 +249,7 @@ public final class DeleteIpCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        return kategorie != null && !kategorie.isBlank() ? kategorie : "Spieler oder IP";
+        return !kategorie.isBlank() ? kategorie : "Spieler oder IP";
     }
 
     @Override
@@ -258,13 +258,13 @@ public final class DeleteIpCommand extends PunishCommand {
             String prefix = args.length == 0 ? "" : args[0];
             List<String> vorschlaege = new ArrayList<>(bestrafbareSpielerNamen());
             vorschlaege.addAll(spielerNamenMitPrefix(prefix, 25));
-            vorschlaege.addAll(bekannteIps(prefix, 25));
+            vorschlaege.addAll(bekannteIps(prefix));
             return filtere(vorschlaege.stream().distinct().toList(), prefix);
         }
         return List.of();
     }
 
-    private List<String> bekannteIps(String prefix, int limit) {
+    private List<String> bekannteIps(String prefix) {
         String vergleich = prefix == null ? "" : prefix.trim().toLowerCase(java.util.Locale.ROOT);
         List<String> treffer = new ArrayList<>();
         try {
@@ -283,7 +283,7 @@ public final class DeleteIpCommand extends PunishCommand {
                 if (!treffer.contains(ip)) {
                     treffer.add(ip);
                 }
-                if (treffer.size() >= Math.max(1, limit)) {
+                if (treffer.size() >= 25) {
                     break;
                 }
             }

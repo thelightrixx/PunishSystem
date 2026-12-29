@@ -7,7 +7,9 @@ import com.mysql.cj.conf.PropertyKey;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MysqlKonfigurationUrlTest {
 
@@ -33,30 +35,22 @@ class MysqlKonfigurationUrlTest {
 
     @Test
     void aktiviertesTlsIstFuerConnectorJVerbindlich() {
-        var konfiguration = new MysqlKonfiguration("db.example", 3306, "db", "u", "", true, 5);
-        var url = ConnectionUrl.getConnectionUrlInstance(konfiguration.jdbcUrl(), null);
-        var eigenschaften = new DefaultPropertySet();
-        eigenschaften.initializeProperties(url.getMainHost().exposeAsProperties());
-        assertEquals(SslMode.REQUIRED, eigenschaften.getEnumProperty(PropertyKey.sslMode).getValue());
+        assertEquals(SslMode.REQUIRED, eigenschaften(true).getEnumProperty(PropertyKey.sslMode).getValue());
     }
 
     @Test
     void publicKeyAbrufNurOhneTls() {
-        assertEquals("true", wert(new MysqlKonfiguration(
-                "127.0.0.1", 3306, "db", "u", "p", false, 5), "allowPublicKeyRetrieval"));
-        assertEquals("false", wert(new MysqlKonfiguration(
-                "127.0.0.1", 3306, "db", "u", "p", true, 5), "allowPublicKeyRetrieval"),
+        assertTrue(eigenschaften(false).getBooleanProperty(PropertyKey.allowPublicKeyRetrieval).getValue());
+        assertFalse(eigenschaften(true).getBooleanProperty(PropertyKey.allowPublicKeyRetrieval).getValue(),
                 "Mit TLS darf der Public-Key-Abruf nicht nötig sein und öffnet nur eine MITM-Fläche.");
     }
 
-    private static String wert(MysqlKonfiguration konfiguration, String schluessel) {
-        for (String teil : konfiguration.jdbcUrl().split("[?&]")) {
-            int gleich = teil.indexOf('=');
-            if (gleich > 0 && teil.substring(0, gleich).equals(schluessel)) {
-                return teil.substring(gleich + 1);
-            }
-        }
-        return "";
+    private static DefaultPropertySet eigenschaften(boolean tls) {
+        var konfiguration = new MysqlKonfiguration("db.example", 3306, "db", "u", "", tls, 5);
+        var url = ConnectionUrl.getConnectionUrlInstance(konfiguration.jdbcUrl(), null);
+        var eigenschaften = new DefaultPropertySet();
+        eigenschaften.initializeProperties(url.getMainHost().exposeAsProperties());
+        return eigenschaften;
     }
 
     @Test

@@ -69,6 +69,13 @@ class MuteAllTimeoutAllTest {
     }
 
     @Test
+    void wildcardSchuetztAuchDenSonstFreienSpielerVorMassenstrafen() {
+        var setup = setupMit(true);
+        assertEquals(0, muteService(setup, mock(MuteRepository.class)).zaehleMuteAlleKandidaten(setup.selbst()));
+        assertEquals(0, timeoutService(setup, mock(TimeoutRepository.class)).zaehleTimeoutAlleKandidaten(setup.selbst()));
+    }
+
+    @Test
     void muteAlleUeberspringtSelbstUndGeschuetzte() {
         Setup setup = setupMit(false);
         MuteRepository repository = mock(MuteRepository.class);

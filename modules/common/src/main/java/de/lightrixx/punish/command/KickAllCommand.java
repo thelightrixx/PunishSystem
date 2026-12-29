@@ -86,7 +86,7 @@ public final class KickAllCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        return kategorie != null && !kategorie.isBlank() ? kategorie : "Grund";
+        return !kategorie.isBlank() ? kategorie : "Grund";
     }
 
     @Override

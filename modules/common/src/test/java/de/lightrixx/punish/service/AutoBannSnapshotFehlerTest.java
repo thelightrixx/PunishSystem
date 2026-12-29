@@ -54,7 +54,7 @@ class AutoBannSnapshotFehlerTest {
         aktuell.set(neu);
         service.planeAlleAktivenAutoBanns();
 
-        auftraege.get(0).run();
+        auftraege.getFirst().run();
         service.shutdown();
 
         verify(taskNeu).abbrechen();

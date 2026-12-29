@@ -29,7 +29,7 @@ class StrafAbgleichTest {
     private void sende(byte[] paket) throws Exception {
         byte[] innen = TunnelSignatur.signieren(Protokoll.rahmeMitSequenz(paket, ++sequenz),
                 TunnelSignatur.schluesselAus(SECRET, TunnelSignatur.Richtung.PROXY_ZU_BRIDGE));
-        client.onPluginMessageReceived(Protokoll.KANAL, (org.bukkit.entity.Player) null, TunnelTestHilfe.nachAussen(client, SECRET, innen));
+        client.onPluginMessageReceived(Protokoll.KANAL, TunnelTestHilfe.traeger(), TunnelTestHilfe.nachAussen(client, SECRET, innen));
     }
 
     static StrafSyncProtokoll.Bestaende stand(String grund) {

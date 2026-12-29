@@ -203,8 +203,7 @@ public final class GuiBrueckenDienst {
         var sitzung = sitzung(anfrage);
         var spieler = proxy.getPlayer(anfrage.absenderUuid()).orElse(null);
         if (befehle == null || sitzung == null || transport == null || sitzung.transport().get() != transport
-                || spieler == null || !gebunden.getAsBoolean()
-                || !VelocitySender.hatRecht(spieler, "punish.gui")) {
+                || !gebunden.getAsBoolean() || !VelocitySender.hatRecht(spieler, "punish.gui")) {
             return fehler(anfrage, "Menü abgelaufen. Bitte neu öffnen und die Bridge-Version prüfen.");
         }
         String zeile = anfrage.extra();
@@ -518,7 +517,7 @@ public final class GuiBrueckenDienst {
                     eintrag.typ().anzeigename() + " [" + eintrag.scope() + "]",
                     "Ziel: " + eintrag.ziel() + "\nGrund: " + eintrag.grund()
                             + "\nVon: " + eintrag.ausfuehrer() + "\nAm: " + formatZeitpunkt(eintrag.zeitstempel()),
-                    aktion == null ? "" : aktion, name));
+                    aktion, name));
         }
         return paginieren(anfrage, zeilen, "History für " + name);
     }
@@ -584,7 +583,11 @@ public final class GuiBrueckenDienst {
             return new Protokoll.GuiAntwort(anfrage.requestId(), false,
                     "Report #" + id + " existiert nicht.", 1, 1, 0, List.of());
         }
-        ReportRecord report = gefunden.get();
+        var zeilen = reportZeilen(gefunden.get());
+        return new Protokoll.GuiAntwort(anfrage.requestId(), true, "Report #" + id, 1, 1, zeilen.size(), zeilen);
+    }
+
+    private static List<Protokoll.GuiZeile> reportZeilen(ReportRecord report) {
         String reportId = String.valueOf(report.id());
         String details = "Grund: " + report.grund() + "\nVon: " + report.reporterName()
                 + "\nServer: " + report.server() + "\nStatus: " + report.status().name();
@@ -608,7 +611,7 @@ public final class GuiBrueckenDienst {
             zeilen.add(new Protokoll.GuiZeile("REPORT_AKTION", "Erledigt",
                     "Report #" + reportId + " schließen.", "reports close " + reportId, reportId));
         }
-        return new Protokoll.GuiAntwort(anfrage.requestId(), true, "Report #" + id, 1, 1, zeilen.size(), zeilen);
+        return zeilen;
     }
 
     private boolean dauerPasst(String befehl, String dauer) {
@@ -623,7 +626,7 @@ public final class GuiBrueckenDienst {
         return switch (new TimeParser().parsen(dauer)) {
             case ParseResult.Geltzeit(long millis) -> millis <= maximum * 60_000L
                     && (!befehl.equals("ban") || millis >= config.banMinMinuten() * 60_000L);
-            case ParseResult.Permanent permanent -> befehl.equals("freeze");
+            case ParseResult.Permanent() -> befehl.equals("freeze");
             default -> false;
         };
     }
@@ -656,7 +659,7 @@ public final class GuiBrueckenDienst {
             zeilen.add(new Protokoll.GuiZeile("STUFE", stufe.schluessel(),
                     String.valueOf(config.verstossStufenPunkte(stufe)), "", ""));
         }
-        var server = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        var server = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         server.addAll(config.bekannteServer());
         for (var registered : proxy.getAllServers()) {
             server.add(registered.getServerInfo().getName());
@@ -664,14 +667,14 @@ public final class GuiBrueckenDienst {
         for (String name : server) {
             if (!name.isBlank()) { zeilen.add(new Protokoll.GuiZeile("SERVER", name, "", "", "")); }
         }
-        return paginieren(anfrage, zeilen, "Katalog " + zeilen.hashCode(), SEITEN_GROESSE);
+        return paginieren(anfrage, zeilen, "Katalog " + zeilen.hashCode());
     }
 
     static Protokoll.GuiAntwort katalogSeite(Protokoll.GuiAnfrage anfrage,
                                              java.util.List<Protokoll.GuiZeile> alle) {
         java.util.List<Protokoll.GuiZeile> quelle = alle == null ? java.util.List.of() : alle;
         // Die Bridge zeigt nur die Slots 0–44 einer 54er-Inventur.
-        return paginieren(anfrage, quelle, "Katalog", SEITEN_GROESSE);
+        return paginieren(anfrage, quelle, "Katalog");
     }
 
     private Protokoll.GuiAntwort dossier(Protokoll.GuiAnfrage anfrage) {
@@ -767,7 +770,7 @@ public final class GuiBrueckenDienst {
                         eintrag.typ().anzeigename() + " [" + eintrag.scope() + "]",
                         "Grund: " + eintrag.grund() + "\nVon: " + eintrag.ausfuehrer()
                                 + "\nAm: " + formatZeitpunkt(eintrag.zeitstempel()),
-                        aktion == null ? "" : aktion, name));
+                        aktion, name));
             }
         }
 
@@ -790,12 +793,8 @@ public final class GuiBrueckenDienst {
         return auswahl.seite(alle, "Dossier für " + name);
     }
 
-    private Protokoll.GuiAntwort paginieren(Protokoll.GuiAnfrage anfrage, List<Protokoll.GuiZeile> alle, String kopf) {
-        return paginieren(anfrage, alle, kopf, SEITEN_GROESSE);
-    }
-
     private static Protokoll.GuiAntwort paginieren(Protokoll.GuiAnfrage anfrage,
-                                                   List<Protokoll.GuiZeile> alle, String kopf, int proSeite) {
+                                                   List<Protokoll.GuiZeile> alle, String kopf) {
         List<Integer> anfaenge = new ArrayList<>(List.of(0));
         try {
             int kopfBytes = Protokoll.guiAntwort(new Protokoll.GuiAntwort(
@@ -811,7 +810,7 @@ public final class GuiBrueckenDienst {
                     int groesse = puffer.size();
                     // Lange Gründe und mehrbyteige Zeichen müssen auch nach dem
                     // Tunnelrahmen (Sequenz, Signatur, GCM) in den Kanal passen.
-                    if (zeilen >= proSeite || bytes + groesse > budget) {
+                    if (zeilen >= SEITEN_GROESSE || bytes + groesse > budget) {
                         anfaenge.add(i);
                         bytes = kopfBytes;
                         zeilen = 0;

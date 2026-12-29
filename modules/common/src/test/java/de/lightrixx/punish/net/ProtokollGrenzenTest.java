@@ -8,7 +8,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tiefen-Audit (M9): exakte Grenzwerte der Protokoll-Validierung.
@@ -66,8 +65,7 @@ class ProtokollGrenzenTest {
         new Protokoll.TextMeta("general.yml", 1L, HASH, 1024, 1);
         new Protokoll.TextMeta("general.yml", Protokoll.MAX_TEXT_DATEI_BYTES, HASH,
                 Protokoll.MAX_MODELL_CHUNK_BYTES,
-                (int) ((Protokoll.MAX_TEXT_DATEI_BYTES + Protokoll.MAX_MODELL_CHUNK_BYTES - 1)
-                        / Protokoll.MAX_MODELL_CHUNK_BYTES));
+                Math.ceilDiv(Protokoll.MAX_TEXT_DATEI_BYTES, Protokoll.MAX_MODELL_CHUNK_BYTES));
         assertThrows(IllegalArgumentException.class,
                 () -> new Protokoll.TextMeta("general.yml", 0L, HASH, 1024, 1));
         assertThrows(IllegalArgumentException.class,
@@ -90,7 +88,7 @@ class ProtokollGrenzenTest {
 
     @Test
     @DisplayName("GuiAnfrage normalisiert Seite, Typ und requestId an der Grenze")
-    void guiAnfrageGrenzen() throws Exception {
+    void guiAnfrageGrenzen() {
         Protokoll.GuiAnfrage anfrage = new Protokoll.GuiAnfrage(1L, null, " ", null, null, 0, null);
         assertEquals(1, anfrage.seite());
         assertEquals(Protokoll.GUI_STATUS, anfrage.typ());
@@ -113,8 +111,7 @@ class ProtokollGrenzenTest {
         Protokoll.Paket paket = Protokoll.paket(Protokoll.guiAntwort(antwort));
         Protokoll.GuiAntwort gelesen = Protokoll.leseGuiAntwort(paket.nutzdaten());
         assertEquals(Protokoll.MAX_GUI_ZEILEN, gelesen.eintraege().size());
-        assertEquals("titel0", gelesen.eintraege().get(0).titel());
-        assertTrue(gelesen.eintraege().get(Protokoll.MAX_GUI_ZEILEN - 1).titel()
-                .equals("titel" + (Protokoll.MAX_GUI_ZEILEN - 1)));
+        assertEquals("titel0", gelesen.eintraege().getFirst().titel());
+        assertEquals("titel" + (Protokoll.MAX_GUI_ZEILEN - 1), gelesen.eintraege().getLast().titel());
     }
 }

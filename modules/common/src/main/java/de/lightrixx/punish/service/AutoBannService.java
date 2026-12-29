@@ -53,7 +53,7 @@ public final class AutoBannService {
     }
 
     private void benachrichtige() {
-        if (SpeicherTransaktion.verzoegere(() -> benachrichtige())) {
+        if (SpeicherTransaktion.verzoegere(this::benachrichtige)) {
             return;
         }
         for (var eintrag : beobachter) {
@@ -266,13 +266,10 @@ public final class AutoBannService {
         for (BanRecord b : abgelaufeneAutos) {
             try {
 
-                int vor = zeremonie;
                 behandleAutoBannAblauf(b);
 
                 if (banRepository.finden(b.spielerUuid(), b.scope()).isEmpty()) {
-                    zeremonie = vor + 1;
-                } else {
-                    zeremonie = vor;
+                    zeremonie++;
                 }
             } catch (Exception e) {
                 LOG.warn("Auto-Bann-Cleanup für {} fehlgeschlagen.", b.spielerUuid(), e);

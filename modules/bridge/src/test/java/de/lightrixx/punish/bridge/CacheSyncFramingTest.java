@@ -106,27 +106,27 @@ class CacheSyncFramingTest {
     }
 
 
-    private static Protokoll.BanEintrag ban(UUID uuid, String scope) {
+    private static Protokoll.BanEintrag ban(UUID uuid) {
         return new Protokoll.BanEintrag(uuid, "Steve", "Hack", "Admin",
-                System.currentTimeMillis(), Long.MAX_VALUE, scope);
+                System.currentTimeMillis(), Long.MAX_VALUE, "global");
     }
 
-    private static Protokoll.MuteEintrag mute(UUID uuid, String scope) {
+    private static Protokoll.MuteEintrag mute(UUID uuid) {
         return new Protokoll.MuteEintrag(uuid, "Steve", "Spam", "Admin",
-                System.currentTimeMillis(), System.currentTimeMillis() + 3600000L, scope);
+                System.currentTimeMillis(), System.currentTimeMillis() + 3600000L, "global");
     }
 
     @Test
     void banCacheBleibtBisSyncEndeUnveraendert() {
         BanCache cache = new BanCache();
         UUID alt = UUID.randomUUID();
-        cache.ersetzeAlle(List.of(ban(alt, "global")));
+        cache.ersetzeAlle(List.of(ban(alt)));
         assertTrue(cache.istJeSynchronisiert());
 
         long generation = 987654321L;
         cache.syncBeginn(generation);
         UUID neu = UUID.randomUUID();
-        cache.setze(ban(neu, "global"));
+        cache.setze(ban(neu));
 
         long jetzt = System.currentTimeMillis();
         assertTrue(cache.findeAktiv(alt, "lobby", jetzt).isPresent());
@@ -141,7 +141,7 @@ class CacheSyncFramingTest {
     void muteCacheFalscheGenerationWirdIgnoriert() {
         MuteCache cache = new MuteCache();
         UUID alt = UUID.randomUUID();
-        cache.ersetzeAlle(List.of(mute(alt, "global")));
+        cache.ersetzeAlle(List.of(mute(alt)));
 
         cache.syncBeginn(111L);
         cache.syncEnde(222L);
@@ -214,7 +214,7 @@ class CacheSyncFramingTest {
         byte[] signiert = TunnelSignatur.signieren(
                 Protokoll.rahmeMitSequenz(paket, sequenz.incrementAndGet()),
                 TunnelSignatur.schluesselAus(TUNNEL_SECRET, TunnelSignatur.Richtung.PROXY_ZU_BRIDGE));
-        client.onPluginMessageReceived(Protokoll.KANAL, (org.bukkit.entity.Player) null, TunnelTestHilfe.nachAussen(client, TUNNEL_SECRET, signiert));
+        client.onPluginMessageReceived(Protokoll.KANAL, TunnelTestHilfe.traeger(), TunnelTestHilfe.nachAussen(client, TUNNEL_SECRET, signiert));
     }
 
     @Test
@@ -228,18 +228,18 @@ class CacheSyncFramingTest {
 
         long jetzt = System.currentTimeMillis();
         UUID alt = UUID.randomUUID();
-        mutes.setze(mute(alt, "global"));
+        mutes.setze(mute(alt));
 
         long generation = 424242L;
         java.util.concurrent.atomic.AtomicLong sequenz = new java.util.concurrent.atomic.AtomicLong();
         sende(client, sequenz, Protokoll.syncBegin(generation));
         for (int i = 0; i < 250; i++) {
-            Protokoll.BanEintrag eintrag = ban(UUID.randomUUID(), "global");
+            Protokoll.BanEintrag eintrag = ban(UUID.randomUUID());
             sende(client, sequenz, Protokoll.nachricht(Protokoll.BAN_SETZEN,
                     out -> Protokoll.schreibeBan(out, eintrag)));
         }
         UUID neu = UUID.randomUUID();
-        Protokoll.MuteEintrag neuerMute = mute(neu, "global");
+        Protokoll.MuteEintrag neuerMute = mute(neu);
         sende(client, sequenz, Protokoll.nachricht(Protokoll.MUTE_SETZEN,
                 out -> Protokoll.schreibeMute(out, neuerMute)));
         sende(client, sequenz, Protokoll.syncEnd(generation));
@@ -268,7 +268,7 @@ class CacheSyncFramingTest {
         java.util.concurrent.atomic.AtomicLong sequenz = new java.util.concurrent.atomic.AtomicLong();
         sende(client, sequenz, Protokoll.syncBegin(generation));
         for (int i = 0; i < 250; i++) {
-            Protokoll.BanEintrag eintrag = ban(UUID.randomUUID(), "global");
+            Protokoll.BanEintrag eintrag = ban(UUID.randomUUID());
             sende(client, sequenz, Protokoll.nachricht(Protokoll.BAN_SETZEN,
                     out -> Protokoll.schreibeBan(out, eintrag)));
         }
@@ -288,7 +288,7 @@ class CacheSyncFramingTest {
     void syncBeginMitUngueltigerGenerationIstNoOp() {
         BanCache cache = new BanCache();
         UUID uuid = UUID.randomUUID();
-        cache.ersetzeAlle(List.of(ban(uuid, "global")));
+        cache.ersetzeAlle(List.of(ban(uuid)));
         cache.syncBeginn(0L);
         cache.syncEnde(-5L);
         assertTrue(cache.findeAktiv(uuid, "lobby", System.currentTimeMillis()).isPresent());
@@ -299,7 +299,7 @@ class CacheSyncFramingTest {
         MuteCache cache = new MuteCache();
         List<Protokoll.MuteEintrag> initial = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
-            initial.add(mute(UUID.randomUUID(), "global"));
+            initial.add(mute(UUID.randomUUID()));
         }
         cache.ersetzeAlle(initial);
         int vorher = cache.groesse();
@@ -307,7 +307,7 @@ class CacheSyncFramingTest {
         long generation = 999001L;
         cache.syncBeginn(generation);
         for (int i = 0; i < 250; i++) {
-            cache.setze(mute(UUID.randomUUID(), "global"));
+            cache.setze(mute(UUID.randomUUID()));
         }
         assertEquals(vorher, cache.groesse());
         cache.syncEnde(generation);
@@ -322,7 +322,7 @@ class CacheSyncFramingTest {
         cache.leeren();
 
         UUID neu = UUID.randomUUID();
-        cache.setze(ban(neu, "global"));
+        cache.setze(ban(neu));
         long jetzt = System.currentTimeMillis();
         assertTrue(cache.findeAktiv(neu, "lobby", jetzt).isPresent(),
                 "Nach leeren() muss setze sofort sichtbar sein (Generation zurückgesetzt)");
@@ -339,7 +339,7 @@ class CacheSyncFramingTest {
         long generation = 777001L;
         cache.syncBeginn(generation);
         UUID neu = UUID.randomUUID();
-        cache.setze(mute(neu, "global"));
+        cache.setze(mute(neu));
         cache.syncBeginn(generation);
         long jetzt = System.currentTimeMillis();
         cache.syncEnde(generation);

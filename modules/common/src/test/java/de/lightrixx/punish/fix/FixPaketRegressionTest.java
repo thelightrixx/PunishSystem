@@ -19,6 +19,8 @@ import de.lightrixx.punish.storage.YamlSpeicher;
 import de.lightrixx.punish.update.HangarUpdateService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
 
 import java.io.File;
 import java.util.List;
@@ -30,6 +32,10 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -57,12 +63,16 @@ class FixPaketRegressionTest {
         }
     }
 
+    private IoExecutor io;
+
     @AfterEach
     void aufraeumen() {
+        boolean beendet = io == null || io.herunterfahren(5, TimeUnit.SECONDS);
         RangBuendel.laden(Map.of());
         RangBuendel.ladenGewichte(Map.of());
         PlayerCache.setMojangStubForTests(null);
         PlayerCache.resetMojangCircuitForTests();
+        assertTrue(beendet, "I/O-Aufträge wurden nicht vollständig abgeschlossen");
     }
 
     // A-007 Rang-Hierarchie
@@ -144,17 +154,15 @@ class FixPaketRegressionTest {
         assertEquals(50, RangBuendel.gewichtFuerGruppe("moderator"));
         assertEquals(80, RangBuendel.gewichtFuerGruppe("admin"));
         assertEquals(0, RangBuendel.gewichtFuerGruppe("unbekannt"));
-        assertEquals(50, RangBuendel.maxGewichtFuer(k -> "punish.moderator".equals(k)));
+        assertEquals(50, RangBuendel.maxGewichtFuer("punish.moderator"::equals));
     }
 
     // A-008 Offline-IP-Schutz
     @Test
-    void a008_offlineIpSchutzBlockiert() throws Exception {
-        File tmp = new File(System.getProperty("java.io.tmpdir"), "punish-fix-" + System.nanoTime());
-        tmp.mkdirs();
+    void a008_offlineIpSchutzBlockiert(@TempDir File tmp) {
         YamlSpeicher yaml = mock(YamlSpeicher.class);
         when(yaml.laden(any(File.class))).thenReturn(Map.of());
-        IoExecutor io = new IoExecutor();
+        io = new IoExecutor();
         OfflineVerzeichnis offline = mock(OfflineVerzeichnis.class);
         when(offline.istMainThread()).thenReturn(false);
         PlayerCache cache = new PlayerCache(tmp, yaml, io, offline);
@@ -163,28 +171,22 @@ class FixPaketRegressionTest {
         ProtectionService schutz = mock(ProtectionService.class);
         when(schutz.istGeschuetzt(eq(geschuetztUuid))).thenReturn(true);
         when(schutz.istGeschuetzt(eq(geschuetztUuid), any())).thenReturn(true);
-        SpielerVerzeichnis verzeichnis = mock(SpielerVerzeichnis.class);
-        when(verzeichnis.onlineSpieler()).thenReturn(List.of());
         assertTrue(IpSchutzHelper.istIpDurchOfflineSchutzBlockiert("5.6.7.8", schutz, cache, null));
         assertFalse(IpSchutzHelper.istIpDurchOfflineSchutzBlockiert("9.9.9.9", schutz, cache, null));
-        io.herunterfahren(5, TimeUnit.SECONDS);
     }
 
     // A-009 Stale Namen Revalidierung
     @Test
-    void a009_staleLoestRevalidierungAus() throws Exception {
-        File tmp = new File(System.getProperty("java.io.tmpdir"), "punish-fix-" + System.nanoTime());
-        tmp.mkdirs();
+    void a009_staleLoestRevalidierungAus(@TempDir File tmp) {
         YamlSpeicher yaml = mock(YamlSpeicher.class);
         when(yaml.laden(any(File.class))).thenReturn(Map.of());
-        IoExecutor io = new IoExecutor();
+        io = new IoExecutor();
         OfflineVerzeichnis offline = mock(OfflineVerzeichnis.class);
         when(offline.istMainThread()).thenReturn(true);
         PlayerCache cache = new PlayerCache(tmp, yaml, io, offline);
         UUID altUuid = UUID.randomUUID();
         long alt = System.currentTimeMillis() - 38L * 24L * 60L * 60L * 1000L;
         cache.aktualisieren(new CachedPlayer(altUuid, "StaleName", "unbekannt", alt));
-        // aktualisieren setzt zuletzt-gesehen? CachedPlayer behält übergebenen Wert
         AtomicReference<String> beobachtet = new AtomicReference<>();
         cache.setRevalidierungsBeobachter(beobachtet::set);
         Optional<CachedPlayer> ergebnis = cache.findeExternOffline("StaleName");
@@ -192,14 +194,13 @@ class FixPaketRegressionTest {
         assertEquals(altUuid, ergebnis.get().uuid());
         assertEquals("StaleName", beobachtet.get());
         assertTrue(cache.anzahlRevalidierungenAngestossen() >= 1);
-        io.herunterfahren(5, TimeUnit.SECONDS);
     }
 
     // A-015 Eskalations-Cap zählt und warnt
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
     void a015_nurAktiveVormerkungenBelegenPlaetze(boolean abgelaufen,
-                                                   @org.junit.jupiter.api.io.TempDir File daten) {
+                                                   @TempDir File daten) throws java.io.IOException {
         var yaml = new MerkenderSpeicher();
         var repo = new WarnRepository(daten, yaml, mock(IoExecutor.class));
         long zeit = System.currentTimeMillis() - (abgelaufen ? TimeUnit.HOURS.toMillis(2) : 0L);
@@ -212,7 +213,7 @@ class FixPaketRegressionTest {
         var ordner = new File(daten, "warns");
         assertTrue(ordner.mkdir());
         var datei = new File(ordner, vorher + ".yml");
-        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> { assertTrue(datei.createNewFile()); });
+        assertTrue(datei.createNewFile());
         yaml.speichern(Map.of("warns", eintraege.stream().map(w -> Map.of("nummer", w.nummer(),
                 "spieler-name", w.spielerName(), "grund", w.grund(), "ausfuehrer", w.ausfuehrer(),
                 "erstellt-am", zeit, "eskalation", "1:LOW:false:Spam")).toList()), datei);
@@ -226,12 +227,10 @@ class FixPaketRegressionTest {
 
     // A-016 IP-Retention
     @Test
-    void a016_abgelaufeneIpWirdAnonymisiertFrischeBleibt() throws Exception {
-        File tmp = new File(System.getProperty("java.io.tmpdir"), "punish-fix-" + System.nanoTime());
-        tmp.mkdirs();
+    void a016_abgelaufeneIpWirdAnonymisiertFrischeBleibt(@TempDir File tmp) {
         YamlSpeicher yaml = mock(YamlSpeicher.class);
         when(yaml.laden(any(File.class))).thenReturn(Map.of());
-        IoExecutor io = new IoExecutor();
+        io = new IoExecutor();
         OfflineVerzeichnis offline = mock(OfflineVerzeichnis.class);
         PlayerCache cache = new PlayerCache(tmp, yaml, io, offline);
         long frist = 90L * 24L * 60L * 60L * 1000L;
@@ -244,17 +243,14 @@ class FixPaketRegressionTest {
         assertEquals(1, anonymisiert);
         assertEquals("unbekannt", cache.finden(altUuid).orElseThrow().letzteIp());
         assertEquals("2.2.2.2", cache.finden(neuUuid).orElseThrow().letzteIp());
-        io.herunterfahren(5, TimeUnit.SECONDS);
     }
 
     // A-016b Konfigurierte IP-Retention wird angewendet
     @Test
-    void a016b_konfigurierteFristWirdAngewendet() throws Exception {
-        File tmp = new File(System.getProperty("java.io.tmpdir"), "punish-fix-retention-" + System.nanoTime());
-        tmp.mkdirs();
+    void a016b_konfigurierteFristWirdAngewendet(@TempDir File tmp) {
         YamlSpeicher yaml = mock(YamlSpeicher.class);
         when(yaml.laden(any(File.class))).thenReturn(Map.of());
-        IoExecutor io = new IoExecutor();
+        io = new IoExecutor();
         OfflineVerzeichnis offline = mock(OfflineVerzeichnis.class);
         PlayerCache cache = new PlayerCache(tmp, yaml, io, offline);
         cache.setIpRetentionTage(30);
@@ -267,7 +263,6 @@ class FixPaketRegressionTest {
         assertEquals(1, cache.sweepAbgelaufeneIps());
         assertEquals("unbekannt", cache.finden(altUuid).orElseThrow().letzteIp());
         assertEquals("2.2.2.2", cache.finden(neuUuid).orElseThrow().letzteIp());
-        io.herunterfahren(5, TimeUnit.SECONDS);
     }
 
     /**
@@ -276,12 +271,9 @@ class FixPaketRegressionTest {
      * die Persistenz des anonymisierten Stands ab.
      */
     @Test
-    void a016c_sweepPersistiertAnonymisierteIp() throws Exception {
-        File tmp = new File(System.getProperty("java.io.tmpdir"),
-                "punish-fix-retention-save-" + System.nanoTime());
-        tmp.mkdirs();
+    void a016c_sweepPersistiertAnonymisierteIp(@TempDir File tmp) {
         MerkenderSpeicher yaml = new MerkenderSpeicher();
-        IoExecutor io = new IoExecutor();
+        io = new IoExecutor();
         OfflineVerzeichnis offline = mock(OfflineVerzeichnis.class);
         PlayerCache cache = new PlayerCache(tmp, yaml, io, offline);
         cache.setIpRetentionTage(30);
@@ -292,12 +284,10 @@ class FixPaketRegressionTest {
         assertEquals(1, cache.sweepAbgelaufeneIps());
         assertTrue(io.warteAufIdle(5, TimeUnit.SECONDS), "IO-Queue sollte leer sein");
         Map<String, Object> stand = yaml.letzterStand;
-        assertTrue(stand != null, "Retention muss den Cache persistieren");
-        Object roh = stand.get(altUuid.toString());
-        assertTrue(roh instanceof Map<?, ?>, "Persistierter Eintrag fehlt");
-        assertEquals("unbekannt", ((Map<?, ?>) roh).get("letzte-ip"),
+        assertNotNull(stand, "Retention muss den Cache persistieren");
+        Map<?, ?> eintrag = assertInstanceOf(Map.class, stand.get(altUuid.toString()), "Persistierter Eintrag fehlt");
+        assertEquals("unbekannt", eintrag.get("letzte-ip"),
                 "Anonymisierte IP muss auf der Platte landen");
-        io.herunterfahren(5, TimeUnit.SECONDS);
     }
 
     // A-018 Kürzungshinweis
@@ -337,15 +327,18 @@ class FixPaketRegressionTest {
         var planer = mock(de.lightrixx.punish.core.AuftragsPlaner.class);
         var aufgabe = mock(de.lightrixx.punish.core.GeplanteAufgabe.class);
         when(planer.intervallAsync(any(), any(Long.class), any(Long.class))).thenReturn(aufgabe);
-        var feuer = new java.util.concurrent.atomic.AtomicBoolean(false);
-        var ergebnis = HangarUpdateService.planeHinweisIntervall(planer, () -> 60L, () -> feuer.set(true));
-        assertTrue(ergebnis == aufgabe);
-        org.mockito.Mockito.verify(planer).intervallAsync(any(), eq(60L * 60L * 20L), eq(60L * 60L * 20L));
+        var pruefung = mock(Runnable.class);
+        var ergebnis = HangarUpdateService.planeHinweisIntervall(planer, () -> 60L, pruefung);
+        assertSame(aufgabe, ergebnis);
+        var geplant = ArgumentCaptor.forClass(Runnable.class);
+        org.mockito.Mockito.verify(planer).intervallAsync(geplant.capture(), eq(60L * 60L * 20L), eq(60L * 60L * 20L));
+        org.mockito.Mockito.verifyNoInteractions(pruefung);
+        geplant.getValue().run();
+        org.mockito.Mockito.verify(pruefung).run();
         assertEquals(60L * 60L * 20L, HangarUpdateService.ticksFuerIntervallMinuten(60L));
         assertEquals(0L, HangarUpdateService.ticksFuerIntervallMinuten(0L));
-        var kein = HangarUpdateService.planeHinweisIntervall(planer, () -> 0L, () -> {
-        });
-        assertTrue(kein == null);
+        assertNull(HangarUpdateService.planeHinweisIntervall(planer, () -> 0L, pruefung));
+        org.mockito.Mockito.verifyNoMoreInteractions(planer);
     }
 
     // D-006 Downgrade
@@ -522,7 +515,7 @@ class FixPaketRegressionTest {
         when(schutz.istFailClosed()).thenReturn(false);
         var befehl = new HinweisBefehl(messages, schutz);
         var sender = mock(BefehlsSender.class);
-        befehl.hinweis(sender, "Steve", ProtectionService.SchutzErgebnis.UNSICHER);
+        befehl.unsichererHinweis(sender);
         org.mockito.Mockito.verify(messages).senden(sender,
                 MessageKeys.SCHUTZ_HINWEIS_UNBEKANNT_ERLAUBT, Map.of("spieler", "Steve"));
     }
@@ -656,9 +649,8 @@ class FixPaketRegressionTest {
             super(messages, mock(Konfiguration.class), schutz, mock(PlayerCache.class));
         }
 
-        private void hinweis(BefehlsSender sender, String name,
-                             ProtectionService.SchutzErgebnis ergebnis) {
-            sendeSchutzHinweis(sender, name, ergebnis);
+        private void unsichererHinweis(BefehlsSender sender) {
+            sendeSchutzHinweis(sender, "Steve", ProtectionService.SchutzErgebnis.UNSICHER);
         }
 
         @Override

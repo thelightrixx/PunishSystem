@@ -65,7 +65,7 @@ import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-@Plugin(id = "punishsystem", name = "PunishSystemVelocity", version = "v4.7.1",
+@Plugin(id = "punishsystem", name = "PunishSystemVelocity", version = "v4.7.2",
         description = "Zentrales Bestrafungssystem mit Server-Scopes (by lightrixx).",
         authors = {"lightrixx"})
 public final class PunishVelocity {
@@ -289,10 +289,10 @@ public final class PunishVelocity {
                     + "gültiges Secret bleibt der Tunnel fail-closed und keine Bridge verbindet.", e);
         }
         muteService.beobachterHinzufuegen(uuid -> muteSyncAnstossen());
-        ipMuteService.beobachterHinzufuegen(() -> muteSyncAnstossen());
-        banService.beobachterHinzufuegen(() -> muteSyncAnstossen());
-        autoBannService.beobachterHinzufuegen(() -> muteSyncAnstossen());
-        timeoutService.beobachterHinzufuegen(() -> muteSyncAnstossen());
+        ipMuteService.beobachterHinzufuegen(this::muteSyncAnstossen);
+        banService.beobachterHinzufuegen(this::muteSyncAnstossen);
+        autoBannService.beobachterHinzufuegen(this::muteSyncAnstossen);
+        timeoutService.beobachterHinzufuegen(this::muteSyncAnstossen);
         freezeService.beobachterHinzufuegen(uuid -> muteSyncAnstossen());
         kanal.registrieren();
         starteMuteSyncPush();
@@ -361,9 +361,9 @@ public final class PunishVelocity {
         }
         this.luckPermsKontext = lpKontext;
         muteService.beobachterHinzufuegen(uuid -> lpKontext.signalUpdate());
-        banService.beobachterHinzufuegen(() -> lpKontext.signalUpdate());
-        autoBannService.beobachterHinzufuegen(() -> lpKontext.signalUpdate());
-        timeoutService.beobachterHinzufuegen(() -> lpKontext.signalUpdate());
+        banService.beobachterHinzufuegen(lpKontext::signalUpdate);
+        autoBannService.beobachterHinzufuegen(lpKontext::signalUpdate);
+        timeoutService.beobachterHinzufuegen(lpKontext::signalUpdate);
         freezeService.beobachterHinzufuegen(uuid -> lpKontext.signalUpdate());
 
         StrafListener strafListener = new StrafListener(proxy, logger, playerCache, banService,
@@ -403,7 +403,7 @@ public final class PunishVelocity {
         strafListener.setVerpasstNachsendung(verpasstRepo, verzeichnis, broadcastService);
         strafListener.setAltWache(broadcastService, protectionService);
         try {
-            loggeZeroConfigStatus(config, nutztMysql, modellVerteilung);
+            loggeZeroConfigStatus(nutztMysql, modellVerteilung);
         } catch (Exception e) {
             logger.debug("Zero-Config-Status konnte nicht geloggt werden.", e);
         }
@@ -434,9 +434,9 @@ public final class PunishVelocity {
                 warteBestand("IP-Timeouts", () -> ipTimeoutService.bereinigeAbgelaufeneMitHistory("System"));
                 warteBestand("History-IP-Frist", () -> historyRepository.anonymisiereAbgelaufeneIps(jetzt,
                         config.ipAufbewahrungTage() * 86_400_000L));
-                warteBestand("Spieler-IP-Frist", () -> playerCache.sweepAbgelaufeneIps());
+                warteBestand("Spieler-IP-Frist", playerCache::sweepAbgelaufeneIps);
                 warteBestand("Alt-Wache", () -> strafListener.bereinigeAltWacheCooldowns(jetzt));
-                warteBestand("Verstöße", () -> verstossService.bereinigeAlleVerfallenen());
+                warteBestand("Verstöße", verstossService::bereinigeAlleVerfallenen);
                 warteBestand("Verpasste Nachrichten", () -> verpasstRepo.beschneidenAelterAls(jetzt - VERPASST_RETENTION_MILLIS));
             }, CLEANUP_PERIODE_TICKS, CLEANUP_PERIODE_TICKS);
         } catch (IllegalStateException e) {
@@ -446,10 +446,9 @@ public final class PunishVelocity {
         long reportWartungTicks = 30L * 20L;
         planer.intervallAsync(() -> reportService.wartung(System.currentTimeMillis()),
                 reportWartungTicks, reportWartungTicks);
-        logger.info("PunishSystemVelocity by lightrixx aktiviert. Scope-Default: "
-                + (config.serverName().equals(ServerScope.UNBEKANNT_WERT)
-                        ? "aktueller Server (Auto)"
-                        : config.serverName()));
+        String serverName = config.serverName();
+        logger.info("PunishSystemVelocity by lightrixx aktiviert. Scope-Default: {}",
+                ServerScope.UNBEKANNT_WERT.equals(serverName) ? "aktueller Server (Auto)" : serverName);
     }
 
     private void warteBestand(String bereich, Runnable aufgabe) {
@@ -526,8 +525,7 @@ public final class PunishVelocity {
         return java.util.Optional.ofNullable(vpnBlocklistenDienst);
     }
 
-    private void loggeZeroConfigStatus(VelocityKonfiguration config, boolean nutztMysql,
-                                       ModellVerteilung modellVerteilung) {
+    private void loggeZeroConfigStatus(boolean nutztMysql, ModellVerteilung modellVerteilung) {
         int serverAnzahl = 0;
         try {
             serverAnzahl = proxy.getAllServers().size();
@@ -707,7 +705,6 @@ public final class PunishVelocity {
             }
         } catch (Exception e) {
             logger.warn("Konnte Wunsch-Datenordner nicht auflösen, nutze injizierten Ordner.", e);
-            effektivPfad = datenOrdner;
         }
         migriereLegacyOrdner(datenOrdner, effektivPfad);
         File ordner = effektivPfad.toFile();

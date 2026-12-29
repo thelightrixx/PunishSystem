@@ -19,7 +19,6 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class BefehlszeitpunktTest {
@@ -125,7 +124,7 @@ class BefehlszeitpunktTest {
     void ersatzbannWirdNachWartenderSchutzpruefungNichtBearbeitet() {
         var original = ban("Original");
         var ersatz = ban("Ersatz");
-        when(banns.finden(uuid, ServerScope.global())).thenReturn(Optional.of(original), Optional.of(ersatz));
+        when(banns.finden(uuid, ServerScope.global())).thenReturn(Optional.of(original)).thenReturn(Optional.of(ersatz));
         when(sender.hatRecht(anyString())).thenReturn(true);
         when(schutz.pruefeSchutzSofort(uuid, ProtectionService.IgnoreTyp.BAN))
                 .thenReturn(Optional.of(ProtectionService.SchutzErgebnis.NICHT_GESCHUETZT));

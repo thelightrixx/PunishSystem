@@ -7,6 +7,12 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Die alten Nutzpakettests erhalten nun eine tatsächlich bestätigte äußere Sitzung. */
 final class TunnelTestHilfe {
     private static final java.util.Map<KanalClient, TunnelSitzung> PROXYS = new java.util.WeakHashMap<>();
+    static org.bukkit.entity.Player traeger() {
+        var spieler = org.mockito.Mockito.mock(org.bukkit.entity.Player.class);
+        org.mockito.Mockito.when(spieler.getUniqueId()).thenReturn(java.util.UUID.randomUUID());
+        return spieler;
+    }
+
     static synchronized TunnelSitzung verbinde(KanalClient client, String secret) throws Exception {
         var vorhanden = PROXYS.get(client);
         if (vorhanden != null) { return vorhanden; }

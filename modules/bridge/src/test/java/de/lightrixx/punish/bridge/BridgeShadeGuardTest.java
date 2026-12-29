@@ -173,8 +173,7 @@ class BridgeShadeGuardTest {
 
     private static java.util.List<String> pruefeKonstantenpool(Path datei,
             java.util.Set<String> eigeneKlassen) throws java.io.IOException {
-        String inhalt = new String(Files.readAllBytes(datei),
-                java.nio.charset.StandardCharsets.ISO_8859_1);
+        String inhalt = Files.readString(datei, java.nio.charset.StandardCharsets.ISO_8859_1);
         java.util.List<String> verstoesse = new java.util.ArrayList<>();
         for (String paket : java.util.List.of("de/lightrixx/punish/command/",
                 "de/lightrixx/punish/service/", "de/lightrixx/punish/hook/")) {

@@ -34,9 +34,7 @@ final class KanalVersand {
             }
             // cancel() allein reicht nicht aus, wenn der Scheduler den Auftrag bereits entnommen hat.
             if (offen.compareAndSet(true, false)) {
-                if (auftrag != null) {
-                    auftrag.cancel();
-                }
+                auftrag.cancel();
                 throw new IllegalStateException("Kanal-Versand vor dem Start abgebrochen.", e);
             }
             throw new IllegalStateException("Kanal-Versand bereits gestartet, Zustellung ungewiss.", e);

@@ -112,11 +112,12 @@ public final class PunishDiagnosticsCommand extends PunishCommand {
         List<Zeile> ergebnis = new ArrayList<>();
         ergebnis.add(new Zeile("Speicher (" + kontext.speicherTyp() + ")",
                 kontext.speicherOk(), kontext.speicherDetail()));
+        boolean mysqlAktuell = "mysql".equalsIgnoreCase(kontext.speicherTyp().trim());
         boolean yamlVeraltet = "yaml".equalsIgnoreCase(kontext.speicherTyp().trim());
         ergebnis.add(new Zeile("Speicher-Backend aktuell",
-                "mysql".equalsIgnoreCase(kontext.speicherTyp().trim()),
+                mysqlAktuell,
                 yamlVeraltet ? "YAML ist deprecated, speicher.typ=mysql empfohlen"
-                        : "mysql".equalsIgnoreCase(kontext.speicherTyp().trim()) ? "aktuell" : "unbekannt"));
+                        : mysqlAktuell ? "aktuell" : "unbekannt"));
         boolean failClosed = true;
         try {
             failClosed = configManager.schutzFailClosed();
@@ -162,7 +163,7 @@ public final class PunishDiagnosticsCommand extends PunishCommand {
             long muteMax = configManager.muteMaxMinuten();
             long banMax = configManager.banMaxMinuten();
             long banMin = configManager.banMinMinuten();
-            boolean ok = timeoutMax > 0 && muteMax > 0 && banMax > 0 && banMin > 0 && banMin <= banMax;
+            boolean ok = timeoutMax > 0 && muteMax > 0 && banMin > 0 && banMin <= banMax;
             String detail = "timeout-max=" + timeoutMax + ", mute-max=" + muteMax
                     + ", ban-min=" + banMin + ", ban-max=" + banMax;
             if (!ok) {

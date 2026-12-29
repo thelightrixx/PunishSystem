@@ -4,7 +4,6 @@ import de.lightrixx.punish.command.PunishCommand;
 import de.lightrixx.punish.core.AuftragsPlaner;
 import de.lightrixx.punish.core.BefehlsSender;
 import de.lightrixx.punish.core.SpielerVerzeichnis;
-import de.lightrixx.punish.model.HistoryType;
 import de.lightrixx.punish.model.ServerScope;
 import de.lightrixx.punish.service.HistoryService;
 import de.lightrixx.punish.service.MessageService;
@@ -97,7 +96,7 @@ public final class ModerationsBefehl extends PunishCommand {
         if (args[0].equalsIgnoreCase("create") && args.length >= 3) {
             bearbeiten(sender);
             var ziel = zielAufloesen(args[1]).orElseThrow(() -> new IllegalArgumentException("Spieler nicht gefunden."));
-            var fall = dienst.erstellen(ziel.uuid(), ziel.name(), rest(args, 2), ausfuehrerName(sender));
+            var fall = dienst.erstellen(ziel.uuid(), ziel.name(), fallText(args), ausfuehrerName(sender));
             hinweis(sender, "Fall #" + fall.id() + " angelegt.");
             return;
         }
@@ -119,7 +118,7 @@ public final class ModerationsBefehl extends PunishCommand {
             }
             case "notiz", "beweis" -> {
                 bearbeiten(sender);
-                String text = rest(args, 2);
+                String text = fallText(args);
                 boolean beweis = args[0].equalsIgnoreCase("beweis");
                 dienst.eintrag(id, ausfuehrerName(sender), beweis ? "BEWEIS" : "NOTIZ", 0,
                         beweis ? ModerationsDienst.beweisLink(text) : text);
@@ -321,8 +320,8 @@ public final class ModerationsBefehl extends PunishCommand {
         sender.nachricht(Component.text(text, NamedTextColor.YELLOW).clickEvent(ClickEvent.runCommand(befehl)));
     }
 
-    private static String rest(String[] args, int ab) {
-        return ModerationsDienst.text(String.join(" ", Arrays.copyOfRange(args, ab, args.length)), 2000);
+    private static String fallText(String[] args) {
+        return ModerationsDienst.text(String.join(" ", Arrays.copyOfRange(args, 2, args.length)), 2000);
     }
 
     private static long positiveId(String text) {

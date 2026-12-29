@@ -8,8 +8,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
-import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -140,7 +138,7 @@ public final class PlayerCache {
         List<CachedPlayer> persistieren = new ArrayList<>();
         int anonymisiert = 0;
         for (CachedPlayer alt : List.copyOf(cacheBestand().values())) {
-            if (alt == null || alt.letzteIp() == null
+            if (alt.letzteIp() == null
                     || alt.letzteIp().isBlank()
                     || "unbekannt".equalsIgnoreCase(alt.letzteIp().trim())) {
                 continue;
@@ -156,7 +154,7 @@ public final class PlayerCache {
                 }
                 negativCache.remove(alt.name().toLowerCase(Locale.ROOT));
                 anonymisiert++;
-                if (mysql != null) {
+                if (istMysql()) {
                     persistieren.add(neu);
                 }
             } catch (RuntimeException e) {
@@ -165,7 +163,7 @@ public final class PlayerCache {
         }
         if (!persistieren.isEmpty()) {
             for (CachedPlayer snapshot : persistieren) {
-                ioExecutor.ausfuehren(() -> mysql.speichereSpieler(snapshot, List.of()));
+                ioExecutor.ausfuehren(() -> speicherziel.mysql().speichereSpieler(snapshot, List.of()));
             }
         } else if (anonymisiert > 0) {
             speichern();
@@ -191,45 +189,40 @@ public final class PlayerCache {
             else { historienBestand().put(eintrag.getKey(), behalten); }
         }
         // Die DB-Frist gilt auch für Zeilen, die im lokalen Cache fehlen.
-        if (mysql != null) {
-            ioExecutor.ausfuehren(() -> mysql.loescheAbgelaufeneKontakte(grenze));
+        if (istMysql()) {
+            ioExecutor.ausfuehren(() -> speicherziel.mysql().loescheAbgelaufeneKontakte(grenze));
         }
     }
-    private final File datei;
-    private final YamlSpeicher yamlSpeicher;
+    private final Speicherziel<YamlSpeicher, SpielerMysql> speicherziel;
     private final IoExecutor ioExecutor;
     private final OfflineVerzeichnis offlineVerzeichnis;
-    private final SpielerMysql mysql;
 
     public PlayerCache(File pluginDatenOrdner, YamlSpeicher yamlSpeicher, IoExecutor ioExecutor,
                        OfflineVerzeichnis offlineVerzeichnis) {
         Objects.requireNonNull(pluginDatenOrdner, "Der Datenordner darf nicht null sein.");
-        this.yamlSpeicher = Objects.requireNonNull(yamlSpeicher, "Der YAML-Speicher darf nicht null sein.");
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
         this.offlineVerzeichnis = Objects.requireNonNull(offlineVerzeichnis,
                 "Das Offline-Verzeichnis darf nicht null sein.");
-        this.datei = new File(pluginDatenOrdner, DATEI_NAME);
-        this.mysql = null;
+        this.speicherziel = new Speicherziel<>(new File(pluginDatenOrdner, DATEI_NAME), yamlSpeicher);
     }
 
     public PlayerCache(MysqlVerbindung mysql, IoExecutor ioExecutor,
                        OfflineVerzeichnis offlineVerzeichnis) {
-        this.mysql = new SpielerMysql(Objects.requireNonNull(mysql, "Die MySQL-Verbindung darf nicht null sein."));
+        this.speicherziel = new Speicherziel<>(
+                new SpielerMysql(Objects.requireNonNull(mysql, "Die MySQL-Verbindung darf nicht null sein.")));
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
         this.offlineVerzeichnis = Objects.requireNonNull(offlineVerzeichnis,
                 "Das Offline-Verzeichnis darf nicht null sein.");
-        this.datei = null;
-        this.yamlSpeicher = null;
     }
 
     public boolean istMysql() {
-        return mysql != null;
+        return speicherziel.istMysql();
     }
 
     /** Beim Vergleich weder die YAML-Quelle noch den SQL-Zielbestand bereinigen. */
     public Collection<CachedPlayer> ladeFuerMigration() {
         laden(false);
-        if (mysql != null) { return alle(); }
+        if (istMysql()) { return alle(); }
         long grenze = System.currentTimeMillis() - ipRetentionMillis;
         return alle().stream().map(spieler -> spieler.zuletztGesehen() < grenze
                 ? new CachedPlayer(spieler.uuid(), spieler.name(), "unbekannt", spieler.zuletztGesehen())
@@ -237,7 +230,7 @@ public final class PlayerCache {
     }
 
     public Collection<IpHistorienEintrag> migrationsHistorie(Collection<CachedPlayer> spieler) {
-        if (mysql != null) {
+        if (istMysql()) {
             return historienBestand().values().stream().flatMap(werte -> werte.values().stream()).toList();
         }
         List<IpHistorienEintrag> ergebnis = new ArrayList<>();
@@ -264,17 +257,17 @@ public final class PlayerCache {
         } catch (RuntimeException e) {
             LOG.debug("Idle-Wait vor Cache-Reload übersprungen.", e);
         }
-        if (mysql != null) {
+        if (istMysql()) {
             ladeAusMysql();
             if (bereinigen) { sweepAbgelaufeneIps(); }
             return;
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            var ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
+            var ladeStatus = YamlSpeicher.status(speicherziel.yaml(), speicherziel.pfad());
             if (ladeStatus.fehler()) {
                 LOG.error("Spielerdatei {} konnte nicht gelesen werden. Der bisherige Bestand bleibt erhalten.",
-                        datei.getAbsolutePath());
+                        speicherziel.pfad().getAbsolutePath());
                 return;
             }
             var daten = SpielerYaml.lesen(ladeStatus.daten(), bereinigen);
@@ -296,10 +289,10 @@ public final class PlayerCache {
             // Keine IP eines abgewiesenen Logins übernehmen und alte IP-Fristen nicht verlängern.
             CachedPlayer neu = alt == null ? new CachedPlayer(uuid, name, "unbekannt", jetzt) : alt.mitName(name);
             cacheBestand().put(uuid, neu);
-            if (mysql == null) {
+            if (!istMysql()) {
                 speichern();
             } else {
-                ioExecutor.ausfuehren(() -> mysql.speichereSpieler(neu, List.of()));
+                ioExecutor.ausfuehren(() -> speicherziel.mysql().speichereSpieler(neu, List.of()));
             }
             return null;
         });
@@ -356,8 +349,8 @@ public final class PlayerCache {
             return;
         }
         letztePersistierung.put(uuid, jetzt);
-        if (mysql != null) {
-            ioExecutor.ausfuehren(() -> mysql.speichereSpieler(spieler, entfernt));
+        if (istMysql()) {
+            ioExecutor.ausfuehren(() -> speicherziel.mysql().speichereSpieler(spieler, entfernt));
         } else {
             speichern();
         }
@@ -455,7 +448,7 @@ public final class PlayerCache {
     }
 
     public List<CachedPlayer> findeNachIpMitHistorie(String ip) {
-        if (mysql == null) {
+        if (!istMysql()) {
             return findeNachIp(ip);
         }
         String kanonisch = kanonischeIpAus(ip);
@@ -509,11 +502,11 @@ public final class PlayerCache {
     public <T> T dauerhaftIp(Supplier<T> arbeit) {
         return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
             SpeicherTransaktion.sichereArbeitskarte(this, cache, (vorher, geaendert) -> {
-                if (mysql == null) { speichern(); }
+                if (!istMysql()) { speichern(); }
                 else {
                     for (UUID uuid : geaendert) {
                         CachedPlayer alt = vorher.get(uuid);
-                        if (alt != null) { mysql.speichereSpieler(alt, List.of()); }
+                        if (alt != null) { speicherziel.mysql().speichereSpieler(alt, List.of()); }
                     }
                 }
             }, neu -> {
@@ -527,8 +520,8 @@ public final class PlayerCache {
                 negativCache.keySet().removeAll(namen.keySet());
             });
             SpeicherTransaktion.sichereArbeitskarte(historieTeilnehmer, ipHistorie, (vorher, geaendert) -> {
-                if (mysql != null) {
-                    for (String ip : geaendert) { mysql.stelleIpHistorieWiederHer(ip, vorher.get(ip)); }
+                if (istMysql()) {
+                    for (String ip : geaendert) { speicherziel.mysql().stelleIpHistorieWiederHer(ip, vorher.get(ip)); }
                 }
             }, neu -> ipHistorie = neu);
             return arbeit.get();
@@ -540,10 +533,10 @@ public final class PlayerCache {
         return dauerhaftIp(() -> {
             String kanonisch = kanonischeIpAus(ip);
             if (kanonisch == null) { return 0; }
-            if (mysql != null) {
+            if (istMysql()) {
                 var erwartet = historienBestand().get(kanonisch);
                 Map<UUID, IpHistorienEintrag> kontakte = erwartet == null ? Map.of() : Map.copyOf(erwartet);
-                ioExecutor.ausfuehren(() -> mysql.pruefeIpKontakte(kanonisch, kontakte));
+                ioExecutor.ausfuehren(() -> speicherziel.mysql().pruefeIpKontakte(kanonisch, kontakte));
             }
             int anzahl = 0;
             for (CachedPlayer alt : List.copyOf(cacheBestand().values())) {
@@ -551,10 +544,10 @@ public final class PlayerCache {
                 // Eine Datenbereinigung ist kein neuer Spielerbesuch.
                 CachedPlayer neu = new CachedPlayer(alt.uuid(), alt.name(), "unbekannt", alt.zuletztGesehen());
                 cacheBestand().put(alt.uuid(), neu);
-                if (mysql != null) { ioExecutor.ausfuehren(() -> mysql.anonymisiereKontakt(alt)); }
+                if (istMysql()) { ioExecutor.ausfuehren(() -> speicherziel.mysql().anonymisiereKontakt(alt)); }
                 anzahl++;
             }
-            if (mysql == null && anzahl > 0) { speichern(); }
+            if (!istMysql() && anzahl > 0) { speichern(); }
             loescheIpHistorie(kanonisch);
             return anzahl;
         });
@@ -570,8 +563,8 @@ public final class PlayerCache {
             return;
         }
         historienBestand().remove(kanonisch);
-        if (mysql != null) {
-            ioExecutor.ausfuehren(() -> mysql.loescheHistorie(kanonisch));
+        if (istMysql()) {
+            ioExecutor.ausfuehren(() -> speicherziel.mysql().loescheHistorie(kanonisch));
         }
     }
 
@@ -753,32 +746,6 @@ public final class PlayerCache {
         }
     }
 
-    static int anonymisiereAbgelaufeneIn(ConcurrentHashMap<UUID, CachedPlayer> karte,
-                                          long jetztMillis, long fristMillis) {
-        if (karte == null || karte.isEmpty() || fristMillis <= 0) {
-            return 0;
-        }
-        int anonymisiert = 0;
-        for (Map.Entry<UUID, CachedPlayer> eintrag : karte.entrySet()) {
-            CachedPlayer alt = eintrag.getValue();
-            if (alt == null || alt.letzteIp() == null || alt.letzteIp().isBlank()
-                    || "unbekannt".equalsIgnoreCase(alt.letzteIp().trim())) {
-                continue;
-            }
-            try {
-                if (jetztMillis - alt.zuletztGesehen() > fristMillis) {
-                    karte.put(alt.uuid(), new CachedPlayer(alt.uuid(), alt.name(), "unbekannt",
-                            alt.zuletztGesehen()));
-                    anonymisiert++;
-                }
-            } catch (RuntimeException e) {
-                LOG.warn("Veraltete Spieler-IP für {} konnte nicht anonymisiert werden.", eintrag.getKey(), e);
-                continue;
-            }
-        }
-        return anonymisiert;
-    }
-
     static UUID offlineUuidFuer(String name) {
         String getrimmt = name == null ? "unbekannt" : name.trim();
         return UUID.nameUUIDFromBytes(
@@ -843,10 +810,6 @@ public final class PlayerCache {
         return MojangProfile.mojangCircuitOffen();
     }
 
-    static String leseBegrenzt(InputStream in, int maxBytes) throws IOException {
-        return MojangProfile.leseBegrenzt(in, maxBytes);
-    }
-
     public static Optional<UUID> mojangUuidFuer(String name) {
         return MojangProfile.mojangUuidFuer(name);
     }
@@ -887,7 +850,7 @@ public final class PlayerCache {
 
     public int migrationImport(Collection<CachedPlayer> alle) {
         Objects.requireNonNull(alle, "Die Spieler-Liste darf nicht null sein.");
-        if (mysql == null) {
+        if (!istMysql()) {
             throw new IllegalStateException("Migration nur im MySQL-Modus möglich.");
         }
         StoreLock.LOCK.writeLock().lock();
@@ -905,7 +868,7 @@ public final class PlayerCache {
                 snapshot.add(spieler);
             }
             final List<CachedPlayer> kopie = List.copyOf(snapshot);
-            ioExecutor.ausfuehren(() -> mysql.speichereAlle(kopie));
+            ioExecutor.ausfuehren(() -> speicherziel.mysql().speichereAlle(kopie));
             return kopie.size();
         } finally {
             StoreLock.LOCK.writeLock().unlock();
@@ -915,8 +878,8 @@ public final class PlayerCache {
     private void ladeAusMysql() {
         StoreLock.LOCK.writeLock().lock();
         try {
-            var tmpCache = mysql.ladeSpieler();
-            var tmpHistorie = mysql.ladeHistorie();
+            var tmpCache = speicherziel.mysql().ladeSpieler();
+            var tmpHistorie = speicherziel.mysql().ladeHistorie();
             ersetzeSpieler(tmpCache);
             historienBestand().clear();
             historienBestand().putAll(tmpHistorie);
@@ -928,11 +891,11 @@ public final class PlayerCache {
     }
 
     private void speichern() {
-        ioExecutor.ausfuehrenMitSchluessel(datei.getName(), () -> {
+        ioExecutor.ausfuehrenMitSchluessel(speicherziel.pfad().getName(), () -> {
             List<CachedPlayer> snapshot = List.copyOf(cacheBestand().values());
             Map<String, Object> rohSnapshot = new HashMap<>(rohQuarantaene);
             Map<String, Object> daten = SpielerYaml.schreiben(snapshot, rohSnapshot);
-            yamlSpeicher.speichern(daten, datei);
+            speicherziel.yaml().speichern(daten, speicherziel.pfad());
         });
     }
 

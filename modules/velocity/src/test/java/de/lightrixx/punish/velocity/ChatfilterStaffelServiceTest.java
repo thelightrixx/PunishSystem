@@ -194,6 +194,19 @@ class ChatfilterStaffelServiceTest {
     }
 
     @Test
+    void teamInfoZeigtBeiKonfigurationsfehlerNurDenHash() {
+        when(konfiguration.chatfilterTeamInfo()).thenReturn(true);
+        when(konfiguration.chatfilterKlartextUbertragen()).thenThrow(new IllegalStateException());
+
+        melde();
+
+        org.mockito.ArgumentCaptor<Map<String, String>> daten = org.mockito.ArgumentCaptor.captor();
+        verify(broadcastService).senden(eq(de.lightrixx.punish.core.MessageKeys.BROADCAST_CHATFILTER_TREFFER),
+                daten.capture());
+        assertEquals("Hash abc123abc123", daten.getValue().get("text"));
+    }
+
+    @Test
     void fensterMap_wirdHartBegrenzt() {
         for (int i = 0; i < 10_050; i++) {
             UUID anderer = UUID.randomUUID();

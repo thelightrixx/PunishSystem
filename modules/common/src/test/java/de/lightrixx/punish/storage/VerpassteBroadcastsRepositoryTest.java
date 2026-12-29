@@ -111,8 +111,8 @@ class VerpassteBroadcastsRepositoryTest {
         assertEquals(2, neu.anzahl());
         assertEquals(12345L, neu.cursorFuer(uuid).orElseThrow());
         List<VerpassteNachricht> alle = neu.findeNach(0L, 100);
-        assertEquals("ban", alle.get(0).typ());
-        assertEquals("<red>Text mit Umlauten äöü", alle.get(0).text());
+        assertEquals("ban", alle.getFirst().typ());
+        assertEquals("<red>Text mit Umlauten äöü", alle.getFirst().text());
     }
 
     @Test

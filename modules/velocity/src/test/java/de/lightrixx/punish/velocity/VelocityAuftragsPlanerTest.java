@@ -4,7 +4,6 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.scheduler.ScheduledTask;
 import org.junit.jupiter.api.Test;
 
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class VelocityAuftragsPlanerTest {
@@ -25,11 +24,15 @@ class VelocityAuftragsPlanerTest {
         });
         var planer = new VelocityAuftragsPlaner(proxy, new Object());
         var aufrufe = new java.util.concurrent.atomic.AtomicInteger();
+        var freigegeben = new java.util.concurrent.atomic.AtomicBoolean();
         planer.aufgabe(() -> {
             aufrufe.incrementAndGet();
             gestartet.countDown();
-            try { freigabe.await(5, java.util.concurrent.TimeUnit.SECONDS); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            try {
+                freigegeben.set(freigabe.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         });
         try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
             var arbeit = pool.submit(callback.get());
@@ -41,6 +44,7 @@ class VelocityAuftragsPlanerTest {
             } finally { freigabe.countDown(); }
             arbeit.get();
             ende.get();
+            org.junit.jupiter.api.Assertions.assertTrue(freigegeben.get(), "Freigabe des laufenden Auftrags fehlt");
             callback.get().run();
             planer.alleAbbrechen();
             org.junit.jupiter.api.Assertions.assertEquals(1, aufrufe.get());

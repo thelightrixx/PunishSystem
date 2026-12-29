@@ -83,27 +83,18 @@ public final class LuckPermsKontextRechner {
                 Class<?> rechnerTyp = Class.forName("net.luckperms.api.context.ContextCalculator");
                 Object proxy = Proxy.newProxyInstance(api.getClass().getClassLoader(),
                         new Class<?>[]{rechnerTyp},
-                        (proxyObj, methode, args) -> {
-                            String name = methode.getName();
-                            if ("calculate".equals(name)) {
+                        (proxyObj, methode, args) -> switch (methode.getName()) {
+                            case "calculate" -> {
                                 if (args != null && args.length == 2) {
                                     berechne(args[0], args[1]);
                                 }
-                                return null;
+                                yield null;
                             }
-                            if ("estimatePotentialContexts".equals(name)) {
-                                return leereKontexte();
-                            }
-                            if ("toString".equals(name)) {
-                                return "PunishKontextRechner";
-                            }
-                            if ("hashCode".equals(name)) {
-                                return System.identityHashCode(proxyObj);
-                            }
-                            if ("equals".equals(name)) {
-                                return args != null && args.length == 1 && proxyObj == args[0];
-                            }
-                            return null;
+                            case "estimatePotentialContexts" -> leereKontexte();
+                            case "toString" -> "PunishKontextRechner";
+                            case "hashCode" -> System.identityHashCode(proxyObj);
+                            case "equals" -> args != null && args.length == 1 && proxyObj == args[0];
+                            default -> null;
                         });
                 findeMethode(manager, "registerCalculator", 1).invoke(manager, proxy);
                 rechnerProxy = proxy;
@@ -303,13 +294,12 @@ public final class LuckPermsKontextRechner {
         }
     }
 
-    private static Object luckPermsApi() {
+    private Object luckPermsApi() {
         try {
             Class<?> provider = Class.forName("net.luckperms.api.LuckPermsProvider");
             return provider.getMethod("get").invoke(null);
-        } catch (IllegalStateException e) {
-            return null;
         } catch (Exception e) {
+            logger.debug("LuckPerms-API nicht verfügbar.", e);
             return null;
         }
     }

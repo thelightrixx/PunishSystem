@@ -46,12 +46,11 @@ public final class BanKickHelper {
             return;
         }
         if (!verzeichnis.darfDirektAusfuehren()) {
-            UUID copy = zielUuid;
             Map<String, String> kopie = platzhalter == null ? Map.of() : new HashMap<>(platzhalter);
             try {
-                taskScheduler.aufgabe(() -> spielerKicken(copy, screenTyp, kopie, nochGueltig));
+                taskScheduler.aufgabe(() -> spielerKicken(zielUuid, screenTyp, kopie, nochGueltig));
             } catch (IllegalStateException e) {
-                LOG.debug("Kick nach Shutdown verworfen für {}", copy);
+                LOG.debug("Kick nach Shutdown verworfen für {}", zielUuid, e);
             }
             return;
         }
@@ -122,11 +121,9 @@ public final class BanKickHelper {
         }
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
         if (!verzeichnis.darfDirektAusfuehren()) {
-            Long dauerKopie = dauerMillis;
-            Long ablaufKopie = ablaufAm;
             try {
                 taskScheduler.aufgabe(() -> onlineSpielerMitIpKickenMitScreen(
-                        ip, grund, ausfuehrer, dauerKopie, ablaufKopie, screenTyp, typ, scope, nochGueltig));
+                        ip, grund, ausfuehrer, dauerMillis, ablaufAm, screenTyp, typ, scope, nochGueltig));
             } catch (IllegalStateException e) {
                 LOG.debug("IP-Kick nach Shutdown verworfen für {}", ip);
             }

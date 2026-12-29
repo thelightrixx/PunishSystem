@@ -82,19 +82,19 @@ public final class BanCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.PERM_NICHT_ERLAUBT);
                 return;
             }
-            if (!(vorab instanceof ParseResult.Geltzeit(long vorabMillis))
-                    || !istAblaufMoeglich(vorabMillis)) {
+            if (!(vorab instanceof ParseResult.Geltzeit(long dauerMillis))
+                    || !istAblaufMoeglich(dauerMillis)) {
                 messageService.senden(sender, MessageKeys.DAUER_UNGUELTIG);
                 return;
             }
             long maximalMillis = configManager.banMaxMinuten() * 60000L;
-            if (vorabMillis > maximalMillis) {
+            if (dauerMillis > maximalMillis) {
                 messageService.senden(sender, MessageKeys.LIMIT_UEBERSCHRITTEN,
                         Map.of("max", String.valueOf(configManager.banMaxMinuten())));
                 return;
             }
             long minimalMillis = configManager.banMinMinuten() * 60000L;
-            if (vorabMillis < minimalMillis) {
+            if (dauerMillis < minimalMillis) {
                 messageService.senden(sender, MessageKeys.LIMIT_UNTERSCHRITTEN,
                         Map.of("min", String.valueOf(configManager.banMinMinuten())));
                 return;
@@ -105,56 +105,48 @@ public final class BanCommand extends PunishCommand {
                 return;
             }
 
-            ParseResult parseResult = vorab;
-            if (parseResult instanceof ParseResult.Geltzeit(long dauerMillis)) {
-
-                String grund = grundAusArgumenten(args, 2, MessageKeys.DEFAULT_BAN_GRUND);
-                try {
-                    String roh = args.length <= 2 ? "" : String.join(" ", java.util.Arrays.copyOfRange(args, 2, args.length));
-                    sendeKuerzungsHinweisWennNoetig(sender, roh);
-                } catch (Exception e) {
-                    LOG.debug("Kürzungs-Hinweis übersprungen.", e);
-                }
-                BanService.BanErgebnis ergebnis = banService.bannenMitErgebnis(
-                        spieler.uuid(),
-                        spieler.name(),
-                        dauerMillis,
-                        grund,
-                        ausfuehrerName(sender),
-                        scope, herkunft, silent, sender);
-                if (ergebnis == BanService.BanErgebnis.PERSISTENZ_FEHLER
-                        || ergebnis == BanService.BanErgebnis.ROLLBACK_FEHLER) {
-                    messageService.senden(sender, ergebnis == BanService.BanErgebnis.PERSISTENZ_FEHLER
-                            ? MessageKeys.BAN_SPEICHER_FEHLER : MessageKeys.BAN_ROLLBACK_FEHLER);
-                    return;
-                }
-                if (ergebnis == BanService.BanErgebnis.ERFOLG) {
-                    bestaetigeStrafe(sender, HistoryType.BAN, spieler.name(), scope, silent);
-                } else {
-
-                    try {
-                        if (!protectionService.istErlaubteSelbstbestrafung(sender, spieler.uuid())
-                                && schutzFehlerSenden(sender, spieler, protectionService.pruefeSchutz(spieler.uuid(), ProtectionService.IgnoreTyp.BAN))) {
-                            return;
-                        }
-                    } catch (Exception e) {
-                        LOG.warn("Schutz-Check für '{}' fehlgeschlagen, werte als UNSICHER (fail-closed).",
-                                spieler.name(), e);
-                        if (schutzFehlerSenden(sender, spieler,
-                                ProtectionService.SchutzErgebnis.UNSICHER)) {
-                            return;
-                        }
-                    }
-                    if (banService.istAbgedeckt(spieler.uuid(), scope)) {
-                        messageService.senden(sender, MessageKeys.BEREITS_GEBANNT, Map.of("spieler", spieler.name()));
-                    } else {
-                        messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
-                    }
-                }
-            } else if (parseResult instanceof ParseResult.Permanent) {
-                messageService.senden(sender, MessageKeys.PERM_NICHT_ERLAUBT);
+            String grund = grundAusArgumenten(args, 2, MessageKeys.DEFAULT_BAN_GRUND);
+            try {
+                String roh = String.join(" ", java.util.Arrays.copyOfRange(args, 2, args.length));
+                sendeKuerzungsHinweisWennNoetig(sender, roh);
+            } catch (Exception e) {
+                LOG.debug("Kürzungs-Hinweis übersprungen.", e);
+            }
+            BanService.BanErgebnis ergebnis = banService.bannenMitErgebnis(
+                    spieler.uuid(),
+                    spieler.name(),
+                    dauerMillis,
+                    grund,
+                    ausfuehrerName(sender),
+                    scope, herkunft, silent, sender);
+            if (ergebnis == BanService.BanErgebnis.PERSISTENZ_FEHLER
+                    || ergebnis == BanService.BanErgebnis.ROLLBACK_FEHLER) {
+                messageService.senden(sender, ergebnis == BanService.BanErgebnis.PERSISTENZ_FEHLER
+                        ? MessageKeys.BAN_SPEICHER_FEHLER : MessageKeys.BAN_ROLLBACK_FEHLER);
+                return;
+            }
+            if (ergebnis == BanService.BanErgebnis.ERFOLG) {
+                bestaetigeStrafe(sender, HistoryType.BAN, spieler.name(), scope, silent);
             } else {
-                messageService.senden(sender, MessageKeys.DAUER_UNGUELTIG);
+
+                try {
+                    if (!protectionService.istErlaubteSelbstbestrafung(sender, spieler.uuid())
+                            && schutzFehlerSenden(sender, spieler, protectionService.pruefeSchutz(spieler.uuid(), ProtectionService.IgnoreTyp.BAN))) {
+                        return;
+                    }
+                } catch (Exception e) {
+                    LOG.warn("Schutz-Check für '{}' fehlgeschlagen, werte als UNSICHER (fail-closed).",
+                            spieler.name(), e);
+                    if (schutzFehlerSenden(sender, spieler,
+                            ProtectionService.SchutzErgebnis.UNSICHER)) {
+                        return;
+                    }
+                }
+                if (banService.istAbgedeckt(spieler.uuid(), scope)) {
+                    messageService.senden(sender, MessageKeys.BEREITS_GEBANNT, Map.of("spieler", spieler.name()));
+                } else {
+                    messageService.senden(sender, MessageKeys.AKTION_FEHLGESCHLAGEN);
+                }
             }
         });
     }
@@ -162,7 +154,7 @@ public final class BanCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         int position = args == null ? 0 : args.length;

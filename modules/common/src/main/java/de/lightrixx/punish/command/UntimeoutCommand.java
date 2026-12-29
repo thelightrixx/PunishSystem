@@ -85,7 +85,7 @@ public final class UntimeoutCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        return kategorie != null && !kategorie.isBlank() ? kategorie : "Aktiver Timeout";
+        return !kategorie.isBlank() ? kategorie : "Aktiver Timeout";
     }
 
     @Override

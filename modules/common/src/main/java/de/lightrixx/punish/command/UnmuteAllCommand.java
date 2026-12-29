@@ -88,7 +88,7 @@ public final class UnmuteAllCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        return kategorie != null && !kategorie.isBlank() ? kategorie : "Grund";
+        return !kategorie.isBlank() ? kategorie : "Grund";
     }
 
     @Override
@@ -103,26 +103,17 @@ public final class UnmuteAllCommand extends PunishCommand {
         if (letztes != null && letztes.startsWith("-")) {
             return silentVorschlag(sender, letztes);
         }
+        boolean bestaetigungAktiv = configManager.bestaetigungUnmuteAll();
+        if (bestaetigungAktiv && args.length == 1) {
+            return filtere(List.of(BESTAETIGUNGS_ARGUMENT), letztes);
+        }
+        if (args.length > (bestaetigungAktiv ? 2 : 1)) {
+            return nurEnde(sender, letztes);
+        }
         java.util.List<String> gemischt = new java.util.ArrayList<>(grundVorschlaege());
         gemischt.addAll(scopeVorschlaege("--"));
         gemischt.addAll(silentVorschlag(sender, ""));
-        boolean bestaetigungAktiv = configManager.bestaetigungUnmuteAll();
-        if (bestaetigungAktiv) {
-            if (args.length == 1) {
-                return filtere(List.of(BESTAETIGUNGS_ARGUMENT), args[0]);
-            }
-            if (args.length == 2) {
-                return filtere(gemischt, args[args.length - 1]);
-            }
-            if (args.length > 2) {
-                return nurEnde(sender, args[args.length - 1]);
-            }
-        } else if (args.length == 1) {
-            return filtere(gemischt, args[args.length - 1]);
-        } else if (args.length > 1) {
-            return nurEnde(sender, args[args.length - 1]);
-        }
-        return List.of();
+        return filtere(gemischt, letztes);
     }
 
     private void sendeBestaetigung(BefehlsSender sender, String[] args, int anzahl) {

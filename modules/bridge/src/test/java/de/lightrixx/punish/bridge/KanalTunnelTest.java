@@ -46,7 +46,7 @@ class KanalTunnelTest {
         byte[] ack = TunnelSignatur.signieren(Protokoll.rahmeMitSequenz(
                 Protokoll.helloAck(Protokoll.VERSION, "lobby", "4.0"), 1L),
                 TunnelSignatur.schluesselAus(vorher, TunnelSignatur.Richtung.PROXY_ZU_BRIDGE));
-        client.onPluginMessageReceived(Protokoll.KANAL, (org.bukkit.entity.Player) null, ack);
+        client.onPluginMessageReceived(Protokoll.KANAL, TunnelTestHilfe.traeger(), ack);
         assertEquals(-1, client.proxyVersion());
     }
 
@@ -158,7 +158,7 @@ class KanalTunnelTest {
         byte[] versand = TunnelSignatur.signieren(ack,
                 TunnelSignatur.schluesselAus("punish-test-secret-lange",
                         TunnelSignatur.Richtung.PROXY_ZU_BRIDGE));
-        client.onPluginMessageReceived(Protokoll.KANAL, (org.bukkit.entity.Player) null, TunnelTestHilfe.nachAussen(client, "punish-test-secret-lange", versand));
+        client.onPluginMessageReceived(Protokoll.KANAL, TunnelTestHilfe.traeger(), TunnelTestHilfe.nachAussen(client, "punish-test-secret-lange", versand));
         assertEquals(Protokoll.VERSION, client.proxyVersion());
 
         byte[] paket = Protokoll.muteSync(List.of());

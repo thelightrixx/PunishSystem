@@ -12,7 +12,6 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class ModerationsPersistenzTest {
@@ -101,7 +100,7 @@ class ModerationsPersistenzTest {
             var ausgabe = org.mockito.ArgumentCaptor.forClass(net.kyori.adventure.text.Component.class);
             verify(sender, atLeastOnce()).nachricht(ausgabe.capture());
             String token = ausgabe.getAllValues().stream().filter(c -> c.clickEvent() != null)
-                    .map(c -> c.clickEvent().value()).findFirst().orElseThrow().split(" ")[2];
+                    .map(KlickBefehl::aus).findFirst().orElseThrow().split(" ")[2];
             f.fallFehler.set(true);
 
             befehl.ausfuehren(sender, new String[]{"confirm", token});

@@ -378,7 +378,7 @@ class BridgeSicherheitRegressionTest {
                     "Spieler" + i, "Grund", "Mod", 1L, Long.MAX_VALUE,
                     de.lightrixx.punish.model.ServerScope.global()));
         }
-        when(repo.alle()).thenReturn(mutes, mutes.subList(0, verbleibend));
+        when(repo.alle()).thenReturn(mutes).thenReturn(mutes.subList(0, verbleibend));
         var kanal = new BrueckenKanal(mock(PunishVelocity.class), mock(ProxyServer.class),
                 mock(org.slf4j.Logger.class), repo);
         kanal.setBridgeSecrets(Map.of("lobby", "punish-test-secret-lange"));
@@ -513,14 +513,14 @@ class BridgeSicherheitRegressionTest {
     }
 
     @Test
-    void dossierBenoetigtRechteFuerAlleEnthaltenenDaten() throws Exception {
+    void dossierBenoetigtRechteFuerAlleEnthaltenenDaten() {
         var proxy = mock(com.velocitypowered.api.proxy.ProxyServer.class);
         var player = mock(com.velocitypowered.api.proxy.Player.class);
         var uuid = java.util.UUID.randomUUID();
         when(proxy.getPlayer(uuid)).thenReturn(java.util.Optional.of(player));
         var rechte = new java.util.HashSet<>(java.util.List.of(
                 "punish.gui", "punish.status", "punish.history", "punish.reports"));
-        when(player.hasPermission(any())).thenAnswer(inv -> rechte.contains(inv.getArgument(0)));
+        when(player.hasPermission(any())).thenAnswer(inv -> rechte.contains(inv.getArgument(0, String.class)));
         var empfang = new TunnelEmpfang(proxy, mock(org.slf4j.Logger.class),
                 mock(de.lightrixx.punish.storage.PlayerCache.class), mock(de.lightrixx.punish.core.AuftragsPlaner.class),
                 mock(BrueckenKanal.class), null);
@@ -536,7 +536,7 @@ class BridgeSicherheitRegressionTest {
         var uuid = java.util.UUID.randomUUID();
         when(proxy.getPlayer(uuid)).thenReturn(java.util.Optional.of(player));
         var rechte = new java.util.HashSet<>(java.util.List.of("punish.gui", "punish.mute"));
-        when(player.hasPermission(any())).thenAnswer(inv -> rechte.contains(inv.getArgument(0)));
+        when(player.hasPermission(any())).thenAnswer(inv -> rechte.contains(inv.getArgument(0, String.class)));
         var dienst = new GuiBrueckenDienst(proxy, mock(org.slf4j.Logger.class), mock(VelocityKonfiguration.class),
                 mock(de.lightrixx.punish.storage.PlayerCache.class),
                 mock(de.lightrixx.punish.storage.BanRepository.class),
@@ -548,7 +548,7 @@ class BridgeSicherheitRegressionTest {
         var antwort = dienst.beantworte(anfrage);
         assertTrue(antwort.erfolg());
         assertEquals(java.util.Set.of("punish.gui", "punish.mute"), antwort.eintraege().stream()
-                .map(zeile -> zeile.titel()).collect(java.util.stream.Collectors.toSet()));
+                .map(de.lightrixx.punish.net.Protokoll.GuiZeile::titel).collect(java.util.stream.Collectors.toSet()));
         rechte.clear();
         assertFalse(dienst.beantworte(anfrage).erfolg());
         assertTrue(dienst.beantworte(anfrage).eintraege().isEmpty());
@@ -871,7 +871,7 @@ class BridgeSicherheitRegressionTest {
             "freeze, UNSIGNED", "freeze, SIGNED_WITHOUT_ARGS", "freeze, SIGNED_WITH_ARGS", "freeze, UNSUPPORTED"
     })
     void proxyBefehleRespektierenStrafenUndSignaturen(String typ,
-            com.velocitypowered.api.event.command.CommandExecuteEvent.SignedState signatur) throws Exception {
+            com.velocitypowered.api.event.command.CommandExecuteEvent.SignedState signatur) {
         var proxy = mock(com.velocitypowered.api.proxy.ProxyServer.class);
         var spieler = mock(com.velocitypowered.api.proxy.Player.class);
         var uuid = java.util.UUID.randomUUID();

@@ -177,7 +177,7 @@ public final class PlatzhalterDienst {
                     continue;
                 }
                 warns++;
-                if (warn != null && warn.nummer() > maxNummer) {
+                if (warn.nummer() > maxNummer) {
                     maxNummer = warn.nummer();
                     warnsLetzterGrund = text(warn.grund());
                 }

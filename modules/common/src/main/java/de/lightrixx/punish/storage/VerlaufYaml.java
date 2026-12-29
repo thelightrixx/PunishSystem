@@ -16,7 +16,6 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -176,9 +175,6 @@ final class VerlaufYaml {
             return null;
         }
         List<?> rohEintraege = Karten.liste(daten, "eintraege");
-        if (rohEintraege == null) {
-            rohEintraege = List.of();
-        }
         // Auch die Nummern nicht interpretierbarer Einträge bleiben bei einer Reparatur belegt.
         zaehler.accumulateAndGet(Nummernstand.groessteRohnummer(rohEintraege, "id", Long.MAX_VALUE), Math::max);
         List<HistoryEntry> ergebnis = new ArrayList<>();
@@ -210,7 +206,7 @@ final class VerlaufYaml {
                 String grund = roh.get("grund") instanceof String wert ? wert : "";
                 long zeitstempel = roh.get("zeitstempel") instanceof Number zahl ? zahl.longValue() : 0L;
                 Long ablauf = roh.get("ablauf") instanceof Number zahl ? zahl.longValue() : null;
-                boolean aktiv = alsBoolean(roh.get("aktiv"), true);
+                boolean aktiv = Karten.wahr(roh, "aktiv", true);
 
                 String scope = roh.get("scope") instanceof String wert ? wert : ServerScope.UNBEKANNT_WERT;
                 String herkunft = roh.get("herkunft") instanceof String wert ? wert : ServerScope.UNBEKANNT_WERT;
@@ -227,6 +223,21 @@ final class VerlaufYaml {
         return ergebnis;
     }
 
+    private static Map<String, Object> verlaufsEintrag(HistoryEntry eintrag) {
+        Map<String, Object> roh = new LinkedHashMap<>();
+        roh.put("id", eintrag.id());
+        roh.put("typ", eintrag.typ().name());
+        roh.put("ausfuehrer", eintrag.ausfuehrer());
+        roh.put("ziel", eintrag.ziel());
+        roh.put("grund", eintrag.grund());
+        roh.put("zeitstempel", eintrag.zeitstempel());
+        if (eintrag.ablauf() != null) roh.put("ablauf", eintrag.ablauf());
+        roh.put("aktiv", eintrag.aktiv());
+        roh.put("scope", eintrag.scope());
+        roh.put("herkunft", eintrag.herkunft());
+        return roh;
+    }
+
     static Map<String, Object> konfigurationErstellen(List<HistoryEntry> liste, List<?> rohQuarantaeneListe) {
         Map<String, Object> root = new LinkedHashMap<>();
         List<Object> rohEintraege = new ArrayList<>();
@@ -234,18 +245,7 @@ final class VerlaufYaml {
             if (eintrag == null) {
                 continue;
             }
-            Map<String, Object> roh = new LinkedHashMap<>();
-            roh.put("id", eintrag.id());
-            roh.put("typ", eintrag.typ().name());
-            roh.put("ausfuehrer", eintrag.ausfuehrer());
-            roh.put("ziel", eintrag.ziel());
-            roh.put("grund", eintrag.grund());
-            roh.put("zeitstempel", eintrag.zeitstempel());
-            if (eintrag.ablauf() != null) roh.put("ablauf", eintrag.ablauf());
-            roh.put("aktiv", eintrag.aktiv());
-            roh.put("scope", eintrag.scope());
-            roh.put("herkunft", eintrag.herkunft());
-            rohEintraege.add(roh);
+            rohEintraege.add(verlaufsEintrag(eintrag));
         }
         if (rohQuarantaeneListe != null) {
             for (Object roh : rohQuarantaeneListe) {
@@ -257,24 +257,5 @@ final class VerlaufYaml {
         }
         root.put("eintraege", rohEintraege);
         return root;
-    }
-
-    private static boolean alsBoolean(Object roh, boolean standard) {
-        if (roh instanceof Boolean b) {
-            return b;
-        }
-        if (roh instanceof Number n) {
-            return n.intValue() != 0;
-        }
-        if (roh instanceof String s) {
-            String t = s.trim().toLowerCase(Locale.ROOT);
-            if (t.equals("true") || t.equals("yes") || t.equals("on") || t.equals("1")) {
-                return true;
-            }
-            if (t.equals("false") || t.equals("no") || t.equals("off") || t.equals("0")) {
-                return false;
-            }
-        }
-        return standard;
     }
 }

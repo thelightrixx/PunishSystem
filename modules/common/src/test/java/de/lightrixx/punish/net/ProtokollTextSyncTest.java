@@ -77,7 +77,7 @@ class ProtokollTextSyncTest {
         b.put("b.yml", new byte[]{2});
         assertEquals(Protokoll.textPaketHash(a), Protokoll.textPaketHash(b));
         assertEquals(64, Protokoll.textPaketHash(a).length());
-        var c = new java.util.LinkedHashMap<String, byte[]>(b);
+        var c = new java.util.LinkedHashMap<>(b);
         c.put("a.yml", new byte[]{9});
         assertNotEquals(Protokoll.textPaketHash(b), Protokoll.textPaketHash(c));
     }

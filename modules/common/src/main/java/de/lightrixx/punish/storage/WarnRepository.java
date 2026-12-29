@@ -97,26 +97,20 @@ public final class WarnRepository {
 
     private volatile ConcurrentHashMap<UUID, List<Object>> rohQuarantaene = new ConcurrentHashMap<>();
     private DateiSicherung.ShardPfade shardPfade = new DateiSicherung.ShardPfade();
-    private final File warnsOrdner;
-    private final YamlSpeicher yamlSpeicher;
+    private final Speicherziel<YamlSpeicher, SqlZugang> speicherziel;
     private final IoExecutor ioExecutor;
-    private final MysqlVerbindung mysql;
     private final Nummernstand nummern;
 
     public WarnRepository(File datenOrdner, YamlSpeicher yamlSpeicher, IoExecutor ioExecutor) {
         Objects.requireNonNull(datenOrdner, "Der Datenordner darf nicht null sein.");
-        this.yamlSpeicher = Objects.requireNonNull(yamlSpeicher, "Der YAML-Speicher darf nicht null sein.");
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.warnsOrdner = new File(datenOrdner, UNTERORDNER);
-        this.mysql = null;
+        this.speicherziel = new Speicherziel<>(new File(datenOrdner, UNTERORDNER), yamlSpeicher);
         this.nummern = new Nummernstand(datenOrdner, yamlSpeicher, null, ioExecutor);
     }
 
     public WarnRepository(MysqlVerbindung mysql, IoExecutor ioExecutor) {
-        this.mysql = Objects.requireNonNull(mysql, "Die MySQL-Verbindung darf nicht null sein.");
+        this.speicherziel = new Speicherziel<>(mysql::verbindung);
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.warnsOrdner = null;
-        this.yamlSpeicher = null;
         this.nummern = new Nummernstand(null, null, mysql, ioExecutor);
     }
 
@@ -141,7 +135,7 @@ public final class WarnRepository {
     }
 
     public boolean istMysql() {
-        return mysql != null;
+        return speicherziel.istMysql();
     }
 
     public void laden() {
@@ -154,19 +148,19 @@ public final class WarnRepository {
         } catch (Exception e) {
             LOG.debug("Idle-Wait vor Warn-Reload übersprungen.", e);
         }
-        if (mysql != null) {
+        if (istMysql()) {
             ladeAusMysql();
             return;
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            var stand = DateiSicherung.ladeSpielerdateien(warnsOrdner, bestand(), rohQuarantaene, this::ladenDatei);
+            var stand = DateiSicherung.ladeSpielerdateien(speicherziel.pfad(), bestand(), rohQuarantaene, this::ladenDatei);
             warns = stand.eintraege();
             ladeFristen();
             rohQuarantaene = stand.rohdaten();
             shardPfade = stand.pfade();
             LOG.info("Spielerdateien aus {} geladen ({} mit Einträgen, {} schreibgeschützt).",
-                    warnsOrdner, warns.size(), shardPfade.gesperrt().size());
+                    speicherziel.pfad(), warns.size(), shardPfade.gesperrt().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -204,7 +198,7 @@ public final class WarnRepository {
                 return List.copyOf(erweitert);
             });
             WarnRecord neu = Objects.requireNonNull(neueListe.getLast());
-            if (mysql != null) {
+            if (istMysql()) {
                 final WarnRecord snapshot = neu;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(spielerUuid, snapshot));
             } else {
@@ -247,7 +241,7 @@ public final class WarnRepository {
                     sichereFristen();
                     fristen.remove(new WarnId(spielerUuid, nummer));
                 }
-                if (mysql != null) {
+                if (istMysql()) {
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(spielerUuid, nummer));
                 } else {
                     persistiere(spielerUuid);
@@ -289,7 +283,7 @@ public final class WarnRepository {
             });
             WarnRecord bearbeiteter = bearbeitet.get();
             if (bearbeiteter != null) {
-                if (mysql != null) {
+                if (istMysql()) {
                     final WarnRecord snapshot = bearbeiteter;
                     ioExecutor.ausfuehren(() -> upsertZeileNachMysql(spielerUuid, snapshot));
                 } else {
@@ -326,7 +320,7 @@ public final class WarnRepository {
 
     public int migrationImport(java.util.Map<UUID, List<WarnRecord>> alle) {
         Objects.requireNonNull(alle, "Die Warn-Liste darf nicht null sein.");
-        if (mysql == null) {
+        if (!istMysql()) {
             throw new IllegalStateException("Migration nur im MySQL-Modus möglich.");
         }
         StoreLock.LOCK.writeLock().lock();
@@ -359,7 +353,7 @@ public final class WarnRepository {
         StoreLock.LOCK.writeLock().lock();
         try {
             ConcurrentHashMap<UUID, List<WarnRecord>> tmp = new ConcurrentHashMap<>();
-            try (Connection verbindung = mysql.verbindung();
+            try (Connection verbindung = speicherziel.mysql().verbindung();
                  Statement statement = verbindung.createStatement();
                  ResultSet ergebnis = statement.executeQuery(
                          "SELECT uuid, nummer, spieler_name, grund, ausfuehrer, erstellt_am, eskalation"
@@ -402,7 +396,7 @@ public final class WarnRepository {
         java.sql.Connection verbindung = null;
         boolean autoCommit = true;
         try {
-            verbindung = mysql.verbindung();
+            verbindung = speicherziel.mysql().verbindung();
             autoCommit = verbindung.getAutoCommit();
             verbindung.setAutoCommit(false);
             try (java.sql.PreparedStatement upsert = verbindung.prepareStatement(
@@ -450,7 +444,7 @@ public final class WarnRepository {
 
     void loescheZeileNachMysql(UUID spielerUuid, int nummer) {
         java.util.Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
-        try (java.sql.Connection verbindung = mysql.verbindung();
+        try (java.sql.Connection verbindung = speicherziel.mysql().verbindung();
                 java.sql.PreparedStatement loeschen = verbindung.prepareStatement(
                         "DELETE FROM " + MysqlSchema.T_WARNS + " WHERE uuid = ? AND nummer = ?")) {
             loeschen.setString(1, spielerUuid.toString());
@@ -466,7 +460,7 @@ public final class WarnRepository {
         Connection verbindung = null;
         boolean autoCommit = true;
         try {
-            verbindung = mysql.verbindung();
+            verbindung = speicherziel.mysql().verbindung();
             autoCommit = verbindung.getAutoCommit();
             verbindung.setAutoCommit(false);
             try (PreparedStatement loeschen = verbindung.prepareStatement(
@@ -525,7 +519,7 @@ public final class WarnRepository {
     private void persistiere(UUID spielerUuid) {
         List<WarnRecord> momentan = bestand().get(spielerUuid);
         final List<WarnRecord> snapshot = (momentan == null) ? null : List.copyOf(momentan);
-        if (mysql != null) {
+        if (istMysql()) {
             final List<WarnRecord> effektiv = (snapshot == null) ? List.of() : snapshot;
             ioExecutor.ausfuehren(() -> speichereSpielerNachMysql(spielerUuid, effektiv));
             return;
@@ -539,7 +533,8 @@ public final class WarnRepository {
             final java.util.List<WarnRecord> effektiv =
                     (snapshot == null) ? java.util.List.of() : snapshot;
             final Map<String, Object> daten = konfigurationErstellen(effektiv, rohSnapshot);
-            ioExecutor.ausfuehrenMitSchluessel(datei.getPath(), () -> yamlSpeicher.speichern(daten, datei));
+            ioExecutor.ausfuehrenMitSchluessel(datei.getPath(),
+                () -> speicherziel.yaml().speichern(daten, datei));
         }
     }
 
@@ -559,11 +554,11 @@ public final class WarnRepository {
     }
 
     private File dateiFuer(UUID spielerUuid) {
-        return shardPfade.dateiFuer(warnsOrdner, spielerUuid);
+        return shardPfade.dateiFuer(speicherziel.pfad(), spielerUuid);
     }
 
     private List<WarnRecord> ladenDatei(File datei, java.util.List<Object> quarantaene) {
-        YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
+        YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(speicherziel.yaml(), datei);
         if (ladeStatus.fehler()) {
             return null;
         }

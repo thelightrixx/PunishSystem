@@ -24,6 +24,7 @@ class SnakeYamlSpeicherV4Test {
         // RandomAccessFile verhindert auf Windows zusätzlich zur Schreibsperre das Ersetzen des Ziels.
         try (var sperre = new java.io.RandomAccessFile(datei, "rw");
              var lock = sperre.getChannel().lock()) {
+            assertTrue(lock.isValid());
             assertThrows(IllegalStateException.class, () -> speicher.speichern(Map.of("stand", "neu"), datei));
         }
         assertArrayEquals(original, Files.readAllBytes(pfad));

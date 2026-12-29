@@ -12,10 +12,18 @@ public final class PluginVersion {
                     Pattern.CASE_INSENSITIVE);
 
     private final String basis;
+    private final int major;
+    private final int minor;
+    private final int patch;
     private final BuildNumber build;
 
     private PluginVersion(String basis, BuildNumber build) {
         this.basis = basis;
+        // Auch die Patchnummer sofort prüfen, damit ein Überlauf kein Update auslösen kann.
+        String[] teile = basis.substring(1).split("-", 2)[0].split("\\.");
+        major = Integer.parseInt(teile[0]);
+        minor = Integer.parseInt(teile[1]);
+        patch = teile.length == 3 ? Integer.parseInt(teile[2]) : 0;
         this.build = build;
     }
 
@@ -38,11 +46,6 @@ public final class PluginVersion {
             throw new IllegalArgumentException(
                     "Ungueltige Basis '" + basisTeil + "' (erwartet z. B. v4.0, v4.0-RC oder v4.0-preview).");
         }
-        // Der Vergleich arbeitet für alle drei Komponenten mit int. Ein Überlauf
-        // darf eine neuere lokale Version nicht als älteren Patch erscheinen lassen.
-        for (String zahl : basisTeil.replaceFirst("^[vV]", "").split("-", 2)[0].split("\\.")) {
-            Integer.parseInt(zahl);
-        }
         if (basisTeil.startsWith("v") || basisTeil.startsWith("V")) {
             basisTeil = "v" + basisTeil.substring(1);
         } else {
@@ -56,21 +59,6 @@ public final class PluginVersion {
             return new PluginVersion(basisTeil, build);
         }
         return new PluginVersion(basisTeil, null);
-    }
-
-    private static int[] nummernAus(String basis) {
-        String ohneV = (basis.startsWith("v") || basis.startsWith("V")) ? basis.substring(1) : basis;
-        String kern = ohneV.split("-", 2)[0];
-        String[] teile = kern.split("\\.");
-        return new int[]{Integer.parseInt(teile[0]), Integer.parseInt(teile[1])};
-    }
-
-    private static int majorAus(String basis) {
-        return nummernAus(basis)[0];
-    }
-
-    private static int minorAus(String basis) {
-        return nummernAus(basis)[1];
     }
 
     public static PluginVersion parsen(String eingabe) {
@@ -106,11 +94,15 @@ public final class PluginVersion {
     }
 
     public int major() {
-        return majorAus(basis);
+        return major;
     }
 
     public int minor() {
-        return minorAus(basis);
+        return minor;
+    }
+
+    public int patch() {
+        return patch;
     }
 
     public BuildNumber build() {

@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -53,12 +54,10 @@ public final class ChatfilterKonfiguration {
         try {
             ChatfilterDateisatz.wiederherstellen(datenOrdner().toPath());
             File configOrdner = datei.getParentFile();
-            if (configOrdner != null && !configOrdner.exists()) {
-                configOrdner.mkdirs();
+            if (configOrdner != null) {
+                Files.createDirectories(configOrdner.toPath());
             }
-            if (!ordner.exists()) {
-                ordner.mkdirs();
-            }
+            Files.createDirectories(ordner.toPath());
             if (!datei.exists()) {
                 try {
                     plugin.saveResource("config/chatfilter.yml", false);
@@ -136,22 +135,22 @@ public final class ChatfilterKonfiguration {
                 return;
             }
             FileConfiguration proxy = YamlConfiguration.loadConfiguration(sync);
-            boolean übernommen = false;
+            boolean uebernommen = false;
             for (String pfad : List.of("chatfilter.aktiv", "chatfilter.schwelle", "chatfilter.ki-timeout-ms",
                     "chatfilter.max-zeichen", "chatfilter.klartext-uebertragen", "chatfilter.ki-freigaben", "chatfilter.beobachten")) {
                 if (proxy.contains(pfad)) {
                     ziel.set(pfad, proxy.get(pfad));
-                    übernommen = true;
+                    uebernommen = true;
                 }
             }
             for (String kanal : List.of("chat", "privat", "schild", "buch", "amboss")) {
                 String pfad = "chatfilter.kanaele." + kanal;
                 if (proxy.contains(pfad)) {
                     ziel.set(pfad, proxy.getString(pfad));
-                    übernommen = true;
+                    uebernommen = true;
                 }
             }
-            if (übernommen) {
+            if (uebernommen) {
                 LOG.info("Proxy-Filterwerte übernommen (Text-Sync, lokale chatfilter.yml ist Fallback).");
             }
         } catch (Exception e) {
@@ -160,11 +159,11 @@ public final class ChatfilterKonfiguration {
     }
 
     public boolean aktiv() {
-        return leseBool("chatfilter.aktiv", false);
+        return Boolean.TRUE.equals(leseBoolAus(konfiguration, "chatfilter.aktiv"));
     }
 
     public boolean beobachten() {
-        return leseBool("chatfilter.beobachten", false);
+        return Boolean.TRUE.equals(leseBoolAus(konfiguration, "chatfilter.beobachten"));
     }
 
     public Boolean leseLaufzeitFilter() {
@@ -180,6 +179,7 @@ public final class ChatfilterKonfiguration {
             Object roh = quelle.get(pfad);
             return roh instanceof Boolean bool ? bool : null;
         } catch (Exception e) {
+            LOG.debug("Chatfilter-Schalter {} konnte nicht gelesen werden.", pfad, e);
             return null;
         }
     }
@@ -195,29 +195,22 @@ public final class ChatfilterKonfiguration {
                     return false;
                 }
             }
-            if (filter == null) {
-                neu.set("chatfilter.laufzeit-filter", null);
-            } else {
-                neu.set("chatfilter.laufzeit-filter", filter);
-            }
-            if (ki == null) {
-                neu.set("chatfilter.laufzeit-ki", null);
-            } else {
-                neu.set("chatfilter.laufzeit-ki", ki);
-            }
-            File eltern = datei.getParentFile();
-            if (eltern != null && !eltern.exists()) {
-                eltern.mkdirs();
-            }
-            File tmp = new File(eltern, datei.getName() + ".tmp");
-            neu.save(tmp);
+            neu.set("chatfilter.laufzeit-filter", filter);
+            neu.set("chatfilter.laufzeit-ki", ki);
+            var ziel = datei.toPath();
+            var eltern = Files.createDirectories(ziel.toAbsolutePath().getParent());
+            var tmp = Files.createTempFile(eltern, datei.getName() + ".", ".tmp");
             try {
-                java.nio.file.Files.move(tmp.toPath(), datei.toPath(),
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            } catch (Exception moveFehler) {
-                java.nio.file.Files.move(tmp.toPath(), datei.toPath(),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                neu.save(tmp.toFile());
+                try {
+                    Files.move(tmp, ziel, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                    LOG.debug("Atomarer Austausch von {} nicht unterstützt.", ziel, e);
+                    Files.move(tmp, ziel, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(tmp);
             }
             schalterSpiegel = new LaufzeitSchalter(filter, ki);
             return true;
@@ -272,7 +265,7 @@ public final class ChatfilterKonfiguration {
         } catch (Exception e) {
             return "punish.chatfilter.bypass";
         }
-        if (wert == null || wert.isBlank()) {
+        if (wert.isBlank()) {
             return "punish.chatfilter.bypass";
         }
         return wert.trim();
@@ -293,7 +286,7 @@ public final class ChatfilterKonfiguration {
         } catch (Exception e) {
             return Modus.STUFE1;
         }
-        if (roh == null || roh.isBlank()) {
+        if (roh.isBlank()) {
             return Modus.STUFE1;
         }
         try {
@@ -311,15 +304,15 @@ public final class ChatfilterKonfiguration {
                 return;
             }
             File eltern = ziel.getParentFile();
-            if (eltern != null && !eltern.exists()) {
-                eltern.mkdirs();
+            if (eltern != null) {
+                Files.createDirectories(eltern.toPath());
             }
             try (var in = plugin.getResource("config/wortliste.txt")) {
                 if (in == null) {
                     LOG.debug("Gebündelte Standard-Wortliste fehlt im Jar.");
                     return;
                 }
-                java.nio.file.Files.copy(in, ziel.toPath());
+                Files.copy(in, ziel.toPath());
             }
             LOG.info("Standard-Wortliste angelegt ({}).", ziel.getName());
         } catch (Exception e) {
@@ -338,7 +331,7 @@ public final class ChatfilterKonfiguration {
 
     public List<String> leseZeilen(File datei) throws java.io.IOException {
         Objects.requireNonNull(datei, "Die Datei darf nicht null sein.");
-        return java.nio.file.Files.readAllLines(datei.toPath(), java.nio.charset.StandardCharsets.UTF_8);
+        return Files.readAllLines(datei.toPath(), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     public String wortlisteDateiname() {
@@ -368,7 +361,7 @@ public final class ChatfilterKonfiguration {
     public java.util.Set<String> befehlAusnahmen() {
         try {
             java.util.List<String> roh = konfiguration.getStringList("chatfilter.befehl-ausnahmen");
-            if (roh == null || roh.isEmpty()) {
+            if (roh.isEmpty()) {
                 return java.util.Set.of();
             }
             java.util.Set<String> normiert = new java.util.HashSet<>();
@@ -392,18 +385,6 @@ public final class ChatfilterKonfiguration {
         try {
             String wert = konfiguration.getString(pfad, standard);
             return wert == null || wert.isBlank() ? standard : wert.trim();
-        } catch (Exception e) {
-            return standard;
-        }
-    }
-
-    private boolean leseBool(String pfad, boolean standard) {
-        try {
-            Object roh = konfiguration.get(pfad);
-            if (roh instanceof Boolean bool) {
-                return bool;
-            }
-            return standard;
         } catch (Exception e) {
             return standard;
         }

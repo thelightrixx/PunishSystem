@@ -93,7 +93,7 @@ public final class UnmuteCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        return kategorie != null && !kategorie.isBlank() ? kategorie : "Aktive Stummschaltung";
+        return !kategorie.isBlank() ? kategorie : "Aktive Stummschaltung";
     }
 
     @Override

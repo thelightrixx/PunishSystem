@@ -1,6 +1,18 @@
 package de.lightrixx.punish.velocity;
 
+import de.lightrixx.punish.model.BanRecord;
+import de.lightrixx.punish.model.FreezeRecord;
+import de.lightrixx.punish.model.HistoryEntry;
 import de.lightrixx.punish.model.HistoryType;
+import de.lightrixx.punish.model.IpBanRecord;
+import de.lightrixx.punish.model.IpMuteRecord;
+import de.lightrixx.punish.model.IpTimeoutRecord;
+import de.lightrixx.punish.model.MuteRecord;
+import de.lightrixx.punish.model.NoteRecord;
+import de.lightrixx.punish.model.ReportRecord;
+import de.lightrixx.punish.model.TimeoutRecord;
+import de.lightrixx.punish.model.VerstossRecord;
+import de.lightrixx.punish.model.WarnRecord;
 import de.lightrixx.punish.model.ServerScope;
 import de.lightrixx.punish.storage.BanRepository;
 import de.lightrixx.punish.storage.FreezeRepository;
@@ -96,7 +108,7 @@ class YamlRepositoryRegressionTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"bans", "mutes", "timeouts", "freezes", "ipbans", "ipmutes", "iptimeouts", "reports"})
-    void verdrängterEintragBleibtNachEntfernenUndNeustartInaktiv(String art) {
+    void verdraengterEintragBleibtNachEntfernenUndNeustartInaktiv(String art) {
         File datei = new File(ordner, art + ".yml");
         Map<String, Object> alt = strafEintrag("verdrängt");
         Map<String, Object> neu = strafEintrag("Gewinner");
@@ -209,35 +221,35 @@ class YamlRepositoryRegressionTest {
         return switch (art) {
             case "bans" -> {
                 var repo = new BanRepository(ordner, yaml, io);
-                yield new Strafen(repo::laden, repo::alle, () -> repo.entbannen(spieler, GLOBAL).map(x -> x.grund()));
+                yield new Strafen(repo::laden, repo::alle, () -> repo.entbannen(spieler, GLOBAL).map(BanRecord::grund));
             }
             case "mutes" -> {
                 var repo = new MuteRepository(ordner, yaml, io);
-                yield new Strafen(repo::laden, repo::alle, () -> repo.entmuten(spieler, GLOBAL).map(x -> x.grund()));
+                yield new Strafen(repo::laden, repo::alle, () -> repo.entmuten(spieler, GLOBAL).map(MuteRecord::grund));
             }
             case "timeouts" -> {
                 var repo = new TimeoutRepository(ordner, yaml, io);
-                yield new Strafen(repo::laden, repo::alle, () -> repo.timeoutAufheben(spieler, GLOBAL).map(x -> x.grund()));
+                yield new Strafen(repo::laden, repo::alle, () -> repo.timeoutAufheben(spieler, GLOBAL).map(TimeoutRecord::grund));
             }
             case "freezes" -> {
                 var repo = new FreezeRepository(ordner, yaml, io);
-                yield new Strafen(repo::laden, repo::alle, () -> repo.entfreezen(spieler, GLOBAL).map(x -> x.grund()));
+                yield new Strafen(repo::laden, repo::alle, () -> repo.entfreezen(spieler, GLOBAL).map(FreezeRecord::grund));
             }
             case "ipbans" -> {
                 var repo = new IpBanRepository(ordner, yaml, io);
-                yield new Strafen(repo::laden, repo::alle, () -> repo.entbannen(IP, GLOBAL).map(x -> x.grund()));
+                yield new Strafen(repo::laden, repo::alle, () -> repo.entbannen(IP, GLOBAL).map(IpBanRecord::grund));
             }
             case "ipmutes" -> {
                 var repo = new IpMuteRepository(ordner, yaml, io);
-                yield new Strafen(repo::laden, repo::alle, () -> repo.entmuten(IP, GLOBAL).map(x -> x.grund()));
+                yield new Strafen(repo::laden, repo::alle, () -> repo.entmuten(IP, GLOBAL).map(IpMuteRecord::grund));
             }
             case "iptimeouts" -> {
                 var repo = new IpTimeoutRepository(ordner, yaml, io);
-                yield new Strafen(repo::laden, repo::alle, () -> repo.timeoutAufheben(IP, GLOBAL).map(x -> x.grund()));
+                yield new Strafen(repo::laden, repo::alle, () -> repo.timeoutAufheben(IP, GLOBAL).map(IpTimeoutRecord::grund));
             }
             case "reports" -> {
                 var repo = new ReportRepository(ordner, yaml, io);
-                yield new Strafen(repo::laden, repo::alle, () -> repo.entfernen(1L).map(x -> x.grund()));
+                yield new Strafen(repo::laden, repo::alle, () -> repo.entfernen(1L).map(ReportRecord::grund));
             }
             default -> throw new AssertionError(art);
         };
@@ -253,25 +265,25 @@ class YamlRepositoryRegressionTest {
                 var repo = new WarnRepository(ordner, yaml, io);
                 yield new Shard(repo::laden, text -> repo.hinzufuegen(uuid, "Steve", text, "Team"),
                         () -> assertTrue(repo.entfernen(uuid, repo.finden(uuid).getFirst().nummer()).isPresent()),
-                        () -> repo.finden(uuid).stream().map(x -> x.grund()).toList());
+                        () -> repo.finden(uuid).stream().map(WarnRecord::grund).toList());
             }
             case "notizen" -> {
                 var repo = new NoteRepository(ordner, yaml, io);
                 yield new Shard(repo::laden, text -> repo.hinzufuegen(uuid, "Steve", text, "Team"),
                         () -> assertTrue(repo.entfernen(uuid, repo.finden(uuid).getFirst().nummer()).isPresent()),
-                        () -> repo.finden(uuid).stream().map(x -> x.text()).toList());
+                        () -> repo.finden(uuid).stream().map(NoteRecord::text).toList());
             }
             case "verstoesse" -> {
                 var repo = new VerstossRepository(ordner, yaml, io);
                 yield new Shard(repo::laden, text -> repo.hinzufuegen(uuid, "Steve", text, "Team"),
                         () -> assertTrue(repo.entfernen(uuid, repo.finden(uuid).getFirst().nummer()).isPresent()),
-                        () -> repo.finden(uuid).stream().map(x -> x.grund()).toList());
+                        () -> repo.finden(uuid).stream().map(VerstossRecord::grund).toList());
             }
             case "history" -> {
                 var repo = new HistoryRepository(ordner, yaml, io);
                 yield new Shard(repo::laden, text -> repo.hinzufuegenNeu(HistoryType.BAN_IP, "Team", uuid, IP, text, null),
                         () -> assertEquals(1, repo.loescheIpEintraege(IP)),
-                        () -> repo.finden(uuid, 10).stream().map(x -> x.grund()).toList());
+                        () -> repo.finden(uuid, 10).stream().map(HistoryEntry::grund).toList());
             }
             default -> throw new AssertionError(art);
         };

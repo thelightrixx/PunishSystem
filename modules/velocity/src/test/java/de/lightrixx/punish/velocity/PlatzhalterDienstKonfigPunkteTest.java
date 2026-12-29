@@ -27,6 +27,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -46,8 +48,8 @@ class PlatzhalterDienstKonfigPunkteTest {
                 mock(WarnRepository.class), mock(ReportService.class));
         var anfrage = new Protokoll.PlatzhalterAnfrage(1L, uuid, "Spieler");
 
-        assertEquals(false, dienst.beantworte(anfrage).erfolg());
-        assertEquals(true, dienst.beantworte(anfrage).erfolg());
+        assertFalse(dienst.beantworte(anfrage).erfolg());
+        assertTrue(dienst.beantworte(anfrage).erfolg());
     }
 
     @Test
@@ -100,7 +102,7 @@ class PlatzhalterDienstKonfigPunkteTest {
         Protokoll.PlatzhalterAntwort antwort = dienst.beantworte(
                 new Protokoll.PlatzhalterAnfrage(1L, uuid, "TestSpieler"));
 
-        assertEquals(true, antwort.erfolg());
+        assertTrue(antwort.erfolg());
         assertEquals(1, antwort.verstossAnzahl());
         assertEquals(5, antwort.verstossPunkte(),
                 "Punkte müssen aus der Konfiguration kommen (medium=5), nicht Standard (2)");
@@ -123,7 +125,7 @@ class PlatzhalterDienstKonfigPunkteTest {
                 new Protokoll.PlatzhalterAnfrage(2L, null, "Niemand"));
         // Protokoll-Semantik: unbekannter Spieler = erfolgreiche LEERE Antwort (erfolg=true,
         // alle Werte 0), nicht fehler – PAPI rendert dann seine Standardwerte.
-        assertEquals(true, antwort.erfolg());
+        assertTrue(antwort.erfolg());
         assertEquals(0, antwort.verstossAnzahl());
         assertEquals(0, antwort.verstossPunkte());
     }
@@ -153,8 +155,8 @@ class PlatzhalterDienstKonfigPunkteTest {
         Protokoll.PlatzhalterAntwort antwort = dienst.beantworte(
                 new Protokoll.PlatzhalterAnfrage(3L, uuid, "Frosty"));
 
-        assertEquals(true, antwort.erfolg());
-        assertEquals(true, antwort.frozen());
+        assertTrue(antwort.erfolg());
+        assertTrue(antwort.frozen());
         assertEquals(jetzt + 3600000L, antwort.freezeAblauf());
     }
 
@@ -202,8 +204,8 @@ class PlatzhalterDienstKonfigPunkteTest {
         Protokoll.PlatzhalterAntwort antwort = dienst.beantworte(
                 new Protokoll.PlatzhalterAnfrage(4L, uuid, "Stummi"));
 
-        assertEquals(true, antwort.erfolg());
-        assertEquals(true, antwort.muted());
+        assertTrue(antwort.erfolg());
+        assertTrue(antwort.muted());
         assertEquals(muteAblauf, antwort.muteAblauf());
         assertEquals("Spam", antwort.muteGrund());
         assertEquals("Admin", antwort.muteVon());

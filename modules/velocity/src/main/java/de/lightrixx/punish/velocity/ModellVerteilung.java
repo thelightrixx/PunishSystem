@@ -114,7 +114,7 @@ public final class ModellVerteilung {
             Files.createDirectories(ordner.toPath());
             var modellDatei = new File(ordner, MODELL_NAME);
             var vocabDatei = new File(ordner, VOCAB_NAME);
-            if (!dateiVorhanden(modellDatei) || !dateiVorhanden(vocabDatei)) {
+            if (dateiUnbrauchbar(modellDatei) || dateiUnbrauchbar(vocabDatei)) {
                 if (paar != null) {
                     logger.warn("Modellpaar unvollständig. Der letzte vollständige Stand bleibt verfügbar.");
                 } else {
@@ -178,7 +178,7 @@ public final class ModellVerteilung {
             File modellDatei = new File(ordner, MODELL_NAME);
             File vocabDatei = new File(ordner, VOCAB_NAME);
             ladeFehlendesNach(modellDatei, vocabDatei,
-                    !dateiVorhanden(modellDatei), !dateiVorhanden(vocabDatei));
+                    dateiUnbrauchbar(modellDatei), dateiUnbrauchbar(vocabDatei));
             if (pool.isShutdown()) {
                 return;
             }
@@ -363,9 +363,12 @@ public final class ModellVerteilung {
         }
     }
 
-    private static boolean dateiVorhanden(File datei) {
-        return datei != null && datei.isFile() && datei.length() > 0
-                && datei.length() <= Protokoll.MAX_MODELL_DATEI_BYTES;
+    private static boolean dateiUnbrauchbar(File datei) {
+        if (datei == null || !datei.isFile()) {
+            return true;
+        }
+        long groesse = datei.length();
+        return groesse == 0 || groesse > Protokoll.MAX_MODELL_DATEI_BYTES;
     }
 
     static String hashBytes(byte[] daten) {

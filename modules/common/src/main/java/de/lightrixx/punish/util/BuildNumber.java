@@ -106,7 +106,7 @@ public final class BuildNumber implements Comparable<BuildNumber> {
     }
 
     public String beschreibung() {
-        return toString() + " (Build vom " + DATUM_ANZEIGE.format(zeitpunkt) + ")";
+        return this + " (Build vom " + DATUM_ANZEIGE.format(zeitpunkt) + ")";
     }
 
     @Override

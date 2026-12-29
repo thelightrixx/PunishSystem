@@ -39,7 +39,7 @@ final class ProxyUpdateStaging {
             throw new IOException("Ungültige Position der installierten Velocity-JAR.");
         }
         String kandidatVersion = PluginVersion.tryParse(version).map(PluginVersion::voll).orElse("");
-        if (!versionsToken(kandidatVersion)) {
+        if (ungueltigesVersionsToken(kandidatVersion)) {
             throw new IOException("Keine gültige Velocity-Update-Version.");
         }
         UpdateJarPruefung.pruefe(daten, "velocity", kandidatVersion);
@@ -53,7 +53,7 @@ final class ProxyUpdateStaging {
         try (var ignoriert = new Installationssperre(sperre)) {
             String basisHash = hash(jar);
             String basisVersion = UpdateJarPruefung.liesVersion(jar, "velocity");
-            if (!versionsToken(basisVersion) || !UpdateJarPruefung.gleicheVersion(basisVersion, laufendeVersion)
+            if (ungueltigesVersionsToken(basisVersion) || !UpdateJarPruefung.gleicheVersion(basisVersion, laufendeVersion)
                     || !UpdateVergleich.neuerVerfuegbar(basisVersion, kandidatVersion)) {
                 throw new IOException("Installierte Velocity-JAR passt nicht zur laufenden Version "
                         + laufendeVersion + " oder ist bereits auf einem neueren Stand.");
@@ -201,7 +201,7 @@ final class ProxyUpdateStaging {
                 throw blockiert("Alter oder ungültiger Proxy-Auftrag.");
             }
             var auftrag = new Auftrag(zeilen.get(2), zeilen.get(3), zeilen.get(4), zeilen.get(5), zeilen.get(7));
-            if (!jarName(auftrag.ziel()) || !versionsToken(auftrag.basisVersion()) || !versionsToken(auftrag.version())
+            if (!jarName(auftrag.ziel()) || ungueltigesVersionsToken(auftrag.basisVersion()) || ungueltigesVersionsToken(auftrag.version())
                     || !auftrag.basisHash().matches("[0-9a-f]{64}") || !auftrag.hash().matches("[0-9a-f]{64}")
                     || !auftrag.kandidat().equals(zeilen.get(6))
                     || !UpdateVergleich.neuerVerfuegbar(auftrag.basisVersion(), auftrag.version())) {
@@ -211,8 +211,8 @@ final class ProxyUpdateStaging {
         }
     }
 
-    private static boolean versionsToken(String version) {
-        return version.matches("v[A-Za-z0-9.+-]{1,63}") && PluginVersion.istGueltig(version);
+    private static boolean ungueltigesVersionsToken(String version) {
+        return !version.matches("v[A-Za-z0-9.+-]{1,63}") || !PluginVersion.istGueltig(version);
     }
 
     private static boolean jarName(String name) {
@@ -255,7 +255,9 @@ final class ProxyUpdateStaging {
             try (var kanal = FileChannel.open(teil, WRITE)) {
                 var puffer = ByteBuffer.wrap(daten);
                 while (puffer.hasRemaining()) {
-                    kanal.write(puffer);
+                    if (kanal.write(puffer) == 0) {
+                        throw new IOException("Kein Schreibfortschritt bei " + ziel.getFileName());
+                    }
                 }
                 kanal.force(true);
             }

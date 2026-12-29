@@ -58,7 +58,7 @@ class VelocitySetupBefehlTest {
         Path datei = VelocitySetupBefehl.schreibeBridgeDatei(ordner, "survival", "geheim");
 
         String inhalt = Files.readString(datei);
-        assertTrue(datei.getFileName().toString().equals("bridge-survival.yml"), inhalt);
+        assertEquals("bridge-survival.yml", datei.getFileName().toString(), inhalt);
         assertTrue(inhalt.contains("server-name: \"survival\""), inhalt);
         assertTrue(inhalt.contains("tunnel-secret: \"geheim\""), inhalt);
         assertTrue(inhalt.contains("plugins/PunishSystemBridge/config/general.yml"), inhalt);

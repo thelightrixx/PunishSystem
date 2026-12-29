@@ -53,7 +53,7 @@ public final class ScopeParser {
                 ende--;
                 continue;
             }
-            ServerScope scope = scopeAusFlag(letztes, bekannteServer, unbekanntErlaubt);
+            ServerScope scope = scopeAusFlag(letztes, unbekanntErlaubt);
             if (scope == null) {
                 if ("--".equals(letztes) || istExpliziteScopeSyntax(letztes)
                         || siehtNachScopeVersuchAus(letztes)) {
@@ -70,7 +70,7 @@ public final class ScopeParser {
         }
         for (int i = 0; i < ende; i++) {
             String argument = args[i];
-            ServerScope scope = scopeAusFlag(argument, bekannteServer, unbekanntErlaubt);
+            ServerScope scope = scopeAusFlag(argument, unbekanntErlaubt);
             if (istExpliziteScopeSyntax(argument) || (scope != null
                     && istBekannterScopeFuerStrip(argument, scope, bekannteServer, unbekanntErlaubt))) {
                 return new Ergebnis(args, standard, false, silent, argument);
@@ -92,15 +92,12 @@ public final class ScopeParser {
         if (args == null || args.length == 0) {
             return new SilentErgebnis(args == null ? new String[0] : args, false);
         }
-        String[] aktuell = args;
-        boolean silent = false;
-        while (aktuell.length > 0 && istSilentFlag(aktuell[aktuell.length - 1])) {
-            silent = true;
-            String[] bereinigt = new String[aktuell.length - 1];
-            System.arraycopy(aktuell, 0, bereinigt, 0, aktuell.length - 1);
-            aktuell = bereinigt;
+        int ende = args.length;
+        while (ende > 0 && istSilentFlag(args[ende - 1])) {
+            ende--;
         }
-        return new SilentErgebnis(aktuell, silent);
+        boolean silent = ende < args.length;
+        return new SilentErgebnis(silent ? Arrays.copyOf(args, ende) : args, silent);
     }
 
     public static String[] strippeScopeFlags(String[] args, Collection<String> bekannteServer,
@@ -108,30 +105,18 @@ public final class ScopeParser {
         if (args == null || args.length == 0) {
             return args == null ? new String[0] : args;
         }
-        String[] aktuell = args;
-        while (aktuell.length > 0) {
-            String letztes = aktuell[aktuell.length - 1];
-            if (istSilentFlag(letztes)) {
-                String[] bereinigt = new String[aktuell.length - 1];
-                System.arraycopy(aktuell, 0, bereinigt, 0, aktuell.length - 1);
-                aktuell = bereinigt;
-                continue;
+        int ende = args.length;
+        while (ende > 0) {
+            String letztes = args[ende - 1];
+            if (!istSilentFlag(letztes)) {
+                ServerScope scope = scopeAusFlag(letztes, unbekanntErlaubt);
+                if (scope == null || !istBekannterScopeFuerStrip(letztes, scope, bekannteServer, unbekanntErlaubt)) {
+                    break;
+                }
             }
-            if (!istScopeFlag(letztes)) {
-                break;
-            }
-            ServerScope scope = scopeAusFlag(letztes, bekannteServer, unbekanntErlaubt);
-            if (scope == null) {
-                break;
-            }
-            if (!istBekannterScopeFuerStrip(letztes, scope, bekannteServer, unbekanntErlaubt)) {
-                break;
-            }
-            String[] bereinigt = new String[aktuell.length - 1];
-            System.arraycopy(aktuell, 0, bereinigt, 0, aktuell.length - 1);
-            aktuell = bereinigt;
+            ende--;
         }
-        return aktuell;
+        return ende == args.length ? args : Arrays.copyOf(args, ende);
     }
 
     private static boolean istBekannterScopeFuerStrip(String flag, ServerScope scope,
@@ -185,11 +170,7 @@ public final class ScopeParser {
         return rest.matches("[A-Za-z0-9_\\-=.]+");
     }
 
-    static ServerScope scopeAusFlag(String flag, Collection<String> bekannteServer) {
-        return scopeAusFlag(flag, bekannteServer, false);
-    }
-
-    static ServerScope scopeAusFlag(String flag, Collection<String> bekannteServer, boolean unbekanntErlaubt) {
+    private static ServerScope scopeAusFlag(String flag, boolean unbekanntErlaubt) {
         if (flag == null || !flag.startsWith("--")) {
             return null;
         }
@@ -271,43 +252,20 @@ public final class ScopeParser {
             return grund == null ? "" : grund;
         }
         String getrimmt = grund.trim();
-        boolean geaendert = true;
-        while (geaendert) {
-            geaendert = false;
+        while (!getrimmt.isEmpty()) {
             int letztesLeer = getrimmt.lastIndexOf(' ');
-            String letztes;
-            String rest;
-            if (letztesLeer < 0) {
-                letztes = getrimmt;
-                rest = "";
-            } else {
-                letztes = getrimmt.substring(letztesLeer + 1);
-                rest = getrimmt.substring(0, letztesLeer).trim();
+            String letztes = getrimmt.substring(letztesLeer + 1);
+            if (!istSilentFlag(letztes) && !(siehtNachScopeVersuchAus(letztes)
+                    && istStripbarerScope(letztes, bekannteServer))) {
+                break;
             }
-            if (istSilentFlag(letztes)) {
-                if (!rest.isEmpty()) {
-                    getrimmt = rest;
-                    geaendert = true;
-                    continue;
-                }
-                return "";
-            }
-            if (istScopeFlag(letztes) && siehtNachScopeVersuchAus(letztes)
-                    && istStripbarerScope(letztes, bekannteServer)) {
-                if (!rest.isEmpty()) {
-                    getrimmt = rest;
-                    geaendert = true;
-                    continue;
-                }
-                return "";
-            }
-            break;
+            getrimmt = letztesLeer < 0 ? "" : getrimmt.substring(0, letztesLeer).trim();
         }
         return getrimmt;
     }
 
     private static boolean istStripbarerScope(String flag, Collection<String> bekannteServer) {
-        ServerScope scope = scopeAusFlag(flag, bekannteServer, true);
+        ServerScope scope = scopeAusFlag(flag, true);
         if (scope == null) {
             return false;
         }

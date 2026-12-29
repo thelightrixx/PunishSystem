@@ -16,6 +16,8 @@ class BegrenzterDownloadTest {
             assertTimeoutPreemptively(Duration.ofSeconds(2), () -> assertThrows(TimeoutException.class,
                     () -> BegrenzterDownload.lesen(client.getInputStream(), 1024, Duration.ofMillis(100))));
             assertTrue(client.isClosed());
+            server.setSoTimeout(2000);
+            assertEquals(-1, server.getInputStream().read(), "Auch die Gegenstelle muss das Ende sehen");
         }
     }
     @Test void groessenlimitUndVollstaendigerAntwortkoerperWerdenGeprueft() throws Exception {

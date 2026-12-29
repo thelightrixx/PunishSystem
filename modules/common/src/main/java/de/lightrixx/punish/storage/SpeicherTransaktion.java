@@ -49,6 +49,11 @@ public final class SpeicherTransaktion {
         return tx == null ? null : tx.mysql;
     }
 
+    static boolean istMysqlAktiv() {
+        SpeicherTransaktion tx = AKTUELL.get();
+        return tx != null && tx.mysql.aktiv();
+    }
+
     private interface Ruecknahme {
         Runnable wiederherstellen();
         default Runnable vorbereiten() { return () -> { }; }
@@ -88,7 +93,7 @@ public final class SpeicherTransaktion {
         sperreNachSchreibqueue(io);
         SpeicherTransaktion tx = new SpeicherTransaktion();
         T ergebnis;
-        try {
+        try (tx.mysql) {
             tx.journal = io == null ? null : io.neuesJournal();
             AKTUELL.set(tx);
             try {
@@ -148,7 +153,6 @@ public final class SpeicherTransaktion {
                 throw fehler;
             }
         } finally {
-            tx.mysql.close();
             AKTUELL.remove();
             StoreLock.LOCK.writeLock().unlock();
         }

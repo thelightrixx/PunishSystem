@@ -73,25 +73,17 @@ public final class WarnCommand extends PunishCommand {
             return;
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
-            case UNTERBEFEHL_ADD -> verarbeitenAdd(sender, args, silent);
+            case UNTERBEFEHL_ADD -> verarbeitenAdd(sender, args, silent, 1);
             case UNTERBEFEHL_DELETE, UNTERBEFEHL_REMOVE_ALIAS -> verarbeitenDelete(sender, args, silent);
             case UNTERBEFEHL_LIST -> verarbeitenList(sender, args);
-            default -> {
-
-                Optional<CachedPlayer> kurz = zielAufloesen(args[0]);
-                if (kurz.isPresent() && args.length >= 2) {
-                    verarbeitenAddKurz(sender, args, silent);
-                    return;
-                }
-                messageService.senden(sender, MessageKeys.SYNTAX_WARN);
-            }
+            default -> verarbeitenAdd(sender, args, silent, 0);
         }
     }
 
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         int position = args == null ? 0 : args.length;
@@ -111,7 +103,10 @@ public final class WarnCommand extends PunishCommand {
 
     @Override
     public List<String> vervollstaendigen(BefehlsSender sender, String[] args) {
-        String letztes = args.length == 0 ? "" : args[args.length - 1];
+        if (args == null || args.length == 0 || args[0] == null) {
+            return List.of();
+        }
+        String letztes = args[args.length - 1];
         if (letztes != null && letztes.startsWith("-")) {
             return silentVorschlag(sender, letztes);
         }
@@ -145,13 +140,7 @@ public final class WarnCommand extends PunishCommand {
                 }
                 yield silentVorschlag(sender, args[args.length - 1]);
             }
-            case UNTERBEFEHL_LIST -> silentVorschlag(sender, args[args.length - 1]);
-            default -> {
-                if (args.length > 2) {
-                    yield silentVorschlag(sender, args[args.length - 1]);
-                }
-                yield filtere(mitSilent(sender, grundVorschlaege("warn")), args[args.length - 1]);
-            }
+            default -> silentVorschlag(sender, letztes);
         };
     }
 
@@ -162,50 +151,23 @@ public final class WarnCommand extends PunishCommand {
         return gemischt;
     }
 
-    private void verarbeitenAddKurz(BefehlsSender sender, String[] args, boolean silent) {
-        Optional<CachedPlayer> ziel = zielAufloesen(args[0]);
-        if (ziel.isEmpty()) {
-            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", args[0]));
-            return;
-        }
-        CachedPlayer spieler = ziel.get();
-        mitSchutz(sender, args, spieler, ProtectionService.IgnoreTyp.WARN, () -> {
-            String grund = args.length >= 2
-                    ? grundAusArgumentenOhneStandard(args, 1)
-                    : configManager.standardGrund(MessageKeys.DEFAULT_WARN_GRUND);
-            if (grund.isBlank()) {
-                grund = configManager.standardGrund(MessageKeys.DEFAULT_WARN_GRUND);
-            }
-            WarnRecord record;
-            try {
-                record = warnService.hinzufuegen(
-                        spieler.uuid(), spieler.name(), grund, ausfuehrerName(sender), silent, sender);
-            } catch (IllegalArgumentException e) {
-                LOG.warn("Warn-Add für {} abgewiesen: {}", spieler.uuid(), e.getMessage());
-                messageService.senden(sender, MessageKeys.KEIN_GRUND);
-                return;
-            }
-            messageService.senden(sender, MessageKeys.WARN_ADD_ERFOLG, Map.of(
-                    "spieler", spieler.name(),
-                    "id", String.valueOf(record.nummer()),
-                    "grund", grund,
-                    "anzahl", String.valueOf(warnService.anzahl(spieler.uuid()))));
-        });
-    }
-
-    private void verarbeitenAdd(BefehlsSender sender, String[] args, boolean silent) {
-        if (args.length < 3) {
+    private void verarbeitenAdd(BefehlsSender sender, String[] args, boolean silent, int zielIndex) {
+        if (args.length < zielIndex + 2) {
             messageService.senden(sender, MessageKeys.SYNTAX_WARN);
             return;
         }
-        Optional<CachedPlayer> ziel = zielAufloesen(args[1]);
+        Optional<CachedPlayer> ziel = zielAufloesen(args[zielIndex]);
         if (ziel.isEmpty()) {
-            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", args[1]));
+            if (zielIndex == 0) {
+                messageService.senden(sender, MessageKeys.SYNTAX_WARN);
+            } else {
+                messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", args[zielIndex]));
+            }
             return;
         }
         CachedPlayer spieler = ziel.get();
         mitSchutz(sender, args, spieler, ProtectionService.IgnoreTyp.WARN, () -> {
-            String grund = grundAusArgumentenOhneStandard(args, 2);
+            String grund = grundAusArgumentenOhneStandard(args, zielIndex + 1);
             if (grund.isBlank()) {
                 grund = configManager.standardGrund(MessageKeys.DEFAULT_WARN_GRUND);
             }

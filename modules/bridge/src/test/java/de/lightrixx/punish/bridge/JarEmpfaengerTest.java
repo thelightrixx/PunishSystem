@@ -75,7 +75,7 @@ class JarEmpfaengerTest {
         assertEquals(0, teile(),
                 "Nach dem Abschluss darf keine .part-Datei zurückbleiben");
         assertEquals(1, quittungen.size());
-        assertTrue(quittungen.get(0).erfolg());
+        assertTrue(quittungen.getFirst().erfolg());
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -130,7 +130,7 @@ class JarEmpfaengerTest {
         assertArrayEquals(inhalt, java.nio.file.Files.readAllBytes(ziel.toPath()));
         assertEquals(0, teile());
         assertEquals(1, quittungen.size());
-        assertTrue(quittungen.get(0).erfolg());
+        assertTrue(quittungen.getFirst().erfolg());
     }
 
     private long teile() throws Exception {
@@ -206,7 +206,8 @@ class JarEmpfaengerTest {
         } else {
             java.nio.file.Files.write(ziel, alt);
         }
-        empfaenger.empfangeMeta(new Protokoll.UpdateMeta("bridge", version, neu.length, hash, block, 2));
+        var meta = new Protokoll.UpdateMeta("bridge", version, neu.length, hash, block, 2);
+        empfaenger.empfangeMeta(meta);
         byte[] erster = java.util.Arrays.copyOfRange(neu, 0, block);
         if ("hash".equals(fehler)) {
             erster[0] ^= 1;
@@ -231,7 +232,7 @@ class JarEmpfaengerTest {
             java.nio.file.Files.delete(ziel.resolve("vorher"));
             java.nio.file.Files.delete(ziel);
         }
-        empfaenger.empfangeMeta(new Protokoll.UpdateMeta("bridge", version, neu.length, hash, block, 2));
+        empfaenger.empfangeMeta(meta);
         empfaenger.empfangeBlock(new Protokoll.UpdateBlock("bridge", 0, java.util.Arrays.copyOfRange(neu, 0, block)));
         empfaenger.empfangeBlock(new Protokoll.UpdateBlock("bridge", 1, java.util.Arrays.copyOfRange(neu, block, neu.length)));
         empfaenger.empfangeFertig(new Protokoll.UpdateFertig("bridge", version, hash, neu.length));

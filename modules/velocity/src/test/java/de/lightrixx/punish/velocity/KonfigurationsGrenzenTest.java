@@ -40,8 +40,12 @@ class KonfigurationsGrenzenTest {
 
     @Test
     void uebergrosseChatfilterSchwelleWirdNichtZuEinemTreffer() throws Exception {
-        var config = laden("chatfilter:\n  staffel:\n    - {anzahl: 4294967297, aktion: warn}\n"
-                + "    - {anzahl: 10, aktion: warn}\n");
+        var config = laden("""
+            chatfilter:
+              staffel:
+                - {anzahl: 4294967297, aktion: warn}
+                - {anzahl: 10, aktion: warn}
+            """);
         assertTrue(config.chatfilterStaffel().isEmpty(),
                 "Eine ungültige Staffel darf beim Erststart auch nicht teilweise sanktionieren.");
     }
@@ -55,8 +59,13 @@ class KonfigurationsGrenzenTest {
 
     @Test
     void staffelBehaeltLetztenGueltigenStandUndErlaubtExplizitesAbschalten() throws Exception {
-        var config = laden("limits:\n  mute-max-minuten: 5\nchatfilter:\n"
-                + "  staffel:\n    - {anzahl: 2, aktion: mute, dauer: 10m}\n");
+        var config = laden("""
+            limits:
+              mute-max-minuten: 5
+            chatfilter:
+              staffel:
+                - {anzahl: 2, aktion: mute, dauer: 10m}
+            """);
         var gueltig = config.chatfilterStaffel();
         assertEquals(1, gueltig.size());
         assertEquals(300_000L, gueltig.getFirst().dauerMillis());
@@ -80,8 +89,17 @@ class KonfigurationsGrenzenTest {
 
     @Test
     void leereVpnListeneintraegeDeaktivierenDenSchutzNicht() throws Exception {
-        var config = laden("vpn-schutz:\n  quellen:\n    -\n    - \"https://raw.githubusercontent.com/test/list/main/ips.txt\"\n"
-                + "  routing-quellen:\n    -\n  freigaben:\n    -\n    - \"203.0.113.7/32\"\n");
+        var config = laden("""
+            vpn-schutz:
+              quellen:
+                -
+                - "https://raw.githubusercontent.com/test/list/main/ips.txt"
+              routing-quellen:
+                -
+              freigaben:
+                -
+                - "203.0.113.7/32"
+            """);
         assertEquals(List.of("https://raw.githubusercontent.com/test/list/main/ips.txt"),
                 config.vpnSchutzQuellen());
         assertEquals(List.of(), config.vpnSchutzRoutingQuellen());
@@ -90,8 +108,12 @@ class KonfigurationsGrenzenTest {
 
     @Test
     void alsTextGeschriebeneSpeicherSchalterWerdenGelesen() throws Exception {
-        var config = laden("speicher:\n  migration-beim-start: \"false\"\n"
-                + "  mysql:\n    use-ssl: \"true\"\n");
+        var config = laden("""
+            speicher:
+              migration-beim-start: "false"
+              mysql:
+                use-ssl: "true"
+            """);
         assertFalse(config.speicherMigration());
         assertTrue(config.mysqlKonfiguration().useSsl());
 
@@ -104,8 +126,14 @@ class KonfigurationsGrenzenTest {
 
     @Test
     void leereWerteInModerationsabschnittenBleibenLesbar() throws Exception {
-        var config = laden("strafkatalog:\n  regeln:\n    spam:\n      grund:\n"
-                + "discord:\n  aktiv:\n");
+        var config = laden("""
+            strafkatalog:
+              regeln:
+                spam:
+                  grund:
+            discord:
+              aktiv:
+            """);
         assertDoesNotThrow(() -> { config.strafkatalogRegeln(); });
         var discord = config.moderationsAbschnitt("discord");
         assertTrue(discord.containsKey("aktiv"));

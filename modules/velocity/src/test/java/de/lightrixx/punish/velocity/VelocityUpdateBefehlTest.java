@@ -99,7 +99,7 @@ class VelocityUpdateBefehlTest {
 
     private static java.util.List<String> dateinamen(String version) {
         String[] teile = version.split("\\+", 2);
-        return java.util.List.of("bridge-1.21", "velocity", "bridge").stream()
+        return java.util.stream.Stream.of("bridge-1.21", "velocity", "bridge")
                 .map(v -> "PunishSystem-v" + teile[0] + "-(" + v + ")"
                         + (teile.length == 2 ? "+" + teile[1].replace('-', '_') : "") + ".jar").toList();
     }
@@ -408,7 +408,7 @@ class VelocityUpdateBefehlTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"version", "hash"})
-    void veraendertesReleaseBrauchtNeueBestaetigung(String aenderung) throws Exception {
+    void veraendertesReleaseBrauchtNeueBestaetigung(String aenderung) {
         String version = "4.5.3";
         var nachrichten = Mockito.mock(MessageService.class);
         var befehl = bauePruefBefehl(nachrichten, "v" + version, Map.of("survival", "v4.5.2"));
@@ -467,7 +467,7 @@ class VelocityUpdateBefehlTest {
     private static String[] klickBefehl(BefehlsSender sender) {
         var nachricht = org.mockito.ArgumentCaptor.forClass(Component.class);
         Mockito.verify(sender).nachricht(nachricht.capture());
-        return nachricht.getValue().clickEvent().value().substring("/punish-update ".length()).split(" ");
+        return KlickBefehl.aus(nachricht.getValue()).substring("/punish-update ".length()).split(" ");
     }
 
     private static Map<String, byte[]> releaseJars(String version) throws IOException {
@@ -545,7 +545,7 @@ class VelocityUpdateBefehlTest {
     }
 
     @Test
-    void checkMeldetAbweichendeServerVersionen() throws Exception {
+    void checkMeldetAbweichendeServerVersionen() {
         String version = "4.5.1";
         var nachrichten = Mockito.mock(MessageService.class);
         var befehl = bauePruefBefehl(nachrichten, version,
@@ -563,7 +563,7 @@ class VelocityUpdateBefehlTest {
     }
 
     @Test
-    void fehlendeMeldungImTeilnetzVerhindertAktuell() throws Exception {
+    void fehlendeMeldungImTeilnetzVerhindertAktuell() {
         String version = "4.5.1";
         var nachrichten = Mockito.mock(MessageService.class);
         var befehl = bauePruefBefehl(nachrichten, version,
@@ -578,7 +578,7 @@ class VelocityUpdateBefehlTest {
     }
 
     @Test
-    void checkOhneAbweichungMeldetAktuell() throws Exception {
+    void checkOhneAbweichungMeldetAktuell() {
         String version = "4.5.1";
         var nachrichten = Mockito.mock(MessageService.class);
         var befehl = bauePruefBefehl(nachrichten, version,

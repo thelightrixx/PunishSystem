@@ -29,12 +29,7 @@ public final class BukkitAuftragsPlaner implements AuftragsPlaner {
         ref.set(task);
         aktiveTasks.add(task);
         if (geschlossen.get()) {
-            aktiveTasks.remove(task);
-            try {
-                task.cancel();
-            } catch (IllegalStateException e) {
-                LOG.debug("Task war bereits beendet.", e);
-            }
+            beende(task);
             return new BukkitAufgabe(task);
         }
         if (!scheduler.isCurrentlyRunning(task.getTaskId()) && !scheduler.isQueued(task.getTaskId())) {
@@ -94,9 +89,6 @@ public final class BukkitAuftragsPlaner implements AuftragsPlaner {
             try {
                 original.run();
             } catch (Throwable ex) {
-                if (ex instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                }
                 LOG.error("Unerwarteter Fehler in Scheduler-Timer-Task", ex);
             }
 
@@ -118,9 +110,6 @@ public final class BukkitAuftragsPlaner implements AuftragsPlaner {
             try {
                 original.run();
             } catch (Throwable ex) {
-                if (ex instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                }
                 LOG.error("Unerwarteter Fehler in Scheduler-Task", ex);
             } finally {
                 BukkitTask task = holder.get();
@@ -147,32 +136,23 @@ public final class BukkitAuftragsPlaner implements AuftragsPlaner {
             int rundeAnzeige = runde + 1;
             LOG.info("Beende {} ausstehende Bukkit-Tasks... (Runde {})", snapshot.size(), rundeAnzeige);
             for (BukkitTask task : snapshot) {
-                aktiveTasks.remove(task);
-                try {
-                    if (scheduler.isCurrentlyRunning(task.getTaskId()) || scheduler.isQueued(task.getTaskId())) {
-                        task.cancel();
-                    } else {
-                        try {
-                            task.cancel();
-                        } catch (IllegalStateException ignored) {
-                            LOG.debug("Task {} war bereits beendet", task.getTaskId());
-                        }
-                    }
-                } catch (IllegalStateException ex) {
-                    LOG.debug("Task {} war bereits beendet", task.getTaskId());
-                }
+                beende(task);
             }
         }
 
         for (BukkitTask rest : java.util.List.copyOf(aktiveTasks)) {
-            aktiveTasks.remove(rest);
-            try {
-                rest.cancel();
-            } catch (IllegalStateException ignored) {
-                LOG.debug("Task {} war bereits beendet", rest.getTaskId());
-            }
+            beende(rest);
         }
         LOG.debug("Alle Bukkit-Tasks terminiert");
+    }
+
+    private void beende(BukkitTask task) {
+        aktiveTasks.remove(task);
+        try {
+            task.cancel();
+        } catch (IllegalStateException e) {
+            LOG.debug("Task {} war bereits beendet.", task.getTaskId(), e);
+        }
     }
 
     public int anzahlAktiv() {
@@ -196,13 +176,7 @@ public final class BukkitAuftragsPlaner implements AuftragsPlaner {
             if (task == null) {
                 return;
             }
-            try {
-                task.cancel();
-                aktiveTasks.remove(task);
-            } catch (IllegalStateException e) {
-                aktiveTasks.remove(task);
-                LOG.debug("Task war bereits beendet.", e);
-            }
+            beende(task);
         }
     }
 }

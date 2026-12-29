@@ -633,25 +633,25 @@ vorschlaege:
   report:
     gruende: ["Cheating", "Beleidigung", "Spamming", "Provokation", "Bugusing", "Teaming"]
   vorlagen:
-    - { befehl: ban, grund: Cheating, dauer: 30d }
-    - { befehl: ban, grund: Ban-Umgehung, dauer: 30d }
-    - { befehl: ban, grund: Bedrohung, dauer: 30d }
-    - { befehl: ban, grund: Hacking, dauer: 30d }
-    - { befehl: ban, grund: Bugusing, dauer: 14d }
-    - { befehl: ban, grund: Teaming, dauer: 7d }
-    - { befehl: mute, grund: Spamming, dauer: 1h }
-    - { befehl: mute, grund: Beleidigung, dauer: 1d }
-    - { befehl: mute, grund: Werbung, dauer: 6h }
-    - { befehl: mute, grund: Provokation, dauer: 30m }
-    - { befehl: mute, grund: Streit, dauer: 30m }
-    - { befehl: timeout, grund: Cool-down, dauer: 30m }
-    - { befehl: timeout, grund: Streit, dauer: 1h }
-    - { befehl: timeout, grund: Provokation, dauer: 30m }
-    - { befehl: timeout, grund: Trolling, dauer: 1h }
-    - { befehl: freeze, grund: Cheating-Verdacht, dauer: 1h }
-    - { befehl: freeze, grund: Bugusing-Verdacht, dauer: 1h }
-    - { befehl: freeze, grund: Regelverstoß, dauer: 30m }
-    - { befehl: freeze, grund: Überprüfung, dauer: 30m }
+    - { befehl: ban, grund: Cheating, dauer: "30d" }
+    - { befehl: ban, grund: Ban-Umgehung, dauer: "30d" }
+    - { befehl: ban, grund: Bedrohung, dauer: "30d" }
+    - { befehl: ban, grund: Hacking, dauer: "30d" }
+    - { befehl: ban, grund: Bugusing, dauer: "14d" }
+    - { befehl: ban, grund: Teaming, dauer: "7d" }
+    - { befehl: mute, grund: Spamming, dauer: "1h" }
+    - { befehl: mute, grund: Beleidigung, dauer: "1d" }
+    - { befehl: mute, grund: Werbung, dauer: "6h" }
+    - { befehl: mute, grund: Provokation, dauer: "30m" }
+    - { befehl: mute, grund: Streit, dauer: "30m" }
+    - { befehl: timeout, grund: Cool-down, dauer: "30m" }
+    - { befehl: timeout, grund: Streit, dauer: "1h" }
+    - { befehl: timeout, grund: Provokation, dauer: "30m" }
+    - { befehl: timeout, grund: Trolling, dauer: "1h" }
+    - { befehl: freeze, grund: Cheating-Verdacht, dauer: "1h" }
+    - { befehl: freeze, grund: Bugusing-Verdacht, dauer: "1h" }
+    - { befehl: freeze, grund: Regelverstoß, dauer: "30m" }
+    - { befehl: freeze, grund: Überprüfung, dauer: "30m" }
 
 # --- Standard-Gründe für Strafen ---
 # Diese Gründe werden automatisch verwendet, wenn kein Grund angegeben wird.

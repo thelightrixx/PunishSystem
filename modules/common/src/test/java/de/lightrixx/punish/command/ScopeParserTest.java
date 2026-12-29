@@ -92,7 +92,7 @@ class ScopeParserTest {
         assertTrue(alle.contains("--global"));
         assertTrue(alle.contains("--lobby"));
         assertTrue(alle.contains("--survival"));
-        assertEquals("--global", alle.get(0));
+        assertEquals("--global", alle.getFirst());
     }
 
     @Test

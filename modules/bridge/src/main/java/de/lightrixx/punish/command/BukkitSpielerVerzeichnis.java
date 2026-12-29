@@ -146,7 +146,7 @@ public final class BukkitSpielerVerzeichnis implements SpielerVerzeichnis {
         try {
             UUID uuid = spieler.getUniqueId();
             String name = spieler.getName();
-            if (uuid == null || name == null || name.isBlank()) {
+            if (name.isBlank()) {
                 return null;
             }
             String ip = "unbekannt";

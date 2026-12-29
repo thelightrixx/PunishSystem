@@ -3,6 +3,7 @@ package de.lightrixx.punish.velocity;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import de.lightrixx.punish.chatfilter.WortlistenFilter;
 import de.lightrixx.punish.net.Protokoll;
+import de.lightrixx.punish.storage.DateiSicherung;
 import org.slf4j.Logger;
 
 import java.io.File;
@@ -10,10 +11,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -28,9 +27,11 @@ public final class TextVerteilung {
 
     public static final int CHUNK_GROESSE = 30000;
 
-    private static final String WORTLISTE_KOPF = "# PunishSystem - zentrale Wortliste (Proxy-Master)\n"
-            + "# Wird per Text-Sync an alle Bridges verteilt. Einträge mit\n"
-            + "# /chatfilter add ergänzen (Konsole und Spieler möglich).\n";
+    private static final String WORTLISTE_KOPF = """
+            # PunishSystem - zentrale Wortliste (Proxy-Master)
+            # Wird per Text-Sync an alle Bridges verteilt. Einträge mit
+            # /chatfilter add ergänzen (Konsole und Spieler möglich).
+            """;
 
     private static final String GUI_MINIMAL = "gui:\n  titel: \"Punish\"\n";
 
@@ -87,7 +88,7 @@ public final class TextVerteilung {
             Map<String, byte[]> neu = new LinkedHashMap<>();
             byte[] general = leseDatei(new File(configOrdner, "general.yml").toPath(), false);
             byte[] bereinigt = bereinigeGeneral(general)
-                    .orElseThrow(() -> new IOException("general.yml muss eine YAML-Zuordnung enthalten."));
+                    .orElseThrow(() -> new IOException("general.yml und der Abschnitt netzwerk müssen YAML-Zuordnungen sein."));
             pruefeGroesse("general.yml", bereinigt, false);
             neu.put("general.yml", bereinigt);
             for (String name : List.of("messages.yml", "screens.yml", "broadcasts.yml", "gui.yml")) {
@@ -150,30 +151,35 @@ public final class TextVerteilung {
 
     static Optional<byte[]> bereinigeGeneral(byte[] roh) {
         Object geladen = safeYaml().load(new String(roh, StandardCharsets.UTF_8));
-        if (!(geladen instanceof Map)) {
+        if (!(geladen instanceof Map<?, ?> eintraege)) {
             // Kein Mapping (Redaktionsfehler): nie die rohe Datei verteilen – sie kann
             // speicher.mysql.passwort und bridge-secrets enthalten.
             return Optional.empty();
         }
-        @SuppressWarnings("unchecked")
-        Map<String, Object> karte = new LinkedHashMap<>((Map<String, Object>) geladen);
+        Map<Object, Object> karte = new LinkedHashMap<>(eintraege);
         karte.remove("discord");
         karte.remove("speicher");
         Object netzwerk = karte.get("netzwerk");
-        if (netzwerk instanceof Map) {
-            @SuppressWarnings("unchecked")
-            Map<String, Object> netz = new LinkedHashMap<>((Map<String, Object>) netzwerk);
-            netz.remove("server-name");
-            netz.remove("tunnel-secret");
-            netz.remove("bridge-secrets");
-            netz.remove("direkt");
-            karte.put("netzwerk", netz);
+        if (netzwerk instanceof Map<?, ?> netz) {
+            karte.put("netzwerk", bereinigeNetzwerk(netz));
+        } else if (netzwerk != null) {
+            // Auch eine irrtümlich als Liste angelegte Sektion kann Zugangsdaten enthalten.
+            return Optional.empty();
         }
         org.yaml.snakeyaml.DumperOptions optionen = new org.yaml.snakeyaml.DumperOptions();
         optionen.setDefaultFlowStyle(org.yaml.snakeyaml.DumperOptions.FlowStyle.BLOCK);
         optionen.setAllowUnicode(true);
         return Optional.of(new org.yaml.snakeyaml.Yaml(optionen).dump(karte)
                 .getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static Map<Object, Object> bereinigeNetzwerk(Map<?, ?> netzwerk) {
+        Map<Object, Object> netz = new LinkedHashMap<>(netzwerk);
+        netz.remove("server-name");
+        netz.remove("tunnel-secret");
+        netz.remove("bridge-secrets");
+        netz.remove("direkt");
+        return netz;
     }
 
     private static org.yaml.snakeyaml.Yaml safeYaml() {
@@ -386,7 +392,7 @@ public final class TextVerteilung {
             if (daten.length > Protokoll.MAX_TEXT_DATEI_BYTES) {
                 return new WortAenderung(WortStatus.ZU_GROSS, 0, false);
             }
-            schreibeAtomar(datei, daten);
+            schreibeAtomar(datei, stand, daten);
             boolean sync = laden() && syncAnAlle();
             return new WortAenderung(WortStatus.GESPEICHERT, hinzufuegen ? 1 : anzahl, sync);
         } catch (IOException e) {
@@ -395,15 +401,11 @@ public final class TextVerteilung {
         }
     }
 
-    private static void schreibeAtomar(Path datei, byte[] daten) throws IOException {
+    private static void schreibeAtomar(Path datei, String vorher, byte[] daten) throws IOException {
         Path temp = Files.createTempFile(datei.getParent(), "wortliste-", ".part");
         try {
             Files.write(temp, daten);
-            try {
-                Files.move(temp, datei, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temp, datei, StandardCopyOption.REPLACE_EXISTING);
-            }
+            DateiSicherung.ersetzeTextdatei(temp, datei, vorher);
         } finally {
             Files.deleteIfExists(temp);
         }

@@ -6,7 +6,7 @@ import de.lightrixx.punish.core.GeplanteAufgabe;
 /** Pro Instanz höchstens ein Zeitplan. Bei gleichbleibender Quelle verschiebt ein Reload keine Frist. */
 public final class UpdateZeitplan {
     private GeplanteAufgabe aufgabe;
-    private volatile long generation;
+    private volatile Object generation = new Object();
     private String quelle;
     private long minuten;
     private boolean geschlossen;
@@ -19,7 +19,7 @@ public final class UpdateZeitplan {
                                    boolean sofort, Runnable pruefung) {
         if (geschlossen || passt(quelle, minuten)) return;
         stoppe();
-        long stand = generation;
+        Object stand = generation;
         long ticks = HangarUpdateService.ticksFuerIntervallMinuten(minuten);
         Runnable auftrag = () -> {
             if (stand == generation && !planer.istGeschlossen()) {
@@ -38,7 +38,7 @@ public final class UpdateZeitplan {
     }
 
     private void stoppe() {
-        generation++;
+        generation = new Object();
         quelle = null;
         if (aufgabe != null) {
             aufgabe.abbrechen();

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.atomic.AtomicLong;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -49,6 +50,6 @@ class TunnelRateBegrenzerTest {
                 erlaubt++;
             }
         }
-        assertTrue(erlaubt == 20, "Deckel bei 20 trotz langer Pause, war " + erlaubt);
+        assertEquals(20, erlaubt, "Deckel trotz langer Pause");
     }
 }

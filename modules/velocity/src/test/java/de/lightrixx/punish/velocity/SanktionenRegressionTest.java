@@ -301,7 +301,7 @@ class SanktionenRegressionTest {
             assertEquals(3, verstoss.punkte(spieler));
         }
         assertEquals(List.of("Team-3", "Team-5"), verstossRepo.finden(spieler).stream()
-                .map(e -> e.ausfuehrer()).toList());
+                .map(de.lightrixx.punish.model.VerstossRecord::ausfuehrer).toList());
         verify(broadcast).senden(eq(MessageKeys.BROADCAST_VERSTOSS_ADD),
                 argThat(m -> "Grund:3".equals(m.get("warn-grund"))), eq(true));
         verify(broadcast).senden(eq(MessageKeys.BROADCAST_VERSTOSS_ADD),

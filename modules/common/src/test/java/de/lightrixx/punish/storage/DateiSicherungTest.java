@@ -95,6 +95,36 @@ class DateiSicherungTest {
     }
 
     @Test
+    void kurzzeitigeTextdateisperreErlaubtErneutenAustausch() throws IOException {
+        var ziel = Files.writeString(temp.toPath().resolve("wortliste.txt"), "alt");
+        var quelle = Files.writeString(temp.toPath().resolve("wortliste.part"), "neu");
+        var versuche = new AtomicInteger();
+        DateiSicherung.ersetzeTextdatei(quelle, ziel, "alt", (von, nach) -> {
+            if (versuche.incrementAndGet() == 1) {
+                throw new java.nio.file.AccessDeniedException(nach.toString());
+            }
+            Files.move(von, nach, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        });
+        assertEquals("neu", Files.readString(ziel));
+        assertFalse(Files.exists(quelle));
+    }
+
+    @Test
+    void aenderungWaehrendDateisperreBleibtErhalten() throws IOException {
+        String alt = "x".repeat(8192) + "alt";
+        var ziel = Files.writeString(temp.toPath().resolve("general.yml"), alt);
+        var quelle = Files.writeString(temp.toPath().resolve("general.tmp"), "neu");
+        var versuche = new AtomicInteger();
+        assertThrows(IOException.class, () -> DateiSicherung.ersetzeTextdatei(quelle, ziel, alt, (von, nach) -> {
+            versuche.incrementAndGet();
+            Files.writeString(nach, alt + " ergänzt");
+            throw new java.nio.file.AccessDeniedException(nach.toString());
+        }));
+        assertEquals(1, versuche.get());
+        assertEquals(alt + " ergänzt", Files.readString(ziel));
+    }
+
+    @Test
     void configAbgleichSichertOriginalUndSchreibtNurBeiAenderungen() throws Exception {
         var datei = Files.writeString(temp.toPath().resolve("general.yml"), "alt: true\n");
         assertTrue(DateiSicherung.aktualisiereKonfiguration(datei, "alt: true\n", "alt: true\nneu: 7\n"));

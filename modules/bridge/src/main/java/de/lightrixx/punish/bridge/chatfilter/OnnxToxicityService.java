@@ -123,8 +123,11 @@ public final class OnnxToxicityService implements ToxizitaetsModell, AutoCloseab
                 eingaben.put(EINGABE_MASKE, maskeTensor);
                 eingaben.put(EINGABE_TYPEN, typenTensor);
                 try (OrtSession.Result ergebnis = sitzung.run(eingaben)) {
-                    Object wert = ergebnis.get(AUSGABE).get().getValue();
-                    if (!(wert instanceof float[][] felder) || felder.length != 1 || felder[0].length != 2) {
+                    Object wert = ergebnis.get(AUSGABE)
+                            .orElseThrow(() -> new ChatfilterAusfall("Die Modellausgabe " + AUSGABE + " fehlt."))
+                            .getValue();
+                    if (!(wert instanceof float[][] felder) || felder.length != 1
+                            || felder[0] == null || felder[0].length != 2) {
                         throw new ChatfilterAusfall("Unerwartete Modellantwort.");
                     }
                     logits = felder;

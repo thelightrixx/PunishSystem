@@ -12,6 +12,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -186,15 +187,15 @@ class TunnelAllowlistVollstaendigkeitTest {
         }
         assertTrue(tot.isEmpty(),
                 "Allowlist-Einträge ohne Befehl/Alias in plugin.yml: " + tot);
-        assertTrue(BrueckenBefehle.bridgeErlaubnisFuer("ban") != null);
-        assertTrue(BrueckenBefehle.bridgeErlaubnisFuer("psversion") != null);
-        assertTrue(BrueckenBefehle.bridgeErlaubnisFuer("unban") != null);
+        assertNotNull(BrueckenBefehle.bridgeErlaubnisFuer("ban"));
+        assertNotNull(BrueckenBefehle.bridgeErlaubnisFuer("psversion"));
+        assertNotNull(BrueckenBefehle.bridgeErlaubnisFuer("unban"));
     }
 
     @Test
     void punishReloadNichtInAllowlist() {
-        assertTrue(BrueckenBefehle.bridgeErlaubnisFuer("punish-reload") == null,
+        assertNull(BrueckenBefehle.bridgeErlaubnisFuer("punish-reload"),
                 "punish-reload hat keinen Bridge-Befehl und darf nicht tunneln (B-008)");
-        assertTrue(BrueckenBefehle.bridgeErlaubnisFuer("punish-reload confirm") == null);
+        assertNull(BrueckenBefehle.bridgeErlaubnisFuer("punish-reload confirm"));
     }
 }

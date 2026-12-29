@@ -263,7 +263,7 @@ class ChatfilterServiceTest {
         dienst.pruefeKiNachgelagert(uuid, "Notch", FilterKanal.PRIVATNACHRICHT, "Du bist ein Idiot");
         assertTrue(latch.await(5L, TimeUnit.SECONDS));
         assertEquals(1, gemeldet.size());
-        assertEquals(FilterKanal.PRIVATNACHRICHT, gemeldet.get(0).kanal());
+        assertEquals(FilterKanal.PRIVATNACHRICHT, gemeldet.getFirst().kanal());
     }
 
     @Test
@@ -296,14 +296,11 @@ class ChatfilterServiceTest {
     @Test
     void uebernimmSchalterVon_kopiert() {
         dienst.setFilterAktiv(Boolean.FALSE);
-        var neu = new ChatfilterService(konfiguration,
+        try (var neu = new ChatfilterService(konfiguration,
                 new WortlistenFilter(List.of("hurensohn")), modell,
-                (id, name, text, treffer) -> gemeldet.add(treffer));
-        try {
+                (id, name, text, treffer) -> gemeldet.add(treffer))) {
             neu.uebernimmSchalterVon(dienst);
             assertEquals(Boolean.FALSE, neu.filterAktivOverride());
-        } finally {
-            neu.close();
         }
     }
 

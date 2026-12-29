@@ -364,7 +364,7 @@ public final class VelocityBefehle {
         registrar(manager, plugin, proxy, messageService, "punish-version", List.of("psversion"),
                 new PunishVersionCommand(messageService, config, protectionService, playerCache,
                         verzeichnis, () -> proxyVersion(proxy),
-                        () -> kanal == null ? Map.of() : kanal.bridgeVersionen()));
+                        kanal::bridgeVersionen));
         registrar(manager, plugin, proxy, messageService, "punish-help", List.of("pshelp"),
                 new PunishHelpCommand(messageService, config, protectionService, playerCache,
                         verzeichnis));
@@ -599,7 +599,7 @@ public final class VelocityBefehle {
     private static Versionsvergleich vergleicheVersionen(BrueckenKanal kanal, String version, int erwartet) {
         try {
             var bekannte = kanal == null ? Map.<String, String>of() : kanal.bridgeVersionen();
-            if (bekannte == null || bekannte.isEmpty()) {
+            if (bekannte.isEmpty()) {
                 return new Versionsvergleich(false, "noch keine Bridge gemeldet");
             }
             String fehlen = VelocityUpdateBefehl.fehlendeServer(bekannte, version);

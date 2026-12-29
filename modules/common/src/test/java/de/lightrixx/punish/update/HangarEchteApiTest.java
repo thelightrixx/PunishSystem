@@ -85,9 +85,9 @@ class HangarEchteApiTest {
         List<HangarUpdateService.Artefakt> artefakte = HangarUpdateService.parseDownloads(
                 PAARUNG_JSON, "autor", "slug", "4.0+011126-1853");
         assertEquals(2, artefakte.size());
-        assertEquals("PAPER", artefakte.get(0).plattform());
+        assertEquals("PAPER", artefakte.getFirst().plattform());
         assertEquals("1111111111111111111111111111111111111111111111111111111111111111",
-                artefakte.get(0).sha256());
+                artefakte.getFirst().sha256());
         assertEquals("https://hangarcdn.papermc.io/a.jar", artefakte.get(0).url());
         assertEquals("VELOCITY", artefakte.get(1).plattform());
         assertEquals("2222222222222222222222222222222222222222222222222222222222222222",

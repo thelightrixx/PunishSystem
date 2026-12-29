@@ -97,13 +97,12 @@ class VerstossVerfallTest {
                 VerstossStufe.HIGH, VerstossStufe.HIGH.standardDauerMillis()));
     }
 
-    private static Map<String, Object> eintrag(int nummer, String name, String grund,
-                                               String ausfuehrer, long erstelltAm, String stufe) {
+    private static Map<String, Object> eintrag(int nummer, String grund, long erstelltAm, String stufe) {
         Map<String, Object> eintrag = new HashMap<>();
         eintrag.put("nummer", (long) nummer);
-        eintrag.put("spieler-name", name);
+        eintrag.put("spieler-name", "Steve");
         eintrag.put("grund", grund);
-        eintrag.put("ausfuehrer", ausfuehrer);
+        eintrag.put("ausfuehrer", "Admin");
         eintrag.put("erstellt-am", erstelltAm);
         if (stufe != null) {
             eintrag.put("stufe", stufe);
@@ -167,8 +166,8 @@ class VerstossVerfallTest {
 
         YamlSpeicher speicher = mock(YamlSpeicher.class);
         when(speicher.laden(any(File.class))).thenReturn(Map.of("verstoesse", List.of(
-                eintrag(1, "Steve", "Kleinigkeit vor langer Zeit", "Admin", 1000L, "low"),
-                eintrag(2, "Steve", "Spam aktuell", "Admin", jetzt, "medium"))));
+                eintrag(1, "Kleinigkeit vor langer Zeit", 1000L, "low"),
+                eintrag(2, "Spam aktuell", jetzt, "medium"))));
 
         Konfiguration config = configMitStufen(6, Map.of(
                 VerstossStufe.LOW, 60_000L,
@@ -193,8 +192,8 @@ class VerstossVerfallTest {
 
         YamlSpeicher speicher = mock(YamlSpeicher.class);
         when(speicher.laden(any(File.class))).thenReturn(Map.of("verstoesse", List.of(
-                eintrag(1, "Steve", "Alt", "Admin", 1000L, "low"),
-                eintrag(2, "Steve", "Aktuell", "Admin", jetzt, "low"))));
+                eintrag(1, "Alt", 1000L, "low"),
+                eintrag(2, "Aktuell", jetzt, "low"))));
 
         Konfiguration config = configMitStufen(2, Map.of(
                 VerstossStufe.LOW, 60_000L,
@@ -220,8 +219,8 @@ class VerstossVerfallTest {
 
         YamlSpeicher speicher = mock(YamlSpeicher.class);
         when(speicher.laden(any(File.class))).thenReturn(Map.of("verstoesse", List.of(
-                eintrag(1, "Steve", "Alt", "Admin", 1000L, "low"),
-                eintrag(2, "Steve", "Aktuell", "Admin", jetzt, "low"))));
+                eintrag(1, "Alt", 1000L, "low"),
+                eintrag(2, "Aktuell", jetzt, "low"))));
 
         Konfiguration config = configMitStufen(2, Map.of(
                 VerstossStufe.LOW, 60_000L,
@@ -245,8 +244,8 @@ class VerstossVerfallTest {
 
         YamlSpeicher speicher = mock(YamlSpeicher.class);
         when(speicher.laden(any(File.class))).thenReturn(Map.of("verstoesse", List.of(
-                eintrag(1, "Steve", "Spam aktuell", "Admin", jetzt, "medium"),
-                eintrag(2, "Steve", "Cheating aktuell", "Admin", jetzt, "high"))));
+                eintrag(1, "Spam aktuell", jetzt, "medium"),
+                eintrag(2, "Cheating aktuell", jetzt, "high"))));
 
         var umgebung = umgebung(datenOrdner, speicher, configMitStandardDauern(5));
         umgebung.repository().laden();
@@ -263,7 +262,7 @@ class VerstossVerfallTest {
 
         YamlSpeicher speicher = mock(YamlSpeicher.class);
         when(speicher.laden(any(File.class))).thenReturn(Map.of("verstoesse", List.of(
-                eintrag(1, "Steve", "Alter Eintrag", "Admin", System.currentTimeMillis(), null))));
+                eintrag(1, "Alter Eintrag", System.currentTimeMillis(), null))));
 
         var umgebung = umgebung(datenOrdner, speicher, configMitStandardDauern(99));
         umgebung.repository().laden();

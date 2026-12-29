@@ -150,11 +150,9 @@ public final class GuiSitzung {
                 || text.chars().anyMatch(Character::isWhitespace)) {
             return false;
         }
-        return switch (ZEIT.parsen(text)) {
-            case ParseResult.Geltzeit zeit -> true;
-            case ParseResult.Permanent permanent -> aktion == Aktion.FREEZE;
-            default -> false;
-        };
+        var dauer = ZEIT.parsen(text);
+        return dauer instanceof ParseResult.Geltzeit
+                || dauer instanceof ParseResult.Permanent && aktion == Aktion.FREEZE;
     }
 
     static boolean gueltigerGrund(String text) {
@@ -218,10 +216,7 @@ public final class GuiSitzung {
         if (aktion.brauchtGrund() && !gueltigerGrund(grund())) {
             return false;
         }
-        if (aktion.brauchtDauer() && !gueltigeDauer(aktion, dauer())) {
-            return false;
-        }
-        return true;
+        return !aktion.brauchtDauer() || gueltigeDauer(aktion, dauer());
     }
 
     /**

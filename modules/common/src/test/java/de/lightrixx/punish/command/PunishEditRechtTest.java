@@ -39,7 +39,7 @@ class PunishEditRechtTest {
 
     private static BefehlsSender senderMit(Set<String> rechte) {
         BefehlsSender sender = mock(BefehlsSender.class);
-        when(sender.hatRecht(anyString())).thenAnswer(inv -> rechte.contains(inv.getArgument(0)));
+        when(sender.hatRecht(anyString())).thenAnswer(inv -> rechte.contains(inv.getArgument(0, String.class)));
         return sender;
     }
 

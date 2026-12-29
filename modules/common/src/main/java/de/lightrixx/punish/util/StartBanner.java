@@ -1,6 +1,7 @@
 package de.lightrixx.punish.util;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 public final class StartBanner {
@@ -27,11 +28,7 @@ public final class StartBanner {
             saubereVersion = "v" + saubereVersion;
         }
         String sauberePlattform = plattform == null || plattform.isBlank() ? "unbekannt" : plattform.trim();
-        int breite = 0;
-        for (String zeile : LOGO) {
-            breite = Math.max(breite, zeile.length());
-        }
-        breite += 3;
+        int breite = Arrays.stream(LOGO).mapToInt(String::length).max().orElse(0) + 3;
         List<String> ergebnis = new ArrayList<>();
         for (int i = 0; i < LOGO.length; i++) {
             String logoTeil = ROT + auffuellen(LOGO[i], breite) + RESET;

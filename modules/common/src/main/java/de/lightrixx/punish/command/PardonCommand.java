@@ -106,7 +106,7 @@ public final class PardonCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        return kategorie != null && !kategorie.isBlank() ? kategorie : "Aktive Sperre";
+        return !kategorie.isBlank() ? kategorie : "Aktive Sperre";
     }
 
     @Override

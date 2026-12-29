@@ -62,6 +62,13 @@ public final class VelocityAuftragsPlaner implements AuftragsPlaner {
         }
     }
 
+    private static void meldeFehler(String aufgabe, Throwable fehler) {
+        if (fehler instanceof InterruptedException) {
+            Thread.currentThread().interrupt();
+        }
+        LOG.error("Unerwarteter Fehler in {}", aufgabe, fehler);
+    }
+
     private Runnable einhuellen(Runnable original,
                                 java.util.concurrent.atomic.AtomicReference<ScheduledTask> halter,
                                 AtomicBoolean erledigt) {
@@ -69,10 +76,7 @@ public final class VelocityAuftragsPlaner implements AuftragsPlaner {
             try {
                 ausfuehrenWennOffen(original);
             } catch (Throwable ex) {
-                if (ex instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                }
-                LOG.error("Unerwarteter Fehler in Scheduler-Task", ex);
+                meldeFehler("Scheduler-Task", ex);
             } finally {
                 erledigt.set(true);
                 ScheduledTask task = halter.get();
@@ -135,10 +139,7 @@ public final class VelocityAuftragsPlaner implements AuftragsPlaner {
             try {
                 ausfuehrenWennOffen(auftrag);
             } catch (Throwable ex) {
-                if (ex instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                }
-                LOG.error("Unerwarteter Fehler in Scheduler-Timer-Task", ex);
+                meldeFehler("Scheduler-Timer-Task", ex);
             }
         })
                 .delay(Math.max(0L, startTicks) * TICK_MILLIS, TimeUnit.MILLISECONDS)

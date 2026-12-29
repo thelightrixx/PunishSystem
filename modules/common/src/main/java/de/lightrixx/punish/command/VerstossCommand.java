@@ -101,7 +101,7 @@ public final class VerstossCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         int position = args == null ? 0 : args.length;
@@ -178,7 +178,7 @@ public final class VerstossCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.AUTO_BANN_AKTIV, Map.of("spieler", spieler.name()));
                 return;
             }
-            StufenAngabe stufenAngabe = leseStufenAngabe(args, 2);
+            StufenAngabe stufenAngabe = leseStufenAngabe(args);
             if (stufenAngabe.ungueltig) {
                 messageService.senden(sender, MessageKeys.LEVEL_UNGUELTIG,
                         Map.of("level", stufenAngabe.rohWert));
@@ -290,13 +290,13 @@ public final class VerstossCommand extends PunishCommand {
                         String rohWert, Set<Integer> ausgeschlossene) {
     }
 
-    static StufenAngabe leseStufenAngabe(String[] args, int grundStart) {
+    static StufenAngabe leseStufenAngabe(String[] args) {
         VerstossStufe stufe = null;
         boolean angegeben = false;
         boolean ungueltig = false;
         String rohWert = "";
         Set<Integer> ausgeschlossene = new LinkedHashSet<>();
-        for (int i = grundStart; i < args.length; i++) {
+        for (int i = 2; i < args.length; i++) {
             String token = args[i];
             if (!beginntMitLevelPraefix(token)) {
                 continue;
@@ -394,10 +394,10 @@ public final class VerstossCommand extends PunishCommand {
             return List.of();
         }
         var mini = MiniMessageUtil.miniMessage();
-        for (VerstossRecord verstoß : verstoesse) {
-            if (verstoß.nummer() == nummer.get()) {
+        for (VerstossRecord verstoss : verstoesse) {
+            if (verstoss.nummer() == nummer.get()) {
                 String kennung = mini.escapeTags(
-                        de.lightrixx.punish.model.VerstossKennung.kennung(verstoß));
+                        de.lightrixx.punish.model.VerstossKennung.kennung(verstoss));
                 return filtere(List.of(kennung), aktuell);
             }
         }

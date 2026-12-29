@@ -136,9 +136,7 @@ public final class BroadcastService {
             char c = wert.charAt(i);
             if (c == '\r' || c == '\n' || c == 0x1B) {
                 bereinigt.append(' ');
-            } else if (c < 0x20 || c == 0x7F) {
-                continue;
-            } else {
+            } else if (c >= 0x20 && c != 0x7F) {
                 bereinigt.append(c);
             }
         }

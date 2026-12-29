@@ -16,14 +16,22 @@ class PlayerCacheMojangAntwortGroesseTest {
     void kleineAntwortWirdGelesen() throws Exception {
         byte[] inhalt = "{\"id\":\"069a79f444e94726a5befca90e38aaf5\"}".getBytes(StandardCharsets.UTF_8);
         assertEquals(new String(inhalt, StandardCharsets.UTF_8),
-                PlayerCache.leseBegrenzt(new ByteArrayInputStream(inhalt), 8192));
+                MojangProfile.leseBegrenzt(new ByteArrayInputStream(inhalt)));
+    }
+
+    @Test
+    void genauAchtKibibyteSindAuchBeiMehrbytezeichenErlaubt() throws IOException {
+        String text = "ä".repeat(4096);
+        assertEquals(text, MojangProfile.leseBegrenzt(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8))));
+        byte[] darueber = (text + "!").getBytes(StandardCharsets.UTF_8);
+        assertThrows(IOException.class, () -> MojangProfile.leseBegrenzt(new ByteArrayInputStream(darueber)));
     }
 
     @Test
     void zuGrosseAntwortWirdAbgewiesen() {
         InputStream zuGross = new ByteArrayInputStream(new byte[9000]);
         assertThrows(IOException.class,
-                () -> PlayerCache.leseBegrenzt(zuGross, 8192),
+                () -> MojangProfile.leseBegrenzt(zuGross),
                 "Unbegrenztes Lesen einer HTTP-Antwort ermöglicht Speicher-DoS; das Limit muss greifen.");
     }
 }

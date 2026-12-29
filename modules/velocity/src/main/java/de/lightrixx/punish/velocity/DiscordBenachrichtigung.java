@@ -192,7 +192,9 @@ public final class DiscordBenachrichtigung implements AutoCloseable {
                     executor.schedule(() -> sende(art, typ, text, versuch + 1), pause, TimeUnit.MILLISECONDS);
                     eingeplant = true;
                 } catch (java.util.concurrent.RejectedExecutionException e) {
-                    eingeplant = false;
+                    if (!geschlossen) {
+                        LOG.warn("Wiederholung der Discord-Meldung konnte nicht eingeplant werden.");
+                    }
                 }
             }
             if (!eingeplant) {
@@ -203,10 +205,6 @@ public final class DiscordBenachrichtigung implements AutoCloseable {
 
     static long warteMillis(double sekunden) {
         return Double.isFinite(sekunden) && sekunden >= 0 ? Math.max(1000L, (long) Math.ceil(sekunden * 1000)) : 2000L;
-    }
-
-    static boolean aktiv(Map<String, Object> config, String art) {
-        return aktiv(config, art, "");
     }
 
     static boolean aktiv(Map<String, Object> config, String art, String typ) {

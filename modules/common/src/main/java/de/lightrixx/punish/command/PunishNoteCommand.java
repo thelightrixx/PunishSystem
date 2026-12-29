@@ -83,7 +83,7 @@ public final class PunishNoteCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         int position = args == null ? 0 : args.length;
@@ -116,7 +116,6 @@ public final class PunishNoteCommand extends PunishCommand {
         }
 
         return switch (unterbefehl) {
-            case UNTERBEFEHL_ADD -> silentVorschlag(sender, args[args.length - 1]);
             case UNTERBEFEHL_DELETE, UNTERBEFEHL_REMOVE_ALIAS -> {
                 if (args.length == 3) {
                     yield nummernVorschlaege(args[1], args[2]);

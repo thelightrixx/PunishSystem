@@ -4,7 +4,6 @@ import com.velocitypowered.api.proxy.server.RegisteredServer;
 import de.lightrixx.punish.net.TunnelSignatur;
 import de.lightrixx.punish.net.TunnelSitzung;
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 final class TunnelTestHilfe {

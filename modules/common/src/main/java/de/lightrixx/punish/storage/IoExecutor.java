@@ -101,12 +101,15 @@ public final class IoExecutor {
             return;
         }
         Runnable vorherige = geplanteNeueste.put(schluessel, aufgabe);
-        int wartend = anzahlAusstehend();
-        if (wartend > 1000 && wartend % 500 == 0) {
-            LOG.warn("I/O-Queue wächst ({} ausstehend) – Disk langsam oder Massenaktion?", wartend);
-        }
+        warneBeiRueckstau(anzahlAusstehend());
         if (vorherige == null) {
             startePumpeFallsNoetig();
+        }
+    }
+
+    private static void warneBeiRueckstau(int wartend) {
+        if (wartend > 1000 && wartend % 500 == 0) {
+            LOG.warn("I/O-Queue wächst ({} ausstehend) – Disk langsam oder Massenaktion?", wartend);
         }
     }
 
@@ -215,7 +218,7 @@ public final class IoExecutor {
                 fehlerZaehler.incrementAndGet();
                 letzterFehlerZeit = System.currentTimeMillis();
                 letzterFehlerText = String.valueOf(fehler.getMessage());
-                if (versuch >= 3 || SpeicherTransaktion.mysql() != null && SpeicherTransaktion.mysql().aktiv()
+                if (versuch >= 3 || SpeicherTransaktion.istMysqlAktiv()
                         || !istWiederholbarerSqlFehler(fehler)
                         || executor.isShutdown() || Thread.currentThread().isInterrupted()) {
                     throw fehler;
@@ -241,10 +244,7 @@ public final class IoExecutor {
             return;
         }
         try {
-            int wartend = ausstehend.incrementAndGet();
-            if (wartend > 1000 && wartend % 500 == 0) {
-                LOG.warn("I/O-Queue wächst ({} ausstehend) – Disk langsam oder Massenaktion?", wartend);
-            }
+            warneBeiRueckstau(ausstehend.incrementAndGet());
             executor.execute(() -> {
                 try {
                     fuehreMitSqlWiederholungAus(aufgabe);

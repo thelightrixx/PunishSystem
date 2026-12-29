@@ -41,7 +41,7 @@ class WarnEskalationTest {
         Konfiguration config = mock(Konfiguration.class);
         when(config.warnEskalationAktiv()).thenReturn(true);
         when(config.warnEskalationsStufeFuer(anyInt()))
-                .thenAnswer(inv -> Optional.ofNullable(schwellen.get(inv.getArgument(0))));
+                .thenAnswer(inv -> Optional.ofNullable(schwellen.get(inv.getArgument(0, Integer.class))));
         when(config.standardGrund(anyString())).thenReturn("Auto %anzahl% %stufe% %grund%");
         when(config.broadcastAktiv(de.lightrixx.punish.core.MessageKeys.BROADCAST_WARN_ESKALATION))
                 .thenReturn(true);

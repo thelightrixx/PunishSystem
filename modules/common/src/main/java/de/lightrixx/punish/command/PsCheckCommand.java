@@ -110,7 +110,7 @@ public final class PsCheckCommand extends PunishCommand {
         }
         String ip = playerCache.finden(zielUuid)
                 .map(CachedPlayer::letzteIp)
-                .filter(wert -> wert != null && !wert.isBlank()
+                .filter(wert -> !wert.isBlank()
                         && !"unbekannt".equalsIgnoreCase(wert.trim()))
                 .orElse("");
         String ipAnzeige = ip.isEmpty() ? "-" : PunishStatusCommand.maskeIp(sender, ip);

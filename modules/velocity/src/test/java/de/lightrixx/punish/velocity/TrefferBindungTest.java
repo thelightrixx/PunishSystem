@@ -25,7 +25,7 @@ class TrefferBindungTest {
         return server;
     }
 
-    private static Player spielerAuf(UUID uuid, RegisteredServer aktuell, ProxyServer proxy) {
+    private static void spielerAuf(UUID uuid, RegisteredServer aktuell, ProxyServer proxy) {
         Player spieler = mock(Player.class);
         when(proxy.getPlayer(uuid)).thenReturn(Optional.of(spieler));
         if (aktuell == null) {
@@ -35,7 +35,6 @@ class TrefferBindungTest {
             when(verbindung.getServer()).thenReturn(aktuell);
             when(spieler.getCurrentServer()).thenReturn(Optional.of(verbindung));
         }
-        return spieler;
     }
 
     @Test

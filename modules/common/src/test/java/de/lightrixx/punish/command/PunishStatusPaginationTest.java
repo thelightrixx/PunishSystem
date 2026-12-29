@@ -56,7 +56,6 @@ class PunishStatusPaginationTest {
     private Konfiguration config;
     private ProtectionService schutz;
     private PlayerCache cache;
-    private VerstossService verstossService;
     private WarnService warnService;
     private BanRepository banRepository;
     private WarnRepository warnRepository;
@@ -115,7 +114,7 @@ class PunishStatusPaginationTest {
         IpTimeoutRepository ipTimeoutRepository = mock(IpTimeoutRepository.class);
         when(ipTimeoutRepository.alleFuer(anyString())).thenReturn(List.of());
 
-        verstossService = mock(VerstossService.class);
+        var verstossService = mock(VerstossService.class);
         when(verstossService.findeVerstoesse(ZIEL)).thenReturn(List.of());
         when(verstossService.punkte(ZIEL)).thenReturn(0);
         warnService = mock(WarnService.class);
@@ -200,7 +199,7 @@ class PunishStatusPaginationTest {
         befehl.ausfuehren(sender(), new String[]{"Ziel", "page:99"});
 
         assertEquals(1, bloecke.size());
-        assertEquals(5, eintraege(bloecke.get(0)));
+        assertEquals(5, eintraege(bloecke.getFirst()));
     }
 
     @Test
@@ -231,8 +230,8 @@ class PunishStatusPaginationTest {
 
         befehl.ausfuehren(sender(), new String[]{"Ziel"});
 
-        assertTrue(bloecke.getFirst().stream().anyMatch(zeile -> zeile.clickEvent() != null
-                && zeile.clickEvent().payload() instanceof ClickEvent.Payload.Text text
+        assertTrue(bloecke.getFirst().stream().map(Component::clickEvent)
+                .anyMatch(klick -> klick != null && klick.payload() instanceof ClickEvent.Payload.Text text
                 && text.value().equals("/pardon Ziel --lobby")));
     }
 

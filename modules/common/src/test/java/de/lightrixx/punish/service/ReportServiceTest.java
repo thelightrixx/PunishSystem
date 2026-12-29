@@ -40,16 +40,8 @@ class ReportServiceTest {
         }
     }
 
-    static final class StubConfig implements Konfiguration {
-        final long cooldown;
-        final int maxOffen;
-        final long duplikat;
-
-        StubConfig(long cooldown, int maxOffen, long duplikat) {
-            this.cooldown = cooldown;
-            this.maxOffen = maxOffen;
-            this.duplikat = duplikat;
-        }
+    private record StubConfig(long reportCooldownSekunden, int reportMaxOffenProReporter,
+                              long reportDuplikatSperreMinuten) implements Konfiguration {
 
         @Override
         public String praefix() {
@@ -191,20 +183,6 @@ class ReportServiceTest {
             return de.lightrixx.punish.model.ServerScope.unbekannt();
         }
 
-        @Override
-        public long reportCooldownSekunden() {
-            return cooldown;
-        }
-
-        @Override
-        public int reportMaxOffenProReporter() {
-            return maxOffen;
-        }
-
-        @Override
-        public long reportDuplikatSperreMinuten() {
-            return duplikat;
-        }
     }
 
     @TempDir

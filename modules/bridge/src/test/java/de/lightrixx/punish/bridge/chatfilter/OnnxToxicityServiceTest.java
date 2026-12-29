@@ -27,7 +27,11 @@ class OnnxToxicityServiceTest {
             umgebung.when(ai.onnxruntime.OrtEnvironment::getEnvironment).thenThrow(ursache);
 
             var fehler = assertThrows(de.lightrixx.punish.chatfilter.ChatfilterAusfall.class,
-                    () -> OnnxToxicityService.laden(datei.toFile(), tokenizer, 500));
+                    () -> {
+                        try (var dienst = OnnxToxicityService.laden(datei.toFile(), tokenizer, 500)) {
+                            fail("Dienst trotz fehlender Laufzeit geladen: " + dienst);
+                        }
+                    });
 
             assertSame(ursache, fehler.getCause());
         }
@@ -57,6 +61,20 @@ class OnnxToxicityServiceTest {
                 List.of("[PAD]", "[UNK]", "[CLS]", "[SEP]", "hallo"), 16);
         try (var dienst = OnnxToxicityService.laden(datei.toFile(), tokenizer, 500)) {
             assertThrows(de.lightrixx.punish.chatfilter.ChatfilterAusfall.class, () -> dienst.bewerte("hallo"));
+        }
+    }
+
+    @Test
+    void fehlendeLogitsWerdenAlsModellfehlerGemeldet(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path ordner) throws Exception {
+        var datei = schreibeTestModell(0, 1, ordner);
+        var modell = Files.readString(datei, StandardCharsets.ISO_8859_1);
+        Files.writeString(datei, modell.replace("logits", "scores"), StandardCharsets.ISO_8859_1);
+        var tokenizer = BertWordPieceTokenizer.ausZeilen(List.of("[PAD]", "[UNK]", "[CLS]", "[SEP]"), 16);
+        try (var dienst = OnnxToxicityService.laden(datei.toFile(), tokenizer, 500)) {
+            var fehler = assertThrows(de.lightrixx.punish.chatfilter.ChatfilterAusfall.class,
+                    () -> dienst.bewerte("hallo"));
+            assertTrue(fehler.getMessage().contains("logits"));
         }
     }
 

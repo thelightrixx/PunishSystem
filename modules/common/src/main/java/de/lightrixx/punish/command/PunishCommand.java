@@ -202,12 +202,9 @@ public abstract class PunishCommand {
                     }
 
                     try {
-                        if (playerCache != null) {
-
-                            for (CachedPlayer kandidat : playerCache.alle()) {
-                                if (kandidat != null && direkt.equals(kandidat.uuid())) {
-                                    return Optional.of(kandidat);
-                                }
+                        for (CachedPlayer kandidat : playerCache.alle()) {
+                            if (kandidat != null && direkt.equals(kandidat.uuid())) {
+                                return Optional.of(kandidat);
                             }
                         }
                     } catch (Exception e) {
@@ -537,7 +534,7 @@ public abstract class PunishCommand {
             try {
                 eigenerName = sender.istSpieler() ? sender.name() : null;
             } catch (Exception e) {
-                eigenerName = null;
+                LOG.debug("Absender für Tab-Vorschläge konnte nicht ermittelt werden.", e);
             }
         }
         List<String> ergebnis = new ArrayList<>();
@@ -765,7 +762,7 @@ public abstract class PunishCommand {
 
     protected void sendeKuerzungsHinweisWennNoetig(BefehlsSender sender, String roh) {
         try {
-            if (sender == null || roh == null || !wurdeGekuerzt(roh)) {
+            if (sender == null || !wurdeGekuerzt(roh)) {
                 return;
             }
             Map<String, String> platzhalter = new HashMap<>();
@@ -888,7 +885,7 @@ public abstract class PunishCommand {
         if (!darfSilent(sender)) {
             return List.of();
         }
-        if (aktuellesArg == null || aktuellesArg.isEmpty() || "-s".startsWith(aktuellesArg)) {
+        if (aktuellesArg == null || "-s".startsWith(aktuellesArg)) {
             return List.of("-s");
         }
         return List.of();
@@ -1029,7 +1026,7 @@ public abstract class PunishCommand {
     protected int ipGeteiltBestaetigungAb() {
         try {
             int wert = configManager.ipGeteiltBestaetigungAb();
-            return wert <= 0 ? Integer.MAX_VALUE : Math.max(1, wert);
+            return wert <= 0 ? Integer.MAX_VALUE : wert;
         } catch (Exception e) {
             return 2;
         }

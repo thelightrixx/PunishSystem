@@ -50,24 +50,18 @@ public final class ReportRepository {
     private final AtomicLong zaehler = new AtomicLong(0);
     private volatile List<Object> rohQuarantaene = List.of();
 
-    private final File datei;
-    private final YamlSpeicher yamlSpeicher;
+    private final Speicherziel<YamlSpeicher, SqlZugang> speicherziel;
     private final IoExecutor ioExecutor;
-    private final MysqlVerbindung mysql;
 
     public ReportRepository(File datenOrdner, YamlSpeicher yamlSpeicher, IoExecutor ioExecutor) {
         Objects.requireNonNull(datenOrdner, "Der Datenordner darf nicht null sein.");
-        this.yamlSpeicher = Objects.requireNonNull(yamlSpeicher, "Der YAML-Speicher darf nicht null sein.");
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.datei = new File(datenOrdner, DATEI_NAME);
-        this.mysql = null;
+        this.speicherziel = new Speicherziel<>(new File(datenOrdner, DATEI_NAME), yamlSpeicher);
     }
 
     public ReportRepository(MysqlVerbindung mysql, IoExecutor ioExecutor) {
-        this.mysql = Objects.requireNonNull(mysql, "Die MySQL-Verbindung darf nicht null sein.");
+        this.speicherziel = new Speicherziel<>(mysql::verbindung);
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.datei = null;
-        this.yamlSpeicher = null;
     }
 
 
@@ -82,7 +76,7 @@ public final class ReportRepository {
     public <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
         return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
             SpeicherTransaktion.sichereArbeitskarte(this, reports, (vorher, geaendert) -> {
-            if (mysql == null) {
+            if (!istMysql()) {
                 persistiere();
             } else {
                 for (var key : geaendert) {
@@ -97,7 +91,7 @@ public final class ReportRepository {
     }
 
     public boolean istMysql() {
-        return mysql != null;
+        return speicherziel.istMysql();
     }
 
     public void laden() {
@@ -110,7 +104,7 @@ public final class ReportRepository {
         } catch (Exception e) {
             LOG.debug("Idle-Wait vor Report-Reload übersprungen.", e);
         }
-        if (mysql != null) {
+        if (istMysql()) {
             ladeAusMysql();
             return;
         }
@@ -118,7 +112,7 @@ public final class ReportRepository {
         try {
             int alteGroesse = bestand().size();
             long alterZaehler = zaehler.get();
-            YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
+            YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(speicherziel.yaml(), speicherziel.pfad());
             Map<String, Object> daten = ladeStatus.daten();
             if (ladeStatus.fehler()) {
                 LOG.error("reports.yml konnte nicht gelesen werden ({} im Memory) – behalte alten Stand.",
@@ -169,7 +163,7 @@ public final class ReportRepository {
             }
             reports = tmp;
             rohQuarantaene = java.util.Collections.unmodifiableList(quar);
-            zaehler.set(Math.max(geladenerZaehler, maxId));
+            zaehler.set(maxId);
             if (!quar.isEmpty()) {
                 LOG.warn("{} korrupte Report-Einträge in Quarantäne (bleiben auf Disk erhalten).", quar.size());
             }
@@ -204,7 +198,7 @@ public final class ReportRepository {
                         .toList();
                 for (Long id : loeschbar) {
                     bestand().remove(id);
-                    if (mysql != null) {
+                    if (istMysql()) {
                         final long verdrangt = id;
                         ioExecutor.ausfuehren(() -> loescheZeileNachMysql(verdrangt));
                     }
@@ -222,7 +216,7 @@ public final class ReportRepository {
                     server == null || server.isBlank() ? "unbekannt" : server.trim(),
                     System.currentTimeMillis(), ReportStatus.OFFEN, "", 0L, "", 1L);
             bestand().put(id, neu);
-            if (mysql != null) {
+            if (istMysql()) {
                 final ReportRecord snapshot = neu;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
             } else {
@@ -310,7 +304,7 @@ public final class ReportRepository {
             }
             ReportRecord neu = alt.mitStatus(status, bearbeiter, closeGrund);
             bestand().put(id, neu);
-            if (mysql != null) {
+            if (istMysql()) {
                 final ReportRecord snapshot = neu;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
             } else {
@@ -330,7 +324,7 @@ public final class ReportRepository {
         try {
             ReportRecord entfernt = bestand().remove(id);
             if (entfernt != null) {
-                if (mysql != null) {
+                if (istMysql()) {
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(id));
                 } else {
                     persistiere();
@@ -363,12 +357,12 @@ public final class ReportRepository {
                 }
                 ReportRecord offen = report.mitStatus(ReportStatus.OFFEN, "", "");
                 bestand().put(offen.id(), offen);
-                if (mysql != null) {
+                if (istMysql()) {
                     ioExecutor.ausfuehren(() -> upsertZeileNachMysql(offen));
                 }
                 freigegeben.add(offen);
             }
-            if (!freigegeben.isEmpty() && mysql == null) {
+            if (!freigegeben.isEmpty() && !istMysql()) {
                 persistiere();
             }
             return List.copyOf(freigegeben);
@@ -389,14 +383,15 @@ public final class ReportRepository {
 
     private void persistiere() {
         final List<ReportRecord> snapshot = alleAufsteigend();
-        if (mysql != null) {
+        if (istMysql()) {
             ioExecutor.ausfuehren(() -> speichereNachMysql(snapshot));
             return;
         }
         final List<Object> rohSnapshot = rohQuarantaene;
         final long zaehlerSnapshot = zaehler.get();
         final Map<String, Object> daten = konfigurationErstellen(snapshot, rohSnapshot, zaehlerSnapshot);
-        ioExecutor.ausfuehrenMitSchluessel(datei.getName(), () -> yamlSpeicher.speichern(daten, datei));
+        ioExecutor.ausfuehrenMitSchluessel(speicherziel.pfad().getName(),
+                () -> speicherziel.yaml().speichern(daten, speicherziel.pfad()));
     }
 
     public int migrationImport(Collection<ReportRecord> alle) {
@@ -409,7 +404,7 @@ public final class ReportRepository {
 
     public int migrationImport(Collection<ReportRecord> alle, long mindestZaehler) {
         Objects.requireNonNull(alle, "Die Report-Liste darf nicht null sein.");
-        if (mysql == null) {
+        if (!istMysql()) {
             throw new IllegalStateException("Migration nur im MySQL-Modus möglich.");
         }
         StoreLock.LOCK.writeLock().lock();
@@ -441,7 +436,7 @@ public final class ReportRepository {
             long alterZaehler = zaehler.get();
             ConcurrentHashMap<Long, ReportRecord> tmp = new ConcurrentHashMap<>();
             long maxId = 0L;
-            try (Connection verbindung = mysql.verbindung();
+            try (Connection verbindung = speicherziel.mysql().verbindung();
                  Statement statement = verbindung.createStatement();
                  ResultSet ergebnis = statement.executeQuery(
                          "SELECT id, ziel_uuid, ziel_name, reporter_uuid, reporter_name, grund, server,"
@@ -471,7 +466,7 @@ public final class ReportRepository {
     }
 
     private long leseZaehlerAusMeta() {
-        try (Connection verbindung = mysql.verbindung()) {
+        try (Connection verbindung = speicherziel.mysql().verbindung()) {
             String roh = MysqlSchema.metaLesen(verbindung, META_ZAEHLER);
             if (roh == null || roh.isBlank()) {
                 return 0L;
@@ -493,7 +488,7 @@ public final class ReportRepository {
         Connection verbindung = null;
         boolean autoCommit = true;
         try {
-            verbindung = mysql.verbindung();
+            verbindung = speicherziel.mysql().verbindung();
             autoCommit = verbindung.getAutoCommit();
             verbindung.setAutoCommit(false);
             try (Statement loeschen = verbindung.createStatement()) {
@@ -559,7 +554,7 @@ public final class ReportRepository {
         Connection verbindung = null;
         boolean autoCommit = true;
         try {
-            verbindung = mysql.verbindung();
+            verbindung = speicherziel.mysql().verbindung();
             autoCommit = verbindung.getAutoCommit();
             verbindung.setAutoCommit(false);
             try (PreparedStatement upsert = verbindung.prepareStatement(
@@ -609,7 +604,7 @@ public final class ReportRepository {
         Connection verbindung = null;
         boolean autoCommit = true;
         try {
-            verbindung = mysql.verbindung();
+            verbindung = speicherziel.mysql().verbindung();
             autoCommit = verbindung.getAutoCommit();
             verbindung.setAutoCommit(false);
             try (PreparedStatement loeschen = verbindung.prepareStatement(
@@ -710,8 +705,8 @@ public final class ReportRepository {
         if (reporterUuidText != null && !reporterUuidText.isBlank()) {
             try {
                 reporterUuid = UUID.fromString(reporterUuidText.trim());
-            } catch (IllegalArgumentException ignored) {
-                reporterUuid = null;
+            } catch (IllegalArgumentException e) {
+                LOG.warn("Report {} enthält eine ungültige Melder-UUID. Übernehme nur den Meldernamen.", id);
             }
         }
         ReportStatus status = ReportStatus.parse(statusText);

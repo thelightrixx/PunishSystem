@@ -68,22 +68,20 @@ public final class Karten {
             return null;
         }
         Object roh = karte.get(schluessel);
-        if (roh == null) {
-            return null;
-        }
-        if (roh instanceof Number nummer) {
-            return nummer.longValue();
-        }
-        if (roh instanceof String text) {
-            try {
-                return Long.parseLong(text.trim());
-            } catch (NumberFormatException e) {
-                throw new IllegalArgumentException(
-                        "Ungültiger Zahlenwert für '" + schluessel + "': " + text, e);
+        return switch (roh) {
+            case null -> null;
+            case Number nummer -> nummer.longValue();
+            case String text -> {
+                try {
+                    yield Long.parseLong(text.trim());
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException(
+                            "Ungültiger Zahlenwert für '" + schluessel + "': " + text, e);
+                }
             }
-        }
-        throw new IllegalArgumentException(
-                "Ungültiger Typ für '" + schluessel + "': " + roh.getClass().getName());
+            default -> throw new IllegalArgumentException(
+                    "Ungültiger Typ für '" + schluessel + "': " + roh.getClass().getName());
+        };
     }
 
     public static boolean wahr(Map<String, Object> karte, String schluessel, boolean standard) {

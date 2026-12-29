@@ -17,7 +17,7 @@ import java.util.UUID;
 import java.util.function.LongSupplier;
 
 public final class ModerationsDienst {
-    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ModerationsDienst.class);
+    private static final int MAX_TREFFERTEXT = 2000;
 
     public record Ereignis(UUID uuid, HistoryEntry history) {
     }
@@ -363,7 +363,7 @@ public final class ModerationsDienst {
         }
         Pruefung p = new Pruefung(pruefSpeicher.naechsteId(), uuid, name, zeit.getAsLong(), treffer.kanal(),
                 treffer.quelle(), treffer.bewertung(), treffer.textHash(),
-                config.chatfilterKlartextUbertragen() ? kuerzen(treffer.text(), 2000) : "",
+                config.chatfilterKlartextUbertragen() ? trefferText(treffer.text()) : "",
                 config.chatfilterBeobachten() || treffer.beobachtung(), PruefStatus.OFFEN, "", List.of());
         speichern(p);
         return p;
@@ -516,10 +516,11 @@ public final class ModerationsDienst {
         return roh.trim();
     }
 
-    private static String kuerzen(String roh, int maximum) {
+    private static String trefferText(String roh) {
         if (roh == null) {
             return "";
         }
-        return roh.codePointCount(0, roh.length()) <= maximum ? roh : roh.substring(0, roh.offsetByCodePoints(0, maximum));
+        return roh.codePointCount(0, roh.length()) <= MAX_TREFFERTEXT
+                ? roh : roh.substring(0, roh.offsetByCodePoints(0, MAX_TREFFERTEXT));
     }
 }

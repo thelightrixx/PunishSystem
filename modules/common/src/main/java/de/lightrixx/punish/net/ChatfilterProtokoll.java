@@ -90,7 +90,7 @@ final class ChatfilterProtokoll {
 
     static String leseChatfilterWort(DataInput in) throws IOException {
         String wort = in.readUTF();
-        if (wort == null || wort.isBlank() || wort.length() > MAX_CHATFILTER_WORT) {
+        if (wort.isBlank() || wort.length() > MAX_CHATFILTER_WORT) {
             throw new IOException("Ungültiges Chatfilter-Wort.");
         }
         if (wort.contains("\n") || wort.contains("\r")) {

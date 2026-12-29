@@ -27,14 +27,7 @@ class ModellEmpfaengerTest {
     private int neuGeladen;
     private ModellEmpfaenger empfaenger;
 
-    private static final class Quittung {
-        final String datei;
-        final boolean erfolg;
-
-        Quittung(String datei, boolean erfolg) {
-            this.datei = datei;
-            this.erfolg = erfolg;
-        }
+    private record Quittung(String datei, boolean erfolg) {
     }
 
     private final List<Quittung> quittungsListe = new ArrayList<>();
@@ -94,7 +87,7 @@ class ModellEmpfaengerTest {
         assertEquals("alt", Files.readString(modell));
         assertEquals("alt", Files.readString(vocab));
         assertEquals(1, quittungsListe.size());
-        assertFalse(quittungsListe.getFirst().erfolg);
+        assertFalse(quittungsListe.getFirst().erfolg());
         assertEquals(0, neuGeladen);
     }
 
@@ -123,8 +116,8 @@ class ModellEmpfaengerTest {
         sendeDatei("vocab.txt", testVokabular(), 8192);
         assertArrayEquals(inhalt, Files.readAllBytes(new File(ordner, "modell_int8.onnx").toPath()));
         assertEquals(2, quittungsListe.size());
-        assertTrue(quittungsListe.get(1).erfolg);
-        assertTrue(quittungsListe.get(0).erfolg);
+        assertTrue(quittungsListe.get(1).erfolg());
+        assertTrue(quittungsListe.getFirst().erfolg());
         assertEquals(1, neuGeladen);
     }
 
@@ -185,7 +178,7 @@ class ModellEmpfaengerTest {
         assertFalse(new File(ordner, "modell_int8.onnx").exists());
         assertFalse(new File(ordner, "modell_int8.onnx.part").exists());
         assertEquals(1, quittungsListe.size());
-        assertFalse(quittungsListe.get(0).erfolg);
+        assertFalse(quittungsListe.getFirst().erfolg());
         assertEquals(0, neuGeladen);
     }
 
@@ -194,8 +187,8 @@ class ModellEmpfaengerTest {
         empfaenger.empfangeMeta(new Protokoll.ModellMeta("fremd.onnx", 10L,
                 "a".repeat(64), 4096, 1));
         assertEquals(1, quittungsListe.size());
-        assertFalse(quittungsListe.get(0).erfolg);
-        assertEquals("fremd.onnx", quittungsListe.get(0).datei);
+        assertFalse(quittungsListe.getFirst().erfolg());
+        assertEquals("fremd.onnx", quittungsListe.getFirst().datei());
         assertFalse(new File(ordner, "fremd.onnx").exists());
     }
 
@@ -208,7 +201,7 @@ class ModellEmpfaengerTest {
         empfaenger.empfangeBlock(new Protokoll.ModellBlock("vocab.txt", 1, inhalt));
         assertFalse(new File(ordner, "vocab.txt").exists());
         assertEquals(1, quittungsListe.size());
-        assertFalse(quittungsListe.get(0).erfolg);
+        assertFalse(quittungsListe.getFirst().erfolg());
     }
 
     @Test

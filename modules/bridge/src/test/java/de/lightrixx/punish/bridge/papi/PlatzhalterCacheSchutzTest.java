@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class PlatzhalterCacheSchutzTest {
@@ -53,11 +52,25 @@ class PlatzhalterCacheSchutzTest {
     }
 
     @Test
+    void alterEinstiegBindetAuchBeiFremdemSchluesselDieAnfrageAnDenBetrachter() {
+        var team = spieler("Team");
+        var anderer = spieler("Anderer");
+        cache.aktualisierenAsync(team, "Ziel", anderer.getUniqueId());
+        var teamId = team.getUniqueId();
+        clearInvocations(team);
+        aufgaben.getFirst().run();
+        verifyNoInteractions(team);
+        verify(kanal).fragePlatzhalterAn(argThat(anfrage -> teamId.equals(anfrage.absenderUuid())), anyLong());
+        assertSame(antwort, cache.aktuelle(team, "Ziel"));
+        assertNull(cache.aktuelle(anderer, "Ziel"));
+    }
+
+    @Test
     void andereBetrachterMuessenEigeneProxyBestaetigungErhalten() {
         var team = spieler("Team");
         var anderer = spieler("Anderer");
         assertNull(cache.aktuelle(team, "Ziel"));
-        aufgaben.get(0).run();
+        aufgaben.getFirst().run();
         assertSame(antwort, cache.aktuelle(team, "ziel"));
 
         assertNull(cache.aktuelle(anderer, "Ziel"));
@@ -76,7 +89,7 @@ class PlatzhalterCacheSchutzTest {
     void quitEntferntAuchNachNamenGespeicherteAntworten() {
         var spieler = spieler("Team");
         assertNull(cache.aktuelle(spieler, "Ziel"));
-        aufgaben.get(0).run();
+        aufgaben.getFirst().run();
         assertSame(antwort, cache.aktuelle(spieler, "Ziel"));
 
         cache.vergessen(spieler.getUniqueId());
@@ -91,7 +104,7 @@ class PlatzhalterCacheSchutzTest {
         assertNull(cache.aktuelle(spieler, "Ziel"));
         cache.vergessen(spieler.getUniqueId());
 
-        aufgaben.get(0).run();
+        aufgaben.getFirst().run();
 
         assertNull(cache.aktuelle(spieler, "Ziel"));
         assertEquals(2, aufgaben.size());

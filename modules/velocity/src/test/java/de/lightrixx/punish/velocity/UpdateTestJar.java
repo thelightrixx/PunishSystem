@@ -31,6 +31,9 @@ final class UpdateTestJar {
             jar.closeEntry();
             jar.putNextEntry(eintrag(hauptklasse.replace('.', '/') + ".class"));
             try (var klasse = UpdateTestJar.class.getResourceAsStream("PunishVelocity.class")) {
+                if (klasse == null) {
+                    throw new IOException("Test-JAR kann PunishVelocity.class nicht finden.");
+                }
                 klasse.transferTo(jar);
             }
             jar.closeEntry();

@@ -42,30 +42,24 @@ class ServerThreadSkipRegressionTest {
 
     @Test
     void serverThreadOhneCacheBrichtOhneBlockierenAb() {
-        ChatfilterService dienst = serviceMitKiTreffer();
-        try {
+        try (var dienst = serviceMitKiTreffer()) {
             ChatfilterService.serverThreadPruefer = () -> true;
             Player spieler = Mockito.mock(Player.class);
             when(spieler.hasPermission(anyString())).thenReturn(false);
             assertThrows(ChatfilterAusfall.class, () -> dienst.pruefeBlockierend(
                     spieler, FilterKanal.BUCH, "voellig einzigartiger Text ohne Treffer"));
-        } finally {
-            dienst.close();
         }
     }
 
     @Test
     void serverThreadMitCacheLiefertTrefferSofort() {
-        ChatfilterService dienst = serviceMitKiTreffer();
-        try {
+        try (var dienst = serviceMitKiTreffer()) {
             Player spieler = Mockito.mock(Player.class);
             when(spieler.hasPermission(anyString())).thenReturn(false);
             String text = "gecachter toxischer Text";
             assertTrue(dienst.pruefeBlockierend(spieler, FilterKanal.BUCH, text).isPresent());
             ChatfilterService.serverThreadPruefer = () -> true;
             assertTrue(dienst.pruefeBlockierend(spieler, FilterKanal.BUCH, text).isPresent());
-        } finally {
-            dienst.close();
         }
     }
 

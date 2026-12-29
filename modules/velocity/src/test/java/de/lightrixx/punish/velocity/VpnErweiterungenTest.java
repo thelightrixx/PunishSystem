@@ -44,7 +44,6 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static de.lightrixx.punish.velocity.VpnBlocklistenDienst.Aktion.*;
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class VpnErweiterungenTest {
@@ -139,8 +138,12 @@ class VpnErweiterungenTest {
 
     @Test
     void zeigtOriginaleEngsteCidrStattVerschmolzenemSuchbereich() {
-        try (var dienst = dienst(q -> bytes("198.51.100.0/25\n198.51.100.128/25\n"
-                + "198.51.100.64/26\n2001:db8::/32\n2001:db8:abcd::/48"))) {
+        try (var dienst = dienst(q -> bytes("""
+            198.51.100.0/25
+            198.51.100.128/25
+            198.51.100.64/26
+            2001:db8::/32
+            2001:db8:abcd::/48"""))) {
             dienst.neuLaden();
             dienst.aktualisieren();
             assertEquals("198.51.100.64/26", dienst.pruefe("198.51.100.70").treffer().getFirst().cidr());
@@ -311,13 +314,12 @@ class VpnErweiterungenTest {
             }
             int meldungen = gesperrt ? 3 : 1;
             String key = gesperrt ? MessageKeys.VPN_TEAM_GESPERRT : MessageKeys.VPN_TEAM_HINWEIS;
-            @SuppressWarnings("unchecked")
-            var platzhalter = ArgumentCaptor.forClass(Map.class);
+            ArgumentCaptor<Map<String, String>> platzhalter = ArgumentCaptor.captor();
             verify(nachrichten, times(2 * meldungen)).senden(any(BefehlsSender.class), eq(key), platzhalter.capture());
             assertEquals("190.2.154.240", platzhalter.getAllValues().getFirst().get("ip"));
-            assertTrue(platzhalter.getAllValues().getFirst().get("treffer").toString().contains("190.2.128.0/19"));
+            assertTrue(platzhalter.getAllValues().getFirst().get("treffer").contains("190.2.128.0/19"));
             assertEquals("190.2.154.*", platzhalter.getAllValues().getLast().get("ip"));
-            assertFalse(platzhalter.getAllValues().getLast().get("treffer").toString().contains("190.2.128"));
+            assertFalse(platzhalter.getAllValues().getLast().get("treffer").contains("190.2.128"));
             verify(logger, times(meldungen)).info(eq("VPN-Treffer aktion={} spieler={} uuid={} ip={} treffer={}"),
                     eq(gesperrt ? SPERREN : MELDEN), eq("Spieler"), eq(uuid), eq("190.2.154.240"), anyString());
             for (int i = 1; i <= 20; i++) {

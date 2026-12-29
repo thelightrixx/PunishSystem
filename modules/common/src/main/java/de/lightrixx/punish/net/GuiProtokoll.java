@@ -203,8 +203,6 @@ final class GuiProtokoll {
                 freezeAblauf = dis.readLong();
             }
         } catch (IOException e) {
-            frozen = false;
-            freezeAblauf = PlatzhalterAntwort.INAKTIV;
             unvollstaendig = true;
         }
         int[] zaehler = new int[5];

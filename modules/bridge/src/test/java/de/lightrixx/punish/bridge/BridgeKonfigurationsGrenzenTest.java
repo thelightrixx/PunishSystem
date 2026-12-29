@@ -37,11 +37,33 @@ class BridgeKonfigurationsGrenzenTest {
 
     @Test
     void uebergrossePunktgrenzenWerdenNichtZuEins() throws Exception {
-        var config = laden("verstoesse:\n  max-punkte: 4294967297\n"
-                + "  stufen:\n    medium:\n      punkte: 4294967297\n");
+        var config = laden("""
+                verstoesse:
+                  max-punkte: 4294967297
+                  stufen:
+                    medium:
+                      punkte: 4294967297
+                """);
         assertEquals(6, config.verstoesseMaxPunkte());
         assertEquals(6, config.limitSnapshot().maxPunkte());
         assertEquals(VerstossStufe.MEDIUM.standardPunkte(), config.verstossStufenPunkte(VerstossStufe.MEDIUM));
+    }
+
+    @Test
+    void bisherigeSpeichereinstellungenBleibenLesbar() throws Exception {
+        var config = laden("""
+                speicher:
+                  typ: mysql
+                  migration-beim-start: false
+                  mysql:
+                    port: 3307
+                    pool-max: 8
+                """);
+        assertEquals(de.lightrixx.punish.storage.mysql.SpeicherTyp.MYSQL, config.speicherTyp());
+        assertFalse(config.speicherMigration());
+        var mysql = config.mysqlKonfiguration();
+        assertEquals(3307, mysql.port());
+        assertEquals(8, mysql.poolMax());
     }
 
     @Test

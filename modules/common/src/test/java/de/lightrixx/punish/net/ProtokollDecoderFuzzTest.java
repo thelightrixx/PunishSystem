@@ -23,47 +23,47 @@ class ProtokollDecoderFuzzTest {
                 Protokoll.guiAntwort(new Protokoll.GuiAntwort(1L, true, "", 1, 1, 1,
                         List.of(new Protokoll.GuiZeile("RECHT", "punish.gui", "", "", "")))));
         List<Decoder> decoder = List.of(
-                in -> Protokoll.leseMute(in),
-                in -> Protokoll.leseIpMute(in),
-                in -> Protokoll.leseHello(in),
-                in -> Protokoll.leseMuteSync(in),
-                in -> Protokoll.leseIpMuteSync(in),
-                in -> Protokoll.leseIpListe(in),
-                in -> Protokoll.leseBan(in),
-                in -> Protokoll.leseTimeout(in),
-                in -> Protokoll.leseFreeze(in),
-                in -> Protokoll.leseBanSync(in),
-                in -> Protokoll.leseTimeoutSync(in),
-                in -> Protokoll.leseFreezeSync(in),
-                in -> Protokoll.leseBefehl(in),
-                in -> Protokoll.leseChatfilterTreffer(in),
-                in -> Protokoll.leseChatfilterSteuerung(in),
-                in -> Protokoll.leseChatfilterWort(in),
-                in -> Protokoll.leseModellStand(in),
-                in -> Protokoll.leseModellMeta(in),
-                in -> Protokoll.leseModellBlock(in),
-                in -> Protokoll.leseModellFertig(in),
-                in -> Protokoll.leseModellQuittung(in),
-                in -> Protokoll.leseTextStand(in),
-                in -> Protokoll.leseTextMeta(in),
-                in -> Protokoll.leseTextBlock(in),
-                in -> Protokoll.leseTextFertig(in),
-                in -> Protokoll.leseTextQuittung(in),
-                in -> Protokoll.leseUpdateStand(in),
-                in -> Protokoll.leseUpdateMeta(in),
-                in -> Protokoll.leseUpdateBlock(in),
-                in -> Protokoll.leseUpdateFertig(in),
-                in -> Protokoll.leseUpdateQuittung(in),
-                in -> Protokoll.leseUuidListe(in),
-                in -> Protokoll.leseGuiAnfrage(in),
-                in -> Protokoll.leseGuiZeile(in),
-                in -> Protokoll.leseGuiAntwort(in),
-                in -> Protokoll.lesePlatzhalterAnfrage(in),
-                in -> Protokoll.lesePlatzhalterAntwort(in),
-                in -> Protokoll.leseHelloAck(in),
-                in -> Protokoll.leseHelloAckMitName(in),
-                in -> Protokoll.leseSyncGeneration(in),
-                in -> Protokoll.entrahmeSequenz(leseBytes(in)));
+                Protokoll::leseMute,
+                Protokoll::leseIpMute,
+                Protokoll::leseHello,
+                Protokoll::leseMuteSync,
+                Protokoll::leseIpMuteSync,
+                Protokoll::leseIpListe,
+                Protokoll::leseBan,
+                Protokoll::leseTimeout,
+                Protokoll::leseFreeze,
+                Protokoll::leseBanSync,
+                Protokoll::leseTimeoutSync,
+                Protokoll::leseFreezeSync,
+                Protokoll::leseBefehl,
+                Protokoll::leseChatfilterTreffer,
+                Protokoll::leseChatfilterSteuerung,
+                Protokoll::leseChatfilterWort,
+                Protokoll::leseModellStand,
+                Protokoll::leseModellMeta,
+                Protokoll::leseModellBlock,
+                Protokoll::leseModellFertig,
+                Protokoll::leseModellQuittung,
+                Protokoll::leseTextStand,
+                Protokoll::leseTextMeta,
+                Protokoll::leseTextBlock,
+                Protokoll::leseTextFertig,
+                Protokoll::leseTextQuittung,
+                Protokoll::leseUpdateStand,
+                Protokoll::leseUpdateMeta,
+                Protokoll::leseUpdateBlock,
+                Protokoll::leseUpdateFertig,
+                Protokoll::leseUpdateQuittung,
+                Protokoll::leseUuidListe,
+                Protokoll::leseGuiAnfrage,
+                Protokoll::leseGuiZeile,
+                Protokoll::leseGuiAntwort,
+                Protokoll::lesePlatzhalterAnfrage,
+                Protokoll::lesePlatzhalterAntwort,
+                Protokoll::leseHelloAck,
+                Protokoll::leseHelloAckMitName,
+                Protokoll::leseSyncGeneration,
+                in -> Protokoll.entrahmeSequenz(in.readAllBytes()));
 
         for (int runde = 0; runde < 4000; runde++) {
             byte[] daten;
@@ -97,11 +97,6 @@ class ProtokollDecoderFuzzTest {
                 }
             });
         }
-    }
-
-    private static byte[] leseBytes(DataInputStream in) throws IOException {
-        byte[] rest = in.readAllBytes();
-        return rest;
     }
 
     @FunctionalInterface

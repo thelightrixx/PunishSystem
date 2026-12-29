@@ -16,7 +16,10 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.Function;
 
-final class SpielerVorschlaege {
+public final class SpielerVorschlaege {
+
+    SpielerVorschlaege() {
+    }
 
     private static final Logger LOG = LoggerFactory.getLogger(SpielerVorschlaege.class);
     private static final int MAX_VORSCHLAEGE = 25;
@@ -142,7 +145,7 @@ final class SpielerVorschlaege {
             "punish.ignore.alts",
             "punish.ignore.report");
 
-    private static boolean istGeschuetzt(Player ziel) {
+    static boolean istGeschuetzt(Player ziel) {
         if (ziel == null) return true;
         try {
             for (String knoten : IGNORE_KNOTEN) {
@@ -172,6 +175,10 @@ final class SpielerVorschlaege {
         return TabHinweis.begrenzeDistinct(ergebnis, MAX_VORSCHLAEGE);
     }
 
+    public static List<String> onlineNamen(CommandSender sender, String prefix) {
+        return filtereBestrafbareOnline(sender, prefix, null);
+    }
+
     private static List<String> filtereBestrafbareOnline(CommandSender sender, String vergleichRaw,
                                                         Set<String> onlineNamen) {
         String vergleich = vergleichRaw == null ? "" : vergleichRaw.trim().toLowerCase(Locale.ROOT);
@@ -179,18 +186,21 @@ final class SpielerVorschlaege {
         List<String> namen = new ArrayList<>();
         try {
             for (Player online : Bukkit.getOnlinePlayers()) {
-                if (online == null || online.getName() == null) {
+                if (online == null) {
                     continue;
                 }
-                onlineNamen.add(online.getName().toLowerCase(Locale.ROOT));
-                if (eigenerName != null && online.getName().equalsIgnoreCase(eigenerName)) {
+                String name = online.getName();
+                if (onlineNamen != null) {
+                    onlineNamen.add(name.toLowerCase(Locale.ROOT));
+                }
+                if (name.equalsIgnoreCase(eigenerName)) {
                     continue;
                 }
                 if (istGeschuetzt(online)) {
                     continue;
                 }
-                if (vergleich.isEmpty() || online.getName().toLowerCase(Locale.ROOT).startsWith(vergleich)) {
-                    namen.add(online.getName());
+                if (vergleich.isEmpty() || name.toLowerCase(Locale.ROOT).startsWith(vergleich)) {
+                    namen.add(name);
                 }
                 if (namen.size() >= MAX_VORSCHLAEGE) {
                     break;
@@ -215,7 +225,6 @@ final class SpielerVorschlaege {
         try {
             var frisch = new ArrayList<String>();
             for (var offline : Bukkit.getOfflinePlayers()) {
-                if (offline == null) continue;
                 String name = offline.getName();
                 if (name != null && !name.isBlank()) frisch.add(name.trim());
             }
@@ -229,7 +238,7 @@ final class SpielerVorschlaege {
 
     private List<String> offlineVorschlaege(CommandSender sender, String vergleich, Set<String> online) {
         Set<String> klein = new LinkedHashSet<>(online);
-        if (sender instanceof Player spieler && spieler.getName() != null) {
+        if (sender instanceof Player spieler) {
             klein.add(spieler.getName().toLowerCase(Locale.ROOT));
         }
         List<String> treffer = new ArrayList<>();

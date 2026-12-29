@@ -122,11 +122,6 @@ public final class PunishEditCommand extends PunishCommand {
     }
 
     @Override
-    public boolean unterstuetztScope() {
-        return true;
-    }
-
-    @Override
     public boolean hatRecht(BefehlsSender sender, String[] args) {
         if (sender == null) {
             return false;
@@ -263,7 +258,7 @@ public final class PunishEditCommand extends PunishCommand {
                         Map.of("spieler", spieler.name(), "id", String.valueOf(nummer.get())));
                 return;
             }
-            int start = 2 + eingaben.skipVorschauTokens(args, 1, nummer.get(), alt);
+            int start = 2 + eingaben.skipVorschauTokens(args, nummer.get(), alt);
             Felder felder = eingaben.parseFelder(args, start);
             if (felder.stufeUngueltig) {
                 messageService.senden(sender, MessageKeys.LEVEL_UNGUELTIG, Map.of("level", felder.stufeRoh));
@@ -337,7 +332,7 @@ public final class PunishEditCommand extends PunishCommand {
                         Map.of("spieler", spieler.name(), "id", String.valueOf(nummer.get())));
                 return;
             }
-            int start = 2 + eingaben.skipVorschauTokens(args, 1, nummer.get(), WarnCommand.vorschau(alt));
+            int start = 2 + eingaben.skipVorschauTokens(args, nummer.get(), WarnCommand.vorschau(alt));
             // Warns kennen weder Dauer noch Stufe: solche Felder nicht als Grund deuten,
             // aber offensichtlich ungültige Eingaben melden statt sie zu verschlucken.
             Felder felder = eingaben.parseFelder(args, start);
@@ -407,7 +402,7 @@ public final class PunishEditCommand extends PunishCommand {
                         Map.of("spieler", spieler.name(), "id", String.valueOf(nummer.get())));
                 return;
             }
-            int start = 2 + eingaben.skipVorschauTokens(args, 1, nummer.get(), PunishNoteCommand.vorschau(alt));
+            int start = 2 + eingaben.skipVorschauTokens(args, nummer.get(), PunishNoteCommand.vorschau(alt));
             Felder felder = eingaben.parseFelder(args, start);
             if (felder.stufeUngueltig) {
                 messageService.senden(sender, MessageKeys.LEVEL_UNGUELTIG, Map.of("level", felder.stufeRoh));
@@ -468,7 +463,7 @@ public final class PunishEditCommand extends PunishCommand {
                         Map.of("spieler", spieler.name()));
                 return;
             }
-            Felder felder = eingaben.parseFelderMitLegacyDauer(args, 1);
+            Felder felder = eingaben.parseFelderMitLegacyDauer(args);
             if (felder.dauerUngueltig) {
                 messageService.senden(sender, MessageKeys.DAUER_UNGUELTIG);
                 return;
@@ -587,7 +582,7 @@ public final class PunishEditCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.NICHT_GEMUTET, Map.of("spieler", spieler.name()));
                 return;
             }
-            Felder felder = eingaben.parseFelderMitLegacyDauer(args, 1);
+            Felder felder = eingaben.parseFelderMitLegacyDauer(args);
             if (felder.perm) {
                 messageService.senden(sender, MessageKeys.PERM_NICHT_ERLAUBT);
                 return;
@@ -660,7 +655,7 @@ public final class PunishEditCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT, Map.of("spieler", spieler.name()));
                 return;
             }
-            Felder felder = eingaben.parseFelderMitLegacyDauer(args, 1);
+            Felder felder = eingaben.parseFelderMitLegacyDauer(args);
             if (felder.perm) {
                 messageService.senden(sender, MessageKeys.PERM_NICHT_ERLAUBT);
                 return;
@@ -733,7 +728,7 @@ public final class PunishEditCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.NICHT_GEBANNT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
                 return;
             }
-            Felder felder = eingaben.parseFelderMitLegacyDauer(args, 1);
+            Felder felder = eingaben.parseFelderMitLegacyDauer(args);
             if (felder.dauerUngueltig) {
                 messageService.senden(sender, MessageKeys.DAUER_UNGUELTIG);
                 return;
@@ -753,9 +748,7 @@ public final class PunishEditCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.PUNISH_EDIT_KEIN_FELD);
                 return;
             }
-            boolean nurGrund = dauer == null && !felder.perm
-                    && neuerGrund != null && !neuerGrund.isBlank()
-                    && !erneut.get().istPermanent();
+            boolean nurGrund = dauer == null && !felder.perm && !erneut.get().istPermanent();
             if (nurGrund) {
                 dauer = erneut.get().verbleibendeMillis(System.currentTimeMillis());
                 if (dauer <= 0) {
@@ -831,7 +824,7 @@ public final class PunishEditCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.NICHT_GEMUTET_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
                 return;
             }
-            Felder felder = eingaben.parseFelderMitLegacyDauer(args, 1);
+            Felder felder = eingaben.parseFelderMitLegacyDauer(args);
             if (felder.perm) {
                 messageService.senden(sender, MessageKeys.PERM_NICHT_ERLAUBT);
                 return;
@@ -909,7 +902,7 @@ public final class PunishEditCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.NICHT_IM_TIMEOUT_IP, Map.of("ip", PunishStatusCommand.maskeIp(sender, ip)));
                 return;
             }
-            Felder felder = eingaben.parseFelderMitLegacyDauer(args, 1);
+            Felder felder = eingaben.parseFelderMitLegacyDauer(args);
             if (felder.perm) {
                 messageService.senden(sender, MessageKeys.PERM_NICHT_ERLAUBT);
                 return;
@@ -962,7 +955,7 @@ public final class PunishEditCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         int position = args == null ? 0 : args.length;

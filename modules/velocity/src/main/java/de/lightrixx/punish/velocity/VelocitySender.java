@@ -11,6 +11,7 @@ import java.util.UUID;
 
 public final class VelocitySender implements BefehlsSender {
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(VelocitySender.class);
     private final CommandSource quelle;
 
     public VelocitySender(CommandSource quelle) {
@@ -27,7 +28,7 @@ public final class VelocitySender implements BefehlsSender {
         try {
             quelle.sendMessage(nachricht);
         } catch (Exception e) {
-            org.slf4j.LoggerFactory.getLogger(VelocitySender.class).debug("Nachricht senden fehlgeschlagen.", e);
+            LOG.debug("Nachricht senden fehlgeschlagen.", e);
         }
     }
 
@@ -46,6 +47,7 @@ public final class VelocitySender implements BefehlsSender {
             }
             return RangBuendel.gewaehrt(quelle::hasPermission, knoten);
         } catch (Exception e) {
+            LOG.debug("Rechteprüfung für {} fehlgeschlagen.", knoten, e);
             return false;
         }
     }
@@ -61,6 +63,7 @@ public final class VelocitySender implements BefehlsSender {
             try {
                 return spieler.getUniqueId();
             } catch (Exception e) {
+                LOG.debug("Spieler-UUID konnte nicht ermittelt werden.", e);
                 return null;
             }
         }
@@ -76,9 +79,9 @@ public final class VelocitySender implements BefehlsSender {
                     return name;
                 }
             } catch (Exception e) {
-                org.slf4j.LoggerFactory.getLogger(VelocitySender.class).debug("Spielername-Lookup fehlgeschlagen.", e);
+                LOG.debug("Spielername-Lookup fehlgeschlagen.", e);
             }
-            return "Unbekannt (" + spieler.getUniqueId() + ")";
+            return "Unbekannt (" + spielerUuid() + ")";
         }
         return "Konsole";
     }
@@ -90,11 +93,12 @@ public final class VelocitySender implements BefehlsSender {
             try {
                 return spieler.getCurrentServer()
                         .map(v -> v.getServerInfo().getName())
-                        .filter(n -> n != null && !n.isBlank())
-                        .map(n -> Objects.requireNonNull(n, "Servername").trim())
+                        .filter(n -> !n.isBlank())
+                        .map(String::trim)
                         .map(s -> s.toLowerCase(java.util.Locale.ROOT))
                         .orElse(null);
             } catch (Exception e) {
+                LOG.debug("Herkunftsserver konnte nicht ermittelt werden.", e);
                 return null;
             }
         }

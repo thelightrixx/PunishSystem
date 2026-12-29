@@ -30,39 +30,49 @@ public final class MysqlTransaktion implements AutoCloseable {
         if (verbindung == null) {
             pool = quelle;
             verbindung = quelle.getConnection();
-            verbindung.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
-            verbindung.setAutoCommit(false);
-            // Die Repositories können auch einzeln mit eigener Verbindung arbeiten. Bei
-            // Teilnahme schließt nur der äußere Auftrag die Verbindung und bestätigt sie.
-            teilnehmer = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
-                    new Class<?>[]{Connection.class}, (proxy, methode, args) -> {
-                        switch (methode.getName()) {
-                            case "close", "commit", "setAutoCommit" -> { return null; }
-                            case "setTransactionIsolation" -> {
-                                if ((int) args[0] != Connection.TRANSACTION_REPEATABLE_READ) {
-                                    throw new SQLException("Abweichende Isolation innerhalb der Speicheraktion.");
-                                }
-                                return null;
-                            }
-                            case "rollback" -> {
-                                if (methode.getParameterCount() == 0) {
-                                    abgebrochen = true;
-                                    return null;
-                                }
-                            }
-                            case "equals" -> { return proxy == args[0]; }
-                            case "hashCode" -> { return System.identityHashCode(proxy); }
-                        }
-                        try {
-                            return methode.invoke(verbindung, args);
-                        } catch (InvocationTargetException e) {
-                            throw e.getCause();
-                        }
-                    });
+            try {
+                verbindung.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+                verbindung.setAutoCommit(false);
+                teilnehmer = erstelleTeilnehmer();
+            } catch (SQLException | RuntimeException | Error fehler) {
+                // Kein zweiter Zugriff und kein Commit auf einer nur teilweise initialisierten Verbindung.
+                abgebrochen = true;
+                throw fehler;
+            }
         } else if (pool != quelle) {
             throw new SQLException("Eine Speicheraktion darf nur einen MySQL-Pool verwenden.");
         }
         return teilnehmer;
+    }
+
+    private Connection erstelleTeilnehmer() {
+        // Die Repositories können auch einzeln mit eigener Verbindung arbeiten. Bei
+        // Teilnahme schließt nur der äußere Auftrag die Verbindung und bestätigt sie.
+        return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                new Class<?>[]{Connection.class}, (proxy, methode, args) -> {
+                    switch (methode.getName()) {
+                        case "close", "commit", "setAutoCommit" -> { return null; }
+                        case "setTransactionIsolation" -> {
+                            if ((int) args[0] != Connection.TRANSACTION_REPEATABLE_READ) {
+                                throw new SQLException("Abweichende Isolation innerhalb der Speicheraktion.");
+                            }
+                            return null;
+                        }
+                        case "rollback" -> {
+                            if (methode.getParameterCount() == 0) {
+                                abgebrochen = true;
+                                return null;
+                            }
+                        }
+                        case "equals" -> { return proxy == args[0]; }
+                        case "hashCode" -> { return System.identityHashCode(proxy); }
+                    }
+                    try {
+                        return methode.invoke(verbindung, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
     }
 
     public void bestaetigen() {

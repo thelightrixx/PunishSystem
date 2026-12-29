@@ -18,23 +18,22 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
-import static org.mockito.ArgumentMatchers.*;
 
 class ModerationsGuiTest {
     GuiBrueckenDienst gui;
     ModerationsDienst moderation;
     VelocityKonfiguration config;
-    UUID absender = UUID.randomUUID();
-    UUID ziel = UUID.randomUUID();
-    Set<String> rechte = new HashSet<>(Set.of("punish.gui"));
+    private final UUID absender = UUID.randomUUID();
+    private final UUID ziel = UUID.randomUUID();
+    private final Set<String> rechte = new HashSet<>(Set.of("punish.gui"));
     Player spieler;
-    BanRepository banns = mock(BanRepository.class);
-    MuteRepository mutes = mock(MuteRepository.class);
-    TimeoutRepository timeouts = mock(TimeoutRepository.class);
-    WarnRepository warnungen = mock(WarnRepository.class);
-    VerstossRepository verstoesse = mock(VerstossRepository.class);
-    GuiBefehle befehle = new GuiBefehle();
-    String bindung = Protokoll.GUI_VERSION + ":" + UUID.randomUUID();
+    private final BanRepository banns = mock(BanRepository.class);
+    private final MuteRepository mutes = mock(MuteRepository.class);
+    private final TimeoutRepository timeouts = mock(TimeoutRepository.class);
+    private final WarnRepository warnungen = mock(WarnRepository.class);
+    private final VerstossRepository verstoesse = mock(VerstossRepository.class);
+    private final GuiBefehle befehle = new GuiBefehle();
+    private final String bindung = Protokoll.GUI_VERSION + ":" + UUID.randomUUID();
 
     @BeforeEach
     void vorbereiten() {

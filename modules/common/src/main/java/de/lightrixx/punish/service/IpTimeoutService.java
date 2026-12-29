@@ -34,7 +34,6 @@ public final class IpTimeoutService {
     private final HistoryService historyService;
     private final BroadcastService broadcastService;
     private final LogWriter logWriter;
-    private final AuftragsPlaner taskScheduler;
     private final ProtectionService protectionService;
     private final SpielerVerzeichnis verzeichnis;
     private volatile de.lightrixx.punish.storage.PlayerCache playerCache;
@@ -59,7 +58,6 @@ public final class IpTimeoutService {
         this.historyService = Objects.requireNonNull(historyService, "Der HistoryService darf nicht null sein.");
         this.broadcastService = Objects.requireNonNull(broadcastService, "Der BroadcastService darf nicht null sein.");
         this.logWriter = Objects.requireNonNull(logWriter, "Der LogWriter darf nicht null sein.");
-        this.taskScheduler = taskScheduler;
         this.protectionService = Objects.requireNonNull(protectionService, "Der ProtectionService darf nicht null sein.");
         this.kickHelper = Objects.requireNonNull(kickHelper, "Der BanKickHelper darf nicht null sein.");
         this.verzeichnis = Objects.requireNonNull(verzeichnis, "Das Spielerverzeichnis darf nicht null sein.");
@@ -362,7 +360,7 @@ public final class IpTimeoutService {
         }
         int anzahl = 0;
         for (IpTimeoutRecord kandidat : List.copyOf(repository.alleFuer(ip))) {
-            if (kandidat == null || !kandidat.istAbgelaufen(System.currentTimeMillis())) {
+            if (!kandidat.istAbgelaufen(System.currentTimeMillis())) {
                 continue;
             }
             Optional<IpTimeoutRecord> entfernt = repository.timeoutAufhebenWenn(ip, kandidat.scope(),

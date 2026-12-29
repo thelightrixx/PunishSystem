@@ -78,27 +78,23 @@ public final class HistoryRepository {
     }
 
     private DateiSicherung.ShardPfade shardPfade = new DateiSicherung.ShardPfade();
-    private final File historyOrdner;
-    private final VerlaufYaml yaml;
+    private final Speicherziel<VerlaufYaml, VerlaufMysql> speicherziel;
     private final IoExecutor ioExecutor;
-    private final VerlaufMysql mysql;
     private final Nummernstand nummern;
 
     public HistoryRepository(File datenOrdner, YamlSpeicher yamlSpeicher, IoExecutor ioExecutor) {
         Objects.requireNonNull(datenOrdner, "Der Datenordner darf nicht null sein.");
         Objects.requireNonNull(yamlSpeicher, "Das YAML-Werkzeug darf nicht null sein.");
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.historyOrdner = new File(datenOrdner, "history");
-        this.mysql = null;
-        this.yaml = new VerlaufYaml(historyOrdner, yamlSpeicher, zaehler);
+        File historyOrdner = new File(datenOrdner, "history");
+        this.speicherziel = new Speicherziel<>(historyOrdner, new VerlaufYaml(historyOrdner, yamlSpeicher, zaehler));
         this.nummern = new Nummernstand(datenOrdner, yamlSpeicher, null, ioExecutor);
     }
 
     public HistoryRepository(MysqlVerbindung mysql, IoExecutor ioExecutor) {
-        this.mysql = new VerlaufMysql(Objects.requireNonNull(mysql, "Die MySQL-Verbindung darf nicht null sein."));
+        this.speicherziel = new Speicherziel<>(
+                new VerlaufMysql(Objects.requireNonNull(mysql, "Die MySQL-Verbindung darf nicht null sein.")));
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.historyOrdner = null;
-        this.yaml = null;
         this.nummern = new Nummernstand(null, null, mysql, ioExecutor);
     }
 
@@ -123,7 +119,7 @@ public final class HistoryRepository {
     }
 
     public boolean istMysql() {
-        return mysql != null;
+        return speicherziel.istMysql();
     }
 
     public void laden() {
@@ -137,13 +133,13 @@ public final class HistoryRepository {
             LOG.warn("History-Reload ohne Idle-Barriere (Queue={}) – stale-Save-Race möglich, lade trotzdem.",
                     ioExecutor.anzahlAusstehend());
         }
-        if (mysql != null) {
+        if (istMysql()) {
             ladeAusMysql();
             return;
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            var stand = DateiSicherung.ladeSpielerdateien(historyOrdner, bestand(), rohQuarantaene, yaml::ladenDatei);
+            var stand = DateiSicherung.ladeSpielerdateien(speicherziel.pfad(), bestand(), rohQuarantaene, speicherziel.yaml()::ladenDatei);
             eintraege = stand.eintraege();
             rohQuarantaene = stand.rohdaten();
             shardPfade = stand.pfade();
@@ -153,7 +149,7 @@ public final class HistoryRepository {
                     .mapToLong(HistoryEntry::id).max().orElse(0);
             zaehler.updateAndGet(aktuell -> Math.max(aktuell, Math.max(maximaleId, archivMax)));
             LOG.info("Spielerdateien aus {} geladen ({} mit Einträgen, {} schreibgeschützt).",
-                    historyOrdner, eintraege.size(), shardPfade.gesperrt().size());
+                    speicherziel.pfad(), eintraege.size(), shardPfade.gesperrt().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -211,18 +207,18 @@ public final class HistoryRepository {
 
                 return List.copyOf(aktualisiert);
             });
-            if (mysql != null) {
+            if (istMysql()) {
                 final List<HistoryEntry> neuListe = bestand().getOrDefault(schluessel, List.of());
                 final Set<Long> deaktiviert = deaktivierteIds(altSnapshot, neuListe);
                 final HistoryEntry neuEintrag = eintrag;
-                ioExecutor.ausfuehren(() -> mysql.fuegeHinzu(schluessel, neuEintrag, deaktiviert));
+                ioExecutor.ausfuehren(() -> speicherziel.mysql().fuegeHinzu(schluessel, neuEintrag, deaktiviert));
             }
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
 
         behandleUeberschuss(schluessel);
-        if (mysql == null) {
+        if (!istMysql()) {
             persistiere(schluessel);
         }
     }
@@ -390,30 +386,18 @@ public final class HistoryRepository {
                     || bestehend.typ() == HistoryType.BAN_EDIT
                     || bestehend.typ() == HistoryType.PERMABANN
                     || bestehend.typ() == HistoryType.BAN_ALL;
-            case MUTE_EDIT -> bestehend.typ() == HistoryType.MUTE
+            case MUTE_EDIT, UNMUTE, UNMUTE_ALL -> bestehend.typ() == HistoryType.MUTE
                     || bestehend.typ() == HistoryType.MUTE_EDIT
                     || bestehend.typ() == HistoryType.MUTE_ALL;
-            case TIMEOUT_EDIT -> bestehend.typ() == HistoryType.TIMEOUT
-                    || bestehend.typ() == HistoryType.TIMEOUT_EDIT
-                    || bestehend.typ() == HistoryType.TIMEOUT_ALL;
-            case IP_BAN_EDIT -> bestehend.typ() == HistoryType.BAN_IP
-                    || bestehend.typ() == HistoryType.IP_BAN_EDIT;
-            case UNMUTE, UNMUTE_ALL -> bestehend.typ() == HistoryType.MUTE
-                    || bestehend.typ() == HistoryType.MUTE_EDIT
-                    || bestehend.typ() == HistoryType.MUTE_ALL;
-            case UNTIMEOUT, UNTIMEOUT_ALL -> bestehend.typ() == HistoryType.TIMEOUT
+            case TIMEOUT_EDIT, UNTIMEOUT, UNTIMEOUT_ALL -> bestehend.typ() == HistoryType.TIMEOUT
                     || bestehend.typ() == HistoryType.TIMEOUT_EDIT
                     || bestehend.typ() == HistoryType.TIMEOUT_ALL;
             case UNFREEZE -> bestehend.typ() == HistoryType.FREEZE;
-            case UNBAN_IP -> bestehend.typ() == HistoryType.BAN_IP
+            case IP_BAN_EDIT, UNBAN_IP -> bestehend.typ() == HistoryType.BAN_IP
                     || bestehend.typ() == HistoryType.IP_BAN_EDIT;
-            case IP_UNMUTE -> bestehend.typ() == HistoryType.IP_MUTE
+            case IP_MUTE_EDIT, IP_UNMUTE -> bestehend.typ() == HistoryType.IP_MUTE
                     || bestehend.typ() == HistoryType.IP_MUTE_EDIT;
-            case IP_MUTE_EDIT -> bestehend.typ() == HistoryType.IP_MUTE
-                    || bestehend.typ() == HistoryType.IP_MUTE_EDIT;
-            case IP_UNTIMEOUT -> bestehend.typ() == HistoryType.IP_TIMEOUT
-                    || bestehend.typ() == HistoryType.IP_TIMEOUT_EDIT;
-            case IP_TIMEOUT_EDIT -> bestehend.typ() == HistoryType.IP_TIMEOUT
+            case IP_TIMEOUT_EDIT, IP_UNTIMEOUT -> bestehend.typ() == HistoryType.IP_TIMEOUT
                     || bestehend.typ() == HistoryType.IP_TIMEOUT_EDIT;
             case AUTO_PARDON, AUTO_BANN_EXPIRED -> bestehend.typ() == HistoryType.AUTO_BANN;
             case RESET -> bestehend.typ() == HistoryType.AUTO_BANN
@@ -441,15 +425,15 @@ public final class HistoryRepository {
     }
 
     public Map<UUID, List<HistoryEntry>> archivEintraege() {
-        if (mysql != null) {
-            return mysql.archivEintraege();
+        if (istMysql()) {
+            return speicherziel.mysql().archivEintraege();
         }
-        return yaml.archivEintraege();
+        return speicherziel.yaml().archivEintraege();
     }
 
     public int migrationImport(Map<UUID, List<HistoryEntry>> alle) {
         Objects.requireNonNull(alle, "Die History-Liste darf nicht null sein.");
-        if (mysql == null) {
+        if (!istMysql()) {
             throw new IllegalStateException("Migration nur im MySQL-Modus möglich.");
         }
         StoreLock.LOCK.writeLock().lock();
@@ -476,7 +460,7 @@ public final class HistoryRepository {
             for (Map.Entry<UUID, List<HistoryEntry>> eintrag : neu.entrySet()) {
                 final UUID schluessel = eintrag.getKey();
                 final List<HistoryEntry> snapshot = eintrag.getValue();
-                ioExecutor.ausfuehren(() -> mysql.speichereAkte(schluessel, snapshot));
+                ioExecutor.ausfuehren(() -> speicherziel.mysql().speichereAkte(schluessel, snapshot));
             }
             return anzahl;
         } finally {
@@ -486,16 +470,16 @@ public final class HistoryRepository {
 
     public int migrationImportArchiv(Map<UUID, List<HistoryEntry>> alle) {
         Objects.requireNonNull(alle, "Das History-Archiv darf nicht null sein.");
-        if (mysql == null) {
+        if (!istMysql()) {
             throw new IllegalStateException("Migration nur im MySQL-Modus möglich.");
         }
-        return mysql.importiereArchiv(alle);
+        return speicherziel.mysql().importiereArchiv(alle);
     }
 
     private void ladeAusMysql() {
         StoreLock.LOCK.writeLock().lock();
         try {
-            var geladen = mysql.laden();
+            var geladen = speicherziel.mysql().laden();
             zaehler.accumulateAndGet(geladen.maximaleId(), Math::max);
             eintraege = geladen.eintraege();
             LOG.info("Es wurden {} History-Einträge aus MySQL geladen. Die nächste ID ist {}.",
@@ -548,10 +532,10 @@ public final class HistoryRepository {
             for (Map.Entry<UUID, List<HistoryEntry>> eintrag : betroffen.entrySet()) {
                 shardPfade.pruefeSchreibzugriff(eintrag.getKey());
                 bestand().put(eintrag.getKey(), eintrag.getValue());
-                if (mysql == null) { persistiere(eintrag.getKey()); }
+                if (!istMysql()) { persistiere(eintrag.getKey()); }
             }
-            if (mysql != null && !alteIps.isEmpty()) {
-                ioExecutor.ausfuehren(() -> mysql.bereinigeIpZeilen(alteIps, false));
+            if (istMysql() && !alteIps.isEmpty()) {
+                ioExecutor.ausfuehren(() -> speicherziel.mysql().bereinigeIpZeilen(alteIps, false));
             }
             if (geaendert > 0) {
                 SpeicherTransaktion.protokolliereErfolg(LOG, "History-IP-Retention: {} Einträge (> {} Tage) anonymisiert.",
@@ -656,11 +640,11 @@ public final class HistoryRepository {
                 } else {
                     bestand().put(eintrag.getKey(), eintrag.getValue());
                 }
-                if (mysql == null) { persistiere(eintrag.getKey()); }
+                if (!istMysql()) { persistiere(eintrag.getKey()); }
             }
             if (entfernt > 0) { nummern.historie(zaehler.get(), false); }
-            if (mysql != null && !alteIps.isEmpty()) {
-                ioExecutor.ausfuehren(() -> mysql.bereinigeIpZeilen(alteIps, true));
+            if (istMysql() && !alteIps.isEmpty()) {
+                ioExecutor.ausfuehren(() -> speicherziel.mysql().bereinigeIpZeilen(alteIps, true));
             }
             if (entfernt > 0) {
                 SpeicherTransaktion.protokolliereErfolg(LOG, "History-IP-Löschung für {}: {} Einträge entfernt.", kanonisch, entfernt);
@@ -699,52 +683,46 @@ public final class HistoryRepository {
         if (momentan == null || momentan.size() <= MAX_EINTRAEGE_PRO_ZIEL) {
             return;
         }
-        if (mysql != null) {
+        if (istMysql()) {
             // Erst bestätigte Hauptakten auslagern. Ein Rollback der Moderationsaktion
             // darf keine zusätzlichen oder unbestätigten Archivzeilen hinterlassen.
             Runnable archivierung = () -> dauerhaft(() -> {
-                verarbeiteUeberschussNachMysql(schluessel);
+                archiviereUeberschuss(schluessel, bestand().get(schluessel));
                 return null;
             });
             if (!SpeicherTransaktion.verzoegere(archivierung)) { archivierung.run(); }
             return;
         }
-        final List<HistoryEntry> snapshot = List.copyOf(
-                momentan.subList(0, momentan.size() - MAX_EINTRAEGE_PRO_ZIEL));
-        if (!yaml.archiviere(schluessel, snapshot)) {
-            LOG.error("History-Archivierung für {} fehlgeschlagen – {} Einträge bleiben entgegen dem Limit erhalten.",
-                    schluessel, snapshot.size());
-            return;
-        }
-        kuerzeArchivierteEintraege(schluessel, snapshot);
-        protokolliereArchivierung("History für {} überschreitet {} Einträge – {} älteste Einträge nach history/archive/ ausgelagert.",
-                schluessel, MAX_EINTRAEGE_PRO_ZIEL, snapshot.size());
+        archiviereUeberschuss(schluessel, momentan);
     }
 
-    private void verarbeiteUeberschussNachMysql(UUID schluessel) {
-        List<HistoryEntry> momentan = bestand().get(schluessel);
+    private void archiviereUeberschuss(UUID schluessel, List<HistoryEntry> momentan) {
         if (momentan == null || momentan.size() <= MAX_EINTRAEGE_PRO_ZIEL) {
             return;
         }
         List<HistoryEntry> ueberschuss = List.copyOf(
                 momentan.subList(0, momentan.size() - MAX_EINTRAEGE_PRO_ZIEL));
-        if (mysql.archiviere(schluessel, ueberschuss)) {
-            kuerzeArchivierteEintraege(schluessel, ueberschuss);
-            protokolliereArchivierung("History für {} überschreitet {} Einträge – {} älteste Einträge ins MySQL-Archiv ausgelagert.",
-                    schluessel, MAX_EINTRAEGE_PRO_ZIEL, ueberschuss.size());
-        } else {
-            LOG.error("History-Archivierung für {} nach MySQL fehlgeschlagen – {} Einträge bleiben entgegen dem Limit erhalten.",
-                    schluessel, ueberschuss.size());
+        String ziel = istMysql() ? "MySQL" : "history/archive/";
+        boolean archiviert = istMysql()
+                ? speicherziel.mysql().archiviere(schluessel, ueberschuss)
+                : speicherziel.yaml().archiviere(schluessel, ueberschuss);
+        if (!archiviert) {
+            LOG.error("History-Archivierung für {} nach {} fehlgeschlagen – {} Einträge bleiben entgegen dem Limit erhalten.",
+                    schluessel, ziel, ueberschuss.size());
+            return;
         }
+        kuerzeArchivierteEintraege(schluessel, ueberschuss);
+        int anzahl = ueberschuss.size();
+        Runnable meldung = () -> LOG.warn(
+                "History für {} überschreitet {} Einträge – {} älteste Einträge nach {} ausgelagert.",
+                schluessel, MAX_EINTRAEGE_PRO_ZIEL, anzahl, ziel);
+        if (!SpeicherTransaktion.verzoegere(meldung)) { meldung.run(); }
     }
 
     private void kuerzeArchivierteEintraege(UUID schluessel, List<HistoryEntry> archiviert) {
         StoreLock.LOCK.writeLock().lock();
         try {
             bestand().computeIfPresent(schluessel, (k, liste) -> {
-                if (liste == null) {
-                    return null;
-                }
                 int passend = 0;
                 while (passend < archiviert.size() && passend < liste.size()) {
                     HistoryEntry element = liste.get(passend);
@@ -763,19 +741,14 @@ public final class HistoryRepository {
         }
     }
 
-    private static void protokolliereArchivierung(String text, Object... argumente) {
-        Runnable meldung = () -> LOG.warn(text, argumente);
-        if (!SpeicherTransaktion.verzoegere(meldung)) { meldung.run(); }
-    }
-
     private void persistiere(UUID schluessel) {
         StoreLock.LOCK.writeLock().lock();
         try {
             List<HistoryEntry> momentan = bestand().get(schluessel);
             final List<HistoryEntry> snapshot = (momentan == null) ? null : List.copyOf(momentan);
-            if (mysql != null) {
+            if (istMysql()) {
                 final List<HistoryEntry> effektiv = (snapshot == null) ? List.of() : snapshot;
-                ioExecutor.ausfuehren(() -> mysql.speichereAkte(schluessel, effektiv));
+                ioExecutor.ausfuehren(() -> speicherziel.mysql().speichereAkte(schluessel, effektiv));
                 return;
             }
             List<Object> roh = rohQuarantaene.get(schluessel);
@@ -788,13 +761,14 @@ public final class HistoryRepository {
             final List<HistoryEntry> effektiv =
                     (snapshot == null) ? List.of() : snapshot;
             final Map<String, Object> konfiguration = VerlaufYaml.konfigurationErstellen(effektiv, rohSnapshot);
-            ioExecutor.ausfuehrenMitSchluessel(datei.getPath(), () -> yaml.speichern(konfiguration, datei));
+            ioExecutor.ausfuehrenMitSchluessel(datei.getPath(),
+                () -> speicherziel.yaml().speichern(konfiguration, datei));
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
     }
 
     private File dateiFuer(UUID schluessel) {
-        return shardPfade.dateiFuer(historyOrdner, schluessel);
+        return shardPfade.dateiFuer(speicherziel.pfad(), schluessel);
     }
 }

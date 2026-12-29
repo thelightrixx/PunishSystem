@@ -32,18 +32,18 @@ class WarnAblaufTest {
         ziel = UUID.randomUUID();
     }
 
-    private void mitWarns(long alterTage, long ablaufMillis) {
+    private void mitWarns(long ablaufMillis) {
         long jetzt = System.currentTimeMillis();
         when(config.warnAblaufMillis()).thenReturn(ablaufMillis);
         when(repository.finden(ziel)).thenReturn(List.of(
-                new WarnRecord(1, "Steve", "Alt", "ModA", jetzt - alterTage * TAG),
+                new WarnRecord(1, "Steve", "Alt", "ModA", jetzt - 31 * TAG),
                 new WarnRecord(2, "Steve", "Neu", "ModA", jetzt - TAG)));
         when(repository.anzahl(ziel)).thenReturn(2);
     }
 
     @Test
     void abgelaufeneWarnsZaehlenNichtMehr() {
-        mitWarns(31, 30 * TAG);
+        mitWarns(30 * TAG);
         assertEquals(1, service.anzahl(ziel));
         assertEquals(1, service.aktiveWarns(ziel).size());
         assertEquals("Neu", service.aktiveWarns(ziel).getFirst().grund());
@@ -51,20 +51,20 @@ class WarnAblaufTest {
 
     @Test
     void ohneAblaufZaehlenAlleWarns() {
-        mitWarns(31, 0L);
+        mitWarns(0L);
         assertEquals(2, service.anzahl(ziel));
         assertEquals(2, service.aktiveWarns(ziel).size());
     }
 
     @Test
     void langeGueltigkeitLaeuftNichtDurchAdditionUeber() {
-        mitWarns(31, Long.MAX_VALUE);
+        mitWarns(Long.MAX_VALUE);
         assertEquals(2, service.aktiveWarns(ziel).size());
         assertEquals(2, service.anzahl(ziel));
     }
     @Test
     void platzhalterUndStatusGuiZeigenNurAktiveWarnsUndBehaltenBanScope() {
-        mitWarns(31, 30 * TAG);
+        mitWarns(30 * TAG);
         var cache = Mockito.mock(de.lightrixx.punish.storage.PlayerCache.class);
         when(cache.findenNachName("Steve")).thenReturn(java.util.Optional.of(
                 new de.lightrixx.punish.model.CachedPlayer(ziel, "Steve", "1.2.3.4", 1L)));

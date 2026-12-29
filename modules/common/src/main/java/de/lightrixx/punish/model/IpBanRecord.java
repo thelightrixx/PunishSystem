@@ -50,7 +50,7 @@ public record IpBanRecord(
             throw new IllegalArgumentException("Der Erstellungszeitpunkt muss positiv sein.");
         }
 
-        if (ablaufAm != null && (ablaufAm <= 0 || ablaufAm == -1L || ablaufAm == Long.MAX_VALUE)) {
+        if (ablaufAm != null && (ablaufAm <= 0 || ablaufAm == Long.MAX_VALUE)) {
             ablaufAm = null;
         }
         if (ablaufAm != null && ablaufAm <= erstelltAm) {

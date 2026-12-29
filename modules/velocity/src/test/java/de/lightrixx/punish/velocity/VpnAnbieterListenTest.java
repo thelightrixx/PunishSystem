@@ -26,7 +26,7 @@ class VpnAnbieterListenTest {
                 "mullvad", "private-internet-access", "windscribe", "ipvanish");
         assertEquals(dateien.stream().map(anbieter -> BASIS_URL + anbieter + ".csv").toList(),
                 List.copyOf(VpnAnbieterListen.ANBIETER.keySet()));
-        assertThrows(UnsupportedOperationException.class, () -> VpnAnbieterListen.ANBIETER.clear());
+        assertThrows(UnsupportedOperationException.class, VpnAnbieterListen.ANBIETER::clear);
     }
 
     @Test

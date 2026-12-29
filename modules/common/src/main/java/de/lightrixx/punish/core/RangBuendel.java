@@ -183,7 +183,6 @@ public final class RangBuendel {
                 roh.put(eintrag.getKey(), (int) wert);
             } catch (Exception e) {
                 LOG.debug("Rang-Gewicht für '{}' konnte nicht gelesen werden.", eintrag.getKey(), e);
-                continue;
             }
         }
         ladenGewichte(roh);
@@ -239,9 +238,5 @@ public final class RangBuendel {
             LOG.debug("Wildcard-Rechteprüfung fehlgeschlagen.", e);
         }
         return max;
-    }
-
-    static Map<String, Integer> gewichtStand() {
-        return gewichte;
     }
 }

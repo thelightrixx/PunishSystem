@@ -13,6 +13,7 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -94,7 +95,7 @@ class BridgeDateienTest {
             String vorlage = new String(java.util.Objects.requireNonNull(in).readAllBytes(),
                     java.nio.charset.StandardCharsets.UTF_8);
             var standards = (java.util.Map<?, ?>) yaml.load(vorlage);
-            assertTrue(werte.keySet().containsAll(standards.keySet()));
+            standards.keySet().forEach(key -> assertTrue(werte.containsKey(key), "Fehlender Standard: " + key));
             assertTrue(neu.contains(vorlage.lines().filter(zeile -> zeile.startsWith("#")).findFirst().orElseThrow()));
         }
         assertEquals("# Eigener Zusatz\neigene-option: 'beibehalten'\n",
@@ -107,11 +108,26 @@ class BridgeDateienTest {
 
     @Test
     void abgleichBehaeltLeereListenNullUndYamlMergeWerte(@TempDir Path ordner) throws Exception {
-        String vorlage = "# Neuer Kommentar\nnetzwerk:\n  server-name: standard\n  tunnel-secret: ''\n"
-                + "liste: [standard]\nwert: standard\nneu: true\n";
-        var datei = Files.writeString(ordner.resolve("general.yml"),
-                "basis: &basis\n  server-name: lobby\nnetzwerk:\n  <<: *basis\n"
-                        + "  tunnel-secret: lokaler-wert\n  1: nummer\n  '1': text\nliste: []\nwert: null\n");
+        String vorlage = """
+                # Neuer Kommentar
+                netzwerk:
+                  server-name: standard
+                  tunnel-secret: ''
+                liste: [standard]
+                wert: standard
+                neu: true
+                """;
+        var datei = Files.writeString(ordner.resolve("general.yml"), """
+                basis: &basis
+                  server-name: lobby
+                netzwerk:
+                  <<: *basis
+                  tunnel-secret: lokaler-wert
+                  1: nummer
+                  '1': text
+                liste: []
+                wert: null
+                """);
         assertTrue(new YamlUtil().aktualisiereKonfiguration(datei.toFile(), vorlage));
         var werte = (java.util.Map<?, ?>) new org.yaml.snakeyaml.Yaml(
                 new org.yaml.snakeyaml.constructor.SafeConstructor(new org.yaml.snakeyaml.LoaderOptions()))
@@ -123,7 +139,7 @@ class BridgeDateienTest {
         assertEquals("text", netzwerk.get("1"));
         assertEquals(java.util.List.of(), werte.get("liste"));
         assertTrue(werte.containsKey("wert"));
-        assertEquals(null, werte.get("wert"));
+        assertNull(werte.get("wert"));
         assertEquals(true, werte.get("neu"));
     }
 
@@ -145,6 +161,14 @@ class BridgeDateienTest {
 
         assertEquals("vorher" + System.lineSeparator() + "nachher" + System.lineSeparator(),
                 Files.readString(wortliste));
+    }
+
+    @Test
+    void unlesbarerTeilDesDateisatzesErzeugtKeinenTeilHash(@TempDir Path ordner) throws Exception {
+        Files.createDirectories(ordner.resolve("config/chatfilter.yml"));
+        Files.writeString(Files.createDirectories(ordner.resolve(TextEmpfaenger.SYNC_ORDNER)).resolve("general.yml"),
+                "chatfilter: {}");
+        assertTrue(BridgeDateien.chatfilterStand(ordner.toFile(), null).isEmpty());
     }
 
     @Test

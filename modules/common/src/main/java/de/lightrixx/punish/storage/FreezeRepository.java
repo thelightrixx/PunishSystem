@@ -42,25 +42,19 @@ public final class FreezeRepository {
     private volatile Map<StrafSchluessel, FreezeRecord> freezes = new ConcurrentHashMap<>();
 
     private volatile ConcurrentHashMap<String, Object> rohQuarantaene = new ConcurrentHashMap<>();
-    private final File datei;
-    private final YamlSpeicher yamlSpeicher;
+    private final Speicherziel<YamlSpeicher, SqlZugang> speicherziel;
     private final IoExecutor ioExecutor;
-    private final MysqlVerbindung mysql;
     private volatile StrafAliase aliase = new StrafAliase();
 
     public FreezeRepository(File datenOrdner, YamlSpeicher yamlSpeicher, IoExecutor ioExecutor) {
         Objects.requireNonNull(datenOrdner, "Der Datenordner darf nicht null sein.");
-        this.yamlSpeicher = Objects.requireNonNull(yamlSpeicher, "Das YAML-Werkzeug darf nicht null sein.");
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.datei = new File(datenOrdner, DATEI_NAME);
-        this.mysql = null;
+        this.speicherziel = new Speicherziel<>(new File(datenOrdner, DATEI_NAME), yamlSpeicher);
     }
 
     public FreezeRepository(MysqlVerbindung mysql, IoExecutor ioExecutor) {
-        this.mysql = Objects.requireNonNull(mysql, "Die MySQL-Verbindung darf nicht null sein.");
+        this.speicherziel = new Speicherziel<>(mysql::verbindung);
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.datei = null;
-        this.yamlSpeicher = null;
     }
 
 
@@ -75,7 +69,7 @@ public final class FreezeRepository {
     public <T> T dauerhaft(Supplier<T> arbeit) {
         return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
             SpeicherTransaktion.sichereArbeitskarte(this, freezes, (vorher, geaendert) -> {
-            if (mysql == null) {
+            if (!istMysql()) {
                 speichern();
             } else {
                 for (var key : geaendert) {
@@ -90,7 +84,7 @@ public final class FreezeRepository {
     }
 
     public boolean istMysql() {
-        return mysql != null;
+        return speicherziel.istMysql();
     }
 
     public void laden() {
@@ -103,14 +97,14 @@ public final class FreezeRepository {
         } catch (RuntimeException e) {
             LOG.debug("Idle-Wait vor Freeze-Reload übersprungen.", e);
         }
-        if (mysql != null) {
+        if (istMysql()) {
             ladeAusMysql();
             return;
         }
         StoreLock.LOCK.writeLock().lock();
         try {
             int alteGroesse = bestand().size();
-            YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
+            YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(speicherziel.yaml(), speicherziel.pfad());
             Map<String, Object> daten = ladeStatus.daten();
             ConcurrentHashMap<StrafSchluessel, FreezeRecord> tmp = new ConcurrentHashMap<>();
             ConcurrentHashMap<String, Object> tmpRoh = new ConcurrentHashMap<>();
@@ -256,7 +250,7 @@ public final class FreezeRepository {
                 }
             }
             if (entfernt > 0) {
-                if (mysql != null) {
+                if (istMysql()) {
                     final List<StrafSchluessel> keys = List.copyOf(abgelaufen.keySet());
                     abgelaufen.values().forEach(alt -> sichereRevision(alt, alt));
                     ioExecutor.ausfuehren(() -> loescheBatchNachMysql(keys));
@@ -288,7 +282,7 @@ public final class FreezeRepository {
             }
             var vorher = bestand().put(StrafSchluessel.von(freeze.spielerUuid(), freeze.scope()), freeze);
             sichereRevision(freeze, vorher);
-            if (mysql != null) {
+            if (istMysql()) {
                 final FreezeRecord snapshot = freeze;
                 ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
             } else {
@@ -310,7 +304,7 @@ public final class FreezeRepository {
         try {
             FreezeRecord entfernt = bestand().remove(StrafSchluessel.von(spielerUuid, scope));
             if (entfernt != null) {
-                if (mysql != null) {
+                if (istMysql()) {
                     sichereRevision(entfernt, entfernt);
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(spielerUuid, scope));
                 } else {
@@ -336,7 +330,7 @@ public final class FreezeRepository {
             StrafSchluessel key = StrafSchluessel.von(spielerUuid, scope);
             FreezeRecord bestehend = bestand().get(key);
             if (bestehend != null && bedingung.test(bestehend) && bestand().remove(key, bestehend)) {
-                if (mysql != null) {
+                if (istMysql()) {
                     sichereRevision(bestehend, bestehend);
                     ioExecutor.ausfuehren(() -> loescheZeileNachMysql(spielerUuid, scope));
                 } else {
@@ -427,7 +421,7 @@ public final class FreezeRepository {
             FreezeRecord bestehend = bestand().get(key);
             if (bestehend != null && bedingung.test(bestehend)
                     && bestand().replace(key, bestehend, neu)) {
-                if (mysql != null) {
+                if (istMysql()) {
                     sichereRevision(bestehend, bestehend);
                     final FreezeRecord snapshot = neu;
                     ioExecutor.ausfuehren(() -> upsertZeileNachMysql(snapshot));
@@ -448,19 +442,20 @@ public final class FreezeRepository {
 
     private void speichern() {
         Collection<FreezeRecord> snapshot = List.copyOf(bestand().values());
-        if (mysql != null) {
+        if (istMysql()) {
             List<FreezeRecord> kopie = List.copyOf(snapshot);
             ioExecutor.ausfuehren(() -> speichereNachMysql(kopie));
             return;
         }
         Map<String, Object> rohSnapshot = new HashMap<>(rohQuarantaene);
         Map<String, Object> root = konfigurationErstellen(snapshot, rohSnapshot);
-        ioExecutor.ausfuehrenMitSchluessel(datei.getName(), () -> yamlSpeicher.speichern(root, datei));
+        ioExecutor.ausfuehrenMitSchluessel(speicherziel.pfad().getName(),
+                () -> speicherziel.yaml().speichern(root, speicherziel.pfad()));
     }
 
     public int migrationImport(Collection<FreezeRecord> alle) {
         Objects.requireNonNull(alle, "Die Freeze-Liste darf nicht null sein.");
-        if (mysql == null) {
+        if (!istMysql()) {
             throw new IllegalStateException("Migration nur im MySQL-Modus möglich.");
         }
         StoreLock.LOCK.writeLock().lock();
@@ -482,8 +477,8 @@ public final class FreezeRepository {
     }
 
     private void sichereRevision(FreezeRecord ziel, FreezeRecord erwartet) {
-        if (mysql != null) {
-            ioExecutor.ausfuehren(() -> aliase.pruefeRevision(mysql, MysqlSchema.T_FREEZES, "uuid",
+        if (istMysql()) {
+            ioExecutor.ausfuehren(() -> aliase.pruefeRevision(speicherziel.mysql(), MysqlSchema.T_FREEZES, "uuid",
                     ziel.spielerUuid().toString(), ziel.scope().speicherwert(), erwartet, FreezeRepository::zeileLesen));
         }
     }
@@ -491,7 +486,7 @@ public final class FreezeRepository {
     private void ladeAusMysql() {
         StoreLock.LOCK.writeLock().lock();
         try {
-            var neu = StrafMysql.spieler(mysql, "SELECT uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am"
+            var neu = StrafMysql.spieler(speicherziel.mysql(), "SELECT uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am"
                     + " FROM " + MysqlSchema.T_FREEZES, "Freezes",
                     FreezeRepository::zeileLesen, freeze -> StrafSchluessel.von(freeze.spielerUuid(), freeze.scope()));
             aliase = neu.aliase();
@@ -503,7 +498,7 @@ public final class FreezeRepository {
     }
 
     private void speichereNachMysql(Collection<FreezeRecord> snapshot) {
-        StrafMysql.schreiben(mysql, "Freezes konnten nicht nach MySQL geschrieben werden.", verbindung -> {
+        StrafMysql.schreiben(speicherziel.mysql(), "Freezes konnten nicht nach MySQL geschrieben werden.", verbindung -> {
             try (Statement loeschen = verbindung.createStatement()) {
                 loeschen.execute("DELETE FROM " + MysqlSchema.T_FREEZES);
             }
@@ -531,7 +526,7 @@ public final class FreezeRepository {
 
     void upsertZeileNachMysql(FreezeRecord eintrag) {
         Objects.requireNonNull(eintrag, "Der Freeze darf nicht null sein.");
-        try (Connection verbindung = mysql.verbindung();
+        try (Connection verbindung = speicherziel.mysql().verbindung();
                 PreparedStatement upsert = verbindung.prepareStatement(
                         "INSERT INTO " + MysqlSchema.T_FREEZES
                                 + " (uuid, scope, spieler_name, grund, ausfuehrer, erstellt_am, ablauf_am)"
@@ -556,7 +551,7 @@ public final class FreezeRepository {
     void loescheZeileNachMysql(UUID spielerUuid, ServerScope scope) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
-        try (Connection verbindung = mysql.verbindung();
+        try (Connection verbindung = speicherziel.mysql().verbindung();
                 PreparedStatement loeschen = verbindung.prepareStatement(
                         "DELETE FROM " + MysqlSchema.T_FREEZES + " WHERE uuid = ? AND scope = ?")) {
             aliase.binde(loeschen, spielerUuid.toString(), scope.speicherwert());
@@ -568,7 +563,7 @@ public final class FreezeRepository {
     }
 
     void loescheBatchNachMysql(Collection<StrafSchluessel> keys) {
-        StrafMysql.loescheSpieler(mysql, MysqlSchema.T_FREEZES, aliase, keys);
+        StrafMysql.loescheSpieler(speicherziel.mysql(), MysqlSchema.T_FREEZES, aliase, keys);
     }
 
     private static FreezeRecord zeileLesen(ResultSet ergebnis) throws SQLException {

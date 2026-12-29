@@ -33,9 +33,29 @@ class ChatfilterKonfigurationTest {
 
     private void schreibeConfig(String inhalt) throws Exception {
         File configOrdner = new File(datenOrdner, "config");
-        configOrdner.mkdirs();
+        Files.createDirectories(configOrdner.toPath());
         Files.writeString(new File(configOrdner, "chatfilter.yml").toPath(), inhalt,
                 StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void schalterSpeicherungLaesstFremdeTemporaerdateiUndAndereOptionenUnberuehrt() throws Exception {
+        schreibeConfig("chatfilter:\n  laufzeit-filter: false\n  max-zeichen: 333\n");
+        var fremd = Files.writeString(datenOrdner.toPath().resolve("config/chatfilter.yml.tmp"), "bestehend");
+        assertTrue(konfiguration.speichereLaufzeitSchalter(null, true));
+        konfiguration.laden();
+        assertNull(konfiguration.leseLaufzeitFilter());
+        assertEquals(true, konfiguration.leseLaufzeitKi());
+        assertEquals(333, konfiguration.maxZeichen());
+        assertEquals("bestehend", Files.readString(fremd));
+    }
+
+    @Test
+    void blockierterDatenordnerGiltAlsLadefehler() throws Exception {
+        var blocker = Files.writeString(datenOrdner.toPath().resolve("chatfilter"), "bestehend");
+        konfiguration.laden();
+        assertTrue(konfiguration.hatLadeFehler());
+        assertEquals("bestehend", Files.readString(blocker));
     }
 
     @Test
@@ -152,7 +172,7 @@ class ChatfilterKonfigurationTest {
     void vorhandeneWortliste_wirdNichtUeberschrieben() throws Exception {
         schreibeConfig("chatfilter:\n  aktiv: true\n");
         File ordner = new File(datenOrdner, "chatfilter");
-        ordner.mkdirs();
+        Files.createDirectories(ordner.toPath());
         File vorhanden = new File(ordner, "wortliste.txt");
         Files.writeString(vorhanden.toPath(), "eigen\n", StandardCharsets.UTF_8);
         konfiguration.laden();
@@ -161,7 +181,7 @@ class ChatfilterKonfigurationTest {
 
     private void schreibeProxySync(String inhalt) throws Exception {
         File syncOrdner = new File(datenOrdner, "config-sync");
-        syncOrdner.mkdirs();
+        Files.createDirectories(syncOrdner.toPath());
         Files.writeString(new File(syncOrdner, "general.yml").toPath(), inhalt,
                 StandardCharsets.UTF_8);
     }

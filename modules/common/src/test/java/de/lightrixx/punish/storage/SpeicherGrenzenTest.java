@@ -23,7 +23,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 class SpeicherGrenzenTest {
@@ -67,7 +66,11 @@ class SpeicherGrenzenTest {
         when(sql.executeQuery(anyString())).thenReturn(zeilen);
         when(zeilen.next()).thenReturn(true, false);
         when(zeilen.getString("typ")).thenThrow(new SQLException("Verbindung unterbrochen"));
-        assertThrows(IllegalStateException.class, () -> new HistoryRepository(mysql, io).laden());
+        var repository = new HistoryRepository(mysql, io);
+        assertThrows(IllegalStateException.class, repository::laden);
+        verify(zeilen).close();
+        verify(sql).close();
+        verify(verbindung).close();
     }
 
     @Test

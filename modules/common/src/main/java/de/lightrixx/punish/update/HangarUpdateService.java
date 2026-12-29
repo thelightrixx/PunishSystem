@@ -67,8 +67,7 @@ public final class HangarUpdateService {
     public HangarUpdateService(String autor, String slug, String channel, HttpAbruf http) {
         this.autor = requireText(autor, "autor");
         this.slug = requireText(slug, "slug");
-        String kanal = channel == null || channel.isBlank() ? "Release" : channel.trim();
-        this.channel = kanal;
+        this.channel = channel == null || channel.isBlank() ? "Release" : channel.trim();
         this.http = Objects.requireNonNull(http, "Der HTTP-Abruf darf nicht null sein.");
     }
 
@@ -270,7 +269,6 @@ public final class HangarUpdateService {
         return treffer;
     }
 
-    static final String ERLAUBTER_DOWNLOAD_HOST = "hangar.papermc.io";
     static final java.util.Set<String> ERLAUBTE_DOWNLOAD_HOSTS =
             java.util.Set.of("hangar.papermc.io", "hangarcdn.papermc.io", "api.github.com",
                     "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com");
@@ -281,7 +279,7 @@ public final class HangarUpdateService {
         }
         if (!"https".equalsIgnoreCase(ziel.getScheme())) {
             throw new IllegalArgumentException("Nur https erlaubt (Redirect-Ziel: "
-                    + String.valueOf(ziel.getScheme()) + ").");
+                    + ziel.getScheme() + ").");
         }
         if (ziel.getUserInfo() != null || (ziel.getPort() != -1 && ziel.getPort() != 443)) {
             throw new IllegalArgumentException("Download-Ziel mit Benutzerdaten oder fremdem Port blockiert.");

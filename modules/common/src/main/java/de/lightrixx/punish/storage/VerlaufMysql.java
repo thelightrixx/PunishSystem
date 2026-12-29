@@ -25,10 +25,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 final class VerlaufMysql {
     private static final Logger LOG = LoggerFactory.getLogger(VerlaufMysql.class);
-    private final MysqlVerbindung mysql;
+    private final SqlZugang mysql;
 
     VerlaufMysql(MysqlVerbindung mysql) {
-        this.mysql = mysql;
+        this.mysql = mysql::verbindung;
     }
 
     Map<UUID, List<HistoryEntry>> archivEintraege() {

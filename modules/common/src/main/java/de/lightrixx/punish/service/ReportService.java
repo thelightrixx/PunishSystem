@@ -439,34 +439,38 @@ public final class ReportService {
         return halter == null || halter.isBlank() || halter.equals(bearbeiter);
     }
 
+    private static Map<String, String> abschlussPlatzhalter(ReportRecord record, String bearbeiter, String grund) {
+        Map<String, String> platzhalter = new HashMap<>();
+        platzhalter.put("spieler", record.zielName());
+        platzhalter.put("reporter", record.reporterName());
+        platzhalter.put("ausfuehrer", bearbeiter);
+        platzhalter.put("bearbeiter", bearbeiter);
+        platzhalter.put("grund", grund == null ? "" : grund.trim());
+        platzhalter.put("id", String.valueOf(record.id()));
+        platzhalter.put("status", record.status().name());
+        platzhalter.put("server", record.server());
+        return platzhalter;
+    }
+
     private void nachSchliessen(ReportRecord record, long id, String bearbeiter, String grund,
                                 boolean silent) {
-            meldeAenderung(record, silent);
-            Map<String, String> platzhalter = new HashMap<>();
-            platzhalter.put("spieler", record.zielName());
-            platzhalter.put("reporter", record.reporterName());
-            platzhalter.put("ausfuehrer", bearbeiter);
-            platzhalter.put("bearbeiter", bearbeiter);
-            platzhalter.put("grund", grund == null ? "" : grund.trim());
-            platzhalter.put("id", String.valueOf(record.id()));
-            platzhalter.put("status", record.status().name());
-            platzhalter.put("server", record.server());
-            if (historyService != null) {
-                try {
-                    historyService.hinzufuegen(HistoryType.REPORT_CLOSE, bearbeiter,
-                            record.zielUuid(), record.zielName(),
-                            record.status().name() + (grund == null || grund.isBlank()
-                                    ? "" : ": " + grund.trim()), null, silent);
-                } catch (Exception e) {
-                    LOG.warn("Report-Close-History für {} konnte nicht geschrieben werden.", id, e);
-                }
+        meldeAenderung(record, silent);
+        if (historyService != null) {
+            try {
+                historyService.hinzufuegen(HistoryType.REPORT_CLOSE, bearbeiter,
+                        record.zielUuid(), record.zielName(),
+                        record.status().name() + (grund == null || grund.isBlank()
+                                ? "" : ": " + grund.trim()), null, silent);
+            } catch (Exception e) {
+                LOG.warn("Report-Close-History für {} konnte nicht geschrieben werden.", id, e);
             }
-            broadcasten(MessageKeys.BROADCAST_REPORT_CLOSE, platzhalter, silent);
-            if (logWriter != null) {
-                logWriter.schreiben(HistoryType.REPORT_CLOSE, bearbeiter, record.zielName(),
-                        "ID: " + id + ", Status: " + record.status().name());
-            }
-            reporterInformieren(record, bearbeiter, grund);
+        }
+        broadcasten(MessageKeys.BROADCAST_REPORT_CLOSE, abschlussPlatzhalter(record, bearbeiter, grund), silent);
+        if (logWriter != null) {
+            logWriter.schreiben(HistoryType.REPORT_CLOSE, bearbeiter, record.zielName(),
+                    "ID: " + id + ", Status: " + record.status().name());
+        }
+        reporterInformieren(record, bearbeiter, grund);
     }
 
     public Optional<ReportRecord> entfernen(long id, String bearbeiter) {
@@ -515,24 +519,7 @@ public final class ReportService {
             return;
         }
         try {
-            Map<String, String> platzhalter = Map.of("max", "256");
-            Runnable senden = () -> {
-                try {
-                    messageService.anSpieler(reporterUuid, MessageKeys.GRUND_GEKUERZT,
-                            platzhalter, verzeichnis);
-                } catch (Exception e) {
-                    LOG.debug("Kürzungs-Hinweis an Reporter {} konnte nicht gesendet werden.",
-                            reporterUuid, e);
-                }
-            };
-            if (!verzeichnis.darfDirektAusfuehren()) {
-                if (taskScheduler == null) {
-                    return;
-                }
-                taskScheduler.aufgabe(senden);
-                return;
-            }
-            senden.run();
+            sendeReporterNachricht(reporterUuid, MessageKeys.GRUND_GEKUERZT, Map.of("max", "256"));
         } catch (Exception e) {
             LOG.debug("Kürzungs-Hinweis konnte nicht gesendet werden.", e);
         }
@@ -563,25 +550,25 @@ public final class ReportService {
                 "bearbeiter", bearbeiter == null ? "Konsole" : bearbeiter,
                 "grund", grund == null ? "" : grund.trim(),
                 "status", record.status().name());
-        Runnable senden = () -> {
-            try {
-                messageService.anSpieler(record.reporterUuid(), MessageKeys.REPORT_BEARBEITET,
-                        platzhalter, verzeichnis);
-            } catch (Exception e) {
-                LOG.debug("Reporter-Info für {} konnte nicht gesendet werden.", record.reporterUuid(), e);
-            }
-        };
         try {
-            if (!verzeichnis.darfDirektAusfuehren()) {
-                if (taskScheduler == null) {
-                    return;
-                }
-                taskScheduler.aufgabe(senden);
-                return;
-            }
-            senden.run();
+            sendeReporterNachricht(record.reporterUuid(), MessageKeys.REPORT_BEARBEITET, platzhalter);
         } catch (IllegalStateException e) {
             LOG.debug("Reporter-Info nach Shutdown verworfen für {}", record.reporterUuid());
+        }
+    }
+
+    private void sendeReporterNachricht(UUID reporter, String schluessel, Map<String, String> platzhalter) {
+        Runnable senden = () -> {
+            try {
+                messageService.anSpieler(reporter, schluessel, platzhalter, verzeichnis);
+            } catch (Exception e) {
+                LOG.debug("Reporter-Nachricht '{}' an {} konnte nicht gesendet werden.", schluessel, reporter, e);
+            }
+        };
+        if (verzeichnis.darfDirektAusfuehren()) {
+            senden.run();
+        } else if (taskScheduler != null) {
+            taskScheduler.aufgabe(senden);
         }
     }
 }

@@ -38,19 +38,21 @@ final class BridgeDateien {
     }
 
     private static void leseInStand(java.util.Map<String, byte[]> stand, java.io.File datei,
-                                    String schluessel) {
-        try {
-            if (datei != null && datei.isFile() && datei.length() > 0) {
-                if (datei.length() > STAND_STREAMING_AB_BYTES) {
-                    String hash = de.lightrixx.punish.chatfilter.TextHash.sha256DateiHex(
-                            datei.toPath());
-                    stand.put(schluessel, hash.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                } else {
-                    stand.put(schluessel, java.nio.file.Files.readAllBytes(datei.toPath()));
-                }
-            }
-        } catch (Exception e) {
-            LOG.debug("Chatfilter-Datei {} konnte nicht gelesen werden.", schluessel, e);
+                                    String schluessel) throws java.io.IOException {
+        var pfad = datei.toPath();
+        if (java.nio.file.Files.notExists(pfad)) {
+            return;
+        }
+        // Ein unvollständiger Hash darf den nächsten Reload nicht verhindern.
+        if (!java.nio.file.Files.isRegularFile(pfad)) {
+            throw new java.io.IOException("Keine lesbare Chatfilter-Datei: " + pfad);
+        }
+        long groesse = java.nio.file.Files.size(pfad);
+        if (groesse > STAND_STREAMING_AB_BYTES) {
+            String hash = de.lightrixx.punish.chatfilter.TextHash.sha256DateiHex(pfad);
+            stand.put(schluessel, hash.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } else if (groesse > 0) {
+            stand.put(schluessel, java.nio.file.Files.readAllBytes(pfad));
         }
     }
 
@@ -58,7 +60,7 @@ final class BridgeDateien {
             de.lightrixx.punish.bridge.chatfilter.ChatfilterKonfiguration cfConfig, String name) {
         try {
             java.io.File datei = cfConfig.dateiAufloesen(name);
-            if (datei == null || !datei.isFile()) {
+            if (!datei.isFile()) {
                 return "";
             }
             return de.lightrixx.punish.chatfilter.TextHash.sha256DateiHex(datei.toPath());
@@ -77,7 +79,9 @@ final class BridgeDateien {
             }
             java.nio.ByteBuffer puffer = java.nio.ByteBuffer.allocate(1);
             kanal.position(groesse - 1);
-            kanal.read(puffer);
+            if (kanal.read(puffer) != 1) {
+                throw new java.io.IOException("Letztes Zeichen der Wortliste nicht lesbar: " + pfad);
+            }
             byte letztes = puffer.array()[0];
             return letztes != '\n' && letztes != '\r';
         }
@@ -103,7 +107,7 @@ final class BridgeDateien {
     static void fuegeWortHinzu(File datei, String wort) throws java.io.IOException {
         var eltern = datei.getParentFile();
         if (eltern != null) {
-            eltern.mkdirs();
+            java.nio.file.Files.createDirectories(eltern.toPath());
         }
         java.nio.file.Path pfad = datei.toPath();
         if (java.nio.file.Files.exists(pfad) && fehltZeilenumbruch(pfad)) {

@@ -108,8 +108,8 @@ public final class BridgeKonfiguration implements Konfiguration {
         }
         try {
             File eltern = ziel.getParentFile();
-            if (eltern != null && !eltern.exists()) {
-                eltern.mkdirs();
+            if (eltern != null) {
+                java.nio.file.Files.createDirectories(eltern.toPath());
             }
             plugin.saveResource(Objects.requireNonNull(resourcePfad, "resourcePfad"), false);
         } catch (Exception e) {
@@ -161,18 +161,15 @@ public final class BridgeKonfiguration implements Konfiguration {
         } else {
             LOG.info("Bridge-Servername: {}", name);
         }
-        if (verstoesseMaxPunkte() < 1) {
+        if (leseInt("verstoesse.max-punkte", 6) < 1) {
             LOG.warn("verstoesse.max-punkte < 1 ist ungültig, nutze 1 als Minimum (config/general.yml).");
         }
-        if (verstossStandardStufe() == null) {
-            LOG.warn("verstoesse.default-stufe ist ungültig, nutze medium (config/general.yml).");
-        }
+        verstossStandardStufe(); // Ungültige Standardstufe schon beim Laden melden.
         for (VerstossStufe stufe : VerstossStufe.values()) {
             String dauer = konfiguration.getString(
                     "verstoesse.stufen." + stufe.schluessel() + ".dauer", stufe.standardDauerText());
             try {
-                var geparst = new TimeParser().parsen(
-                        dauer == null ? "" : dauer.trim());
+                var geparst = new TimeParser().parsen(dauer.trim());
                 if (!(geparst instanceof de.lightrixx.punish.model.ParseResult.Geltzeit)) {
                     LOG.warn("verstoesse.stufen.{}.dauer '{}' ist ungültig (erlaubt: Dauer wie 30d, kein perm), "
                             + "nutze {} (config/general.yml).", stufe.schluessel(), dauer, stufe.standardDauerText());
@@ -209,7 +206,6 @@ public final class BridgeKonfiguration implements Konfiguration {
                         gewichte.put(gruppe, leseInt(gewichtAbschnitt, gruppe, 0));
                     } catch (Exception e) {
                         LOG.debug("Rang-Gewicht für '{}' konnte nicht gelesen werden.", gruppe, e);
-                        continue;
                     }
                 }
                 RangBuendel.ladenGewichte(gewichte);
@@ -219,7 +215,7 @@ public final class BridgeKonfiguration implements Konfiguration {
         }
         try {
             String config = zusammen.getString("config-version", "");
-            if (config != null && !config.isBlank()
+            if (!config.isBlank()
                     && Konfiguration.istDowngrade(config.trim())) {
                 LOG.warn("Downgrade-Warnung: config-version {} ist neuer als diese Jar ({}). Kein Abbruch.",
                         config.trim(), Konfiguration.AKTUELLE_CONFIG_VERSION);
@@ -303,7 +299,7 @@ public final class BridgeKonfiguration implements Konfiguration {
     }
 
     private void ladeDefaultInFallsFehlend(FileConfiguration zusammen, String resourcePfad) {
-        java.io.InputStream in = null;
+        java.io.InputStream in;
         try {
             in = plugin.getResource(Objects.requireNonNull(resourcePfad, "resourcePfad"));
         } catch (Exception e) {
@@ -363,11 +359,10 @@ public final class BridgeKonfiguration implements Konfiguration {
         }
         LOG.info("Migriere alte config.yml nach config/general.yml, messages.yml, screens.yml, broadcasts.yml, gui.yml ...");
         try {
-            if (!configOrdner.exists()) {
-                configOrdner.mkdirs();
-            }
-        } catch (Exception e) {
-            LOG.warn("Config-Ordner konnte nicht angelegt werden.", e);
+            java.nio.file.Files.createDirectories(configOrdner.toPath());
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Legacy-Migration abgebrochen, Config-Ordner nicht verfügbar: "
+                    + configOrdner, e);
         }
         schreibeTeilDatei(generalDatei, alt, GENERAL_KEYS);
         schreibeTeilDatei(messagesDatei, alt, List.of("messages"));
@@ -410,8 +405,8 @@ public final class BridgeKonfiguration implements Konfiguration {
             }
             if (!neu.getKeys(false).isEmpty()) {
                 File eltern = ziel.getParentFile();
-                if (eltern != null && !eltern.exists()) {
-                    eltern.mkdirs();
+                if (eltern != null) {
+                    java.nio.file.Files.createDirectories(eltern.toPath());
                 }
                 yamlUtil.speichern(neu, ziel);
             }
@@ -451,7 +446,7 @@ public final class BridgeKonfiguration implements Konfiguration {
             return STANDARD_NACHRICHT;
         }
         String wert = konfiguration.getString("messages." + schluessel, STANDARD_NACHRICHT);
-        if (wert == null || wert.isBlank()) {
+        if (wert.isBlank()) {
             String eingebaut = eingebauteNachricht(schluessel);
             return eingebaut != null ? eingebaut : STANDARD_NACHRICHT;
         }
@@ -527,7 +522,7 @@ public final class BridgeKonfiguration implements Konfiguration {
         String roh = konfiguration.getString(
                 "verstoesse.stufen." + effektiv.schluessel() + ".dauer", effektiv.standardDauerText());
         try {
-            var geparst = new TimeParser().parsen(roh == null ? "" : roh.trim());
+            var geparst = new TimeParser().parsen(roh.trim());
             if (geparst instanceof ParseResult.Geltzeit(long millis) && millis > 0) {
                 return millis;
             }
@@ -618,7 +613,7 @@ public final class BridgeKonfiguration implements Konfiguration {
                     gedeckelt, max);
             return max;
         }
-        return Math.max(1L, gedeckelt);
+        return gedeckelt;
     }
 
     @Override
@@ -758,8 +753,7 @@ public final class BridgeKonfiguration implements Konfiguration {
 
     private String leseText(String pfad, String standard) {
         try {
-            String wert = konfiguration.getString(pfad, standard);
-            return wert == null ? standard : wert;
+            return konfiguration.getString(pfad, standard);
         } catch (Exception e) {
             LOG.trace("Config-Pfad {} konnte nicht gelesen werden.", pfad, e);
             return standard;
@@ -811,7 +805,7 @@ public final class BridgeKonfiguration implements Konfiguration {
     @Override
     public ZoneId anzeigeZone() {
         String roh = konfiguration.getString("anzeige-zone", "Europe/Berlin");
-        if (roh == null || roh.isBlank()) {
+        if (roh.isBlank()) {
             return ZoneId.of("Europe/Berlin");
         }
         try {
@@ -1038,7 +1032,7 @@ public final class BridgeKonfiguration implements Konfiguration {
     @Override
     public String broadcastNachricht(String typ) {
         String nachricht = konfiguration.getString("broadcasts." + typ + ".nachricht", "");
-        if (nachricht == null || nachricht.isBlank()) {
+        if (nachricht.isBlank()) {
             LOG.warn("Kein Broadcast-Text für Typ '{}' (unbekannt oder leer), nutze Fallback-Text.", typ);
             return "<gray>[<yellow>Broadcast<gray>] <white>%spieler% <gray>%grund%";
         }
@@ -1132,7 +1126,7 @@ public final class BridgeKonfiguration implements Konfiguration {
         } catch (Exception e) {
             return List.of();
         }
-        if (roh == null || roh.isEmpty()) {
+        if (roh.isEmpty()) {
             return List.of();
         }
         List<String> normiert = new ArrayList<>();

@@ -47,18 +47,17 @@ public final class KickIpCommand extends PunishCommand {
 
     @Override
     public void ausfuehren(BefehlsSender sender, String[] args) {
-        String[] rohArgs = args;
         ScopeParser.SilentErgebnis silentErgebnis = silentAusArgsOhneScope(sender, args);
         String[] roh = silentErgebnis.bereinigteArgs();
         boolean silent = silentErgebnis.silent();
-        if (roh.length < 1) {
+        if (roh.length == 0 || roh[0] == null) {
             messageService.senden(sender, MessageKeys.SPIELER_NICHT_ONLINE, Map.of("spieler", ""));
             return;
         }
         boolean bestaetigt = istBestaetigt(roh);
         String[] wirksam = ohneBestaetigung(roh);
         String eingabe = wirksam[0];
-        if (eingabe != null && eingabe.contains("/")) {
+        if (eingabe.contains("/")) {
             messageService.senden(sender, MessageKeys.IP_UNGUELTIG, Map.of("ip", eingabe));
             return;
         }
@@ -124,7 +123,7 @@ public final class KickIpCommand extends PunishCommand {
             messageService.senden(sender, MessageKeys.GESCHUETZT);
             return;
         }
-        if (!pruefeGeteilteIp(sender, "kick-ip", rohArgs, kanonisch, zielUuid, bestaetigt)) {
+        if (!pruefeGeteilteIp(sender, "kick-ip", args, kanonisch, zielUuid, bestaetigt)) {
             return;
         }
 
@@ -146,7 +145,7 @@ public final class KickIpCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         int position = args == null ? 0 : ohneBestaetigung(args).length;

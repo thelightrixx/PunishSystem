@@ -17,7 +17,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class StrafkatalogBefehlTest {
@@ -28,7 +27,7 @@ class StrafkatalogBefehlTest {
     WarnService warn;
     MuteService mute;
     StrafkatalogBefehl befehl;
-    UUID ziel = UUID.randomUUID();
+    private final UUID ziel = UUID.randomUUID();
 
     @BeforeEach
     void vorbereiten() {
@@ -76,7 +75,7 @@ class StrafkatalogBefehlTest {
         befehl.ausfuehren(sender, new String[]{"Spieler", "spam", "--global"});
         var nachrichten = ArgumentCaptor.forClass(Component.class);
         verify(sender, atLeastOnce()).nachricht(nachrichten.capture());
-        return nachrichten.getAllValues().stream().filter(c -> c.clickEvent() != null).map(c -> c.clickEvent().value())
+        return nachrichten.getAllValues().stream().filter(c -> c.clickEvent() != null).map(KlickBefehl::aus)
                 .reduce((a, b) -> b).orElseThrow(() -> new AssertionError(nachrichten.getAllValues())).split(" ")[2];
     }
 

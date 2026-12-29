@@ -1,7 +1,6 @@
 package de.lightrixx.punish.storage;
 
 import de.lightrixx.punish.model.ServerScope;
-import de.lightrixx.punish.storage.mysql.MysqlVerbindung;
 
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -37,9 +36,9 @@ final class StrafAliase {
 
     // Der Aufruf wird unmittelbar vor der Änderung in derselben SQL-Transaktion ausgeführt.
     // FOR UPDATE liest die aktuelle Zeile, auch wenn schon eine ältere Lesesicht besteht.
-    <T> void pruefeRevision(MysqlVerbindung mysql, String tabelle, String spalte, String ziel, String scope,
+    <T> void pruefeRevision(SqlZugang mysql, String tabelle, String spalte, String ziel, String scope,
                             T erwartet, Leser<T> leser) {
-        if (SpeicherTransaktion.mysql() == null) {
+        if (!SpeicherTransaktion.istAktiv()) {
             throw new IllegalStateException("Revisionsprüfung benötigt eine gemeinsame Speicheraktion.");
         }
         String sql = "SELECT * FROM " + tabelle + " WHERE " + spalte + " = ? AND scope = ? FOR UPDATE";
@@ -51,8 +50,6 @@ final class StrafAliase {
                     throw new IllegalStateException("Strafe wurde zwischenzeitlich geändert. Bestand neu laden.");
                 }
             }
-        } catch (IllegalStateException konflikt) {
-            throw konflikt;
         } catch (SQLException | IllegalArgumentException fehler) {
             throw new IllegalStateException("Revisionsprüfung in " + tabelle + " fehlgeschlagen.", fehler);
         }

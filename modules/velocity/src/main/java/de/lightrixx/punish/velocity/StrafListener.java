@@ -327,9 +327,6 @@ public final class StrafListener {
                         continue;
                     }
                     List<BanRecord> liste = banns.alleFuer(kandidat.uuid());
-                    if (liste == null || liste.isEmpty()) {
-                        continue;
-                    }
                     boolean aktiv = false;
                     for (BanRecord bann : liste) {
                         if (bann != null && bann.istAktiv(zeit)) {
@@ -596,10 +593,9 @@ public final class StrafListener {
                     return fallbackSperre();
                 }
             } else if (ipTimeout.isPresent()) {
-                String ipKopie = ip;
                 planer.aufgabeAsync(() -> {
                     try {
-                        ipTimeoutService.bereinigeAbgelaufeneFuerIp(ipKopie, "System");
+                        ipTimeoutService.bereinigeAbgelaufeneFuerIp(ip, "System");
                     } catch (RuntimeException e) {
                         logger.debug("Nachgelagerter IP-Timeout-Cleanup fehlgeschlagen.", e);
                     }

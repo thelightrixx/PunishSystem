@@ -21,14 +21,15 @@ class ZeitFormatThreadSafetyTest {
         ZoneId utc = ZoneId.of("UTC");
         long probe = 1700000000000L;
 
-        ExecutorService pool = Executors.newFixedThreadPool(8);
-        try {
+        ZoneId vorher = ZeitFormat.anzeigeZone();
+        try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
+            ZeitFormat.setAnzeigeZone(berlin);
             CountDownLatch start = new CountDownLatch(1);
             List<Future<String>> futures = new ArrayList<>();
             for (int i = 0; i < 200; i++) {
                 final int idx = i;
                 futures.add(pool.submit(() -> {
-                    start.await(5, TimeUnit.SECONDS);
+                    assertTrue(start.await(5, TimeUnit.SECONDS), "Teststart fehlt");
                     if (idx % 10 == 0) {
                         ZeitFormat.setAnzeigeZone(idx % 20 == 0 ? berlin : utc);
                     }
@@ -38,15 +39,11 @@ class ZeitFormatThreadSafetyTest {
             start.countDown();
             for (Future<String> f : futures) {
                 String ergebnis = f.get(10, TimeUnit.SECONDS);
-                assertNotNull(ergebnis);
-                assertNotEquals("unbekannt", ergebnis);
-
-                assertTrue(ergebnis.matches("\\d{2}\\.\\d{2}\\.\\d{4} \\d{2}:\\d{2}"),
-                        "Unerwartetes Format: " + ergebnis);
+                assertTrue("14.11.2023 23:13".equals(ergebnis) || "14.11.2023 22:13".equals(ergebnis),
+                        "Zeitpunkt muss zu Berlin oder UTC passen: " + ergebnis);
             }
         } finally {
-            pool.shutdownNow();
-            ZeitFormat.setAnzeigeZone(berlin);
+            ZeitFormat.setAnzeigeZone(vorher);
         }
     }
 

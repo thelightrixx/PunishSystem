@@ -218,7 +218,7 @@ public final class JarEmpfaenger {
                 return;
             } catch (IOException e) {
                 LOG.warn("Update {} bei Block {} abgebrochen.", meta.version(), block.index(), e);
-                fehler = verwerfe();
+                fehler = verwerfeAktivenTransfer();
             }
         }
         fehler.melde(false);
@@ -279,7 +279,7 @@ public final class JarEmpfaenger {
             if (aktiv == null || aktuell(aktiv.auftrag.bindung()) && jetzt - aktiv.frist < 0) {
                 return;
             }
-            abgelaufen = verwerfe();
+            abgelaufen = verwerfeAktivenTransfer();
         }
         LOG.warn("Update {} nach Sitzungsende oder wegen Inaktivität abgebrochen.", abgelaufen.meta().version());
         abgelaufen.melde(false);
@@ -305,9 +305,10 @@ public final class JarEmpfaenger {
     }
 
     private Auftrag verwerfe() {
-        if (aktiv == null) {
-            return null;
-        }
+        return aktiv == null ? null : verwerfeAktivenTransfer();
+    }
+
+    private Auftrag verwerfeAktivenTransfer() {
         Transfer transfer = abkoppeln();
         try {
             transfer.ausgabe.close();

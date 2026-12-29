@@ -47,7 +47,7 @@ public final class PunishExpansion extends PlaceholderExpansion {
 
     @Override
     public String onRequest(OfflinePlayer betrachter, @NotNull String params) {
-        if (params == null || params.isBlank()) {
+        if (params.isBlank()) {
             return null;
         }
         String key = params.trim().toLowerCase(java.util.Locale.ROOT);

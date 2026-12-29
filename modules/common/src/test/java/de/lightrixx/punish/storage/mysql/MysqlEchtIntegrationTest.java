@@ -44,6 +44,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,12 +69,12 @@ class MysqlEchtIntegrationTest {
     }
 
     @BeforeAll
-    static void vorbereiten() throws Exception {
+    static void vorbereiten() {
         String host = wert("punish.it.host", "127.0.0.1");
         String db = wert("punish.it.db", null);
         String user = wert("punish.it.user", null);
         String passwort = wert("punish.it.password", "");
-        konfiguration = new MysqlKonfiguration(host, zahl("punish.it.port", 3306), db, user, passwort, false, 5);
+        konfiguration = new MysqlKonfiguration(host, Integer.parseInt(wert("punish.it.port", "3306")), db, user, passwort, false, 5);
         mysql = MysqlVerbindung.oeffnen(konfiguration);
         io = new IoExecutor();
         MysqlSchema.initialisieren(mysql);
@@ -239,7 +240,7 @@ class MysqlEchtIntegrationTest {
         MysqlSchema.initialisieren(mysql);
         MysqlSchema.initialisieren(mysql);
         assertTrue(MysqlSchema.istLeer(mysql), "Frische Schema-Anlage ohne Strafen gilt als leer");
-        assertEquals("2", metaWert("schema_version"));
+        assertEquals("2", schemaVersion());
     }
 
     @Test
@@ -337,7 +338,7 @@ class MysqlEchtIntegrationTest {
 
     @Test
     @DisplayName("Alle Strafarten überstehen den echten MySQL-Rundlauf feldgenau")
-    void alleStrafartenRundlauf() throws Exception {
+    void alleStrafartenRundlauf() {
         long ablauf = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(1);
         UUID global = UUID.fromString("11111111-1111-4111-8111-111111111111");
         UUID server = UUID.fromString("22222222-2222-4222-8222-222222222222");
@@ -474,7 +475,7 @@ class MysqlEchtIntegrationTest {
 
     @Test
     @DisplayName("Repositories verweigern bei fehlendem CREATE-Recht den Start (fail-closed)")
-    void fehlendeDdlRechteVerweigernStart() throws Exception {
+    void fehlendeDdlRechteVerweigernStart() {
         String user = wert("punish.it.noddl.user", null);
         Assumptions.assumeTrue(user != null, "Kein Testbenutzer ohne DDL-Rechte konfiguriert.");
         MysqlKonfiguration ohneDdl = new MysqlKonfiguration(konfiguration.host(), konfiguration.port(),
@@ -542,9 +543,11 @@ class MysqlEchtIntegrationTest {
             start.countDown();
             links.join(30_000);
             rechts.join(30_000);
+            assertFalse(links.isAlive(), "Linke Instanz schreibt noch");
+            assertFalse(rechts.isAlive(), "Rechte Instanz schreibt noch");
             assertTrue(ioA.warteAufIdle(30, TimeUnit.SECONDS));
             assertTrue(ioB.warteAufIdle(30, TimeUnit.SECONDS));
-            assertEquals(null, fehler.get(), "Kein Schreibfehler erwartet");
+            assertNull(fehler.get(), "Kein Schreibfehler erwartet");
 
             BanRepository pruefung = new BanRepository(mysql, io);
             pruefung.laden();
@@ -576,7 +579,7 @@ class MysqlEchtIntegrationTest {
         MysqlSchema.initialisieren(mysql);
         MysqlSchema.initialisieren(mysql);
 
-        assertEquals("2", metaWert("schema_version"));
+        assertEquals("2", schemaVersion());
         try (Connection verbindung = mysql.verbindung(); Statement statement = verbindung.createStatement();
              ResultSet ergebnis = statement.executeQuery("SELECT ip, zuletzt_gesehen FROM "
                      + MysqlSchema.T_IP_HISTORIE + " ORDER BY ip")) {
@@ -596,7 +599,7 @@ class MysqlEchtIntegrationTest {
     private static void schreibe(BanRepository repository, List<UUID> ids, CountDownLatch start,
                                  AtomicReference<Throwable> fehler) {
         try {
-            start.await(10, TimeUnit.SECONDS);
+            assertTrue(start.await(10, TimeUnit.SECONDS), "Teststart fehlt");
             for (UUID id : ids) {
                 repository.bannenWennFrei(new BanRecord(id, "Spieler", "Grund", "Mod",
                         1_700_000_000_000L, null, false, ServerScope.global()));
@@ -629,7 +632,7 @@ class MysqlEchtIntegrationTest {
                     kill.execute("KILL " + id);
                 }
             }
-            assertTrue(ids.size() > 0, "Es müssen Pool-Verbindungen zum Trennen existieren");
+            assertFalse(ids.isEmpty(), "Es müssen Pool-Verbindungen zum Trennen existieren");
         }
     }
 
@@ -654,11 +657,11 @@ class MysqlEchtIntegrationTest {
         throw new IllegalStateException("Testdaten konnten nicht geleert werden.", letzter);
     }
 
-    private static String metaWert(String schluessel) {
+    private static String schemaVersion() {
         try (Connection c = mysql.verbindung();
              java.sql.PreparedStatement p = c.prepareStatement(
                      "SELECT wert FROM " + MysqlSchema.T_META + " WHERE schluessel = ?")) {
-            p.setString(1, schluessel);
+            p.setString(1, "schema_version");
             try (ResultSet r = p.executeQuery()) {
                 return r.next() ? r.getString(1) : null;
             }
@@ -673,10 +676,5 @@ class MysqlEchtIntegrationTest {
             wert = System.getenv(schluessel.replace('.', '_').toUpperCase(java.util.Locale.ROOT));
         }
         return wert == null || wert.isBlank() ? standard : wert;
-    }
-
-    private static int zahl(String schluessel, int standard) {
-        String wert = wert(schluessel, null);
-        return wert == null ? standard : Integer.parseInt(wert);
     }
 }

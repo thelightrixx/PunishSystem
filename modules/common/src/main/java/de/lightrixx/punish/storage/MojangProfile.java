@@ -108,13 +108,13 @@ final class MojangProfile {
 
     static final int MOJANG_ANTWORT_MAX_BYTES = 8192;
 
-    static String leseBegrenzt(InputStream in, int maxBytes) throws IOException {
+    static String leseBegrenzt(InputStream in) throws IOException {
         ByteArrayOutputStream ausgabe = new ByteArrayOutputStream();
         byte[] block = new byte[1024];
         int gelesen;
         while ((gelesen = in.read(block)) > 0) {
-            if (ausgabe.size() + gelesen > maxBytes) {
-                throw new IOException("Mojang-Antwort zu groß (> " + maxBytes + " Bytes).");
+            if (ausgabe.size() + gelesen > MOJANG_ANTWORT_MAX_BYTES) {
+                throw new IOException("Mojang-Antwort zu groß (> " + MOJANG_ANTWORT_MAX_BYTES + " Bytes).");
             }
             ausgabe.write(block, 0, gelesen);
         }
@@ -133,13 +133,9 @@ final class MojangProfile {
         if (stub != null) {
             mojangHttpVersuche.incrementAndGet();
             try {
-                Optional<UUID> ergebnis = stub.apply(login);
-                if (ergebnis != null) {
-                    mojangErfolg();
-                    return ergebnis;
-                }
+                Optional<UUID> ergebnis = java.util.Objects.requireNonNullElse(stub.apply(login), Optional.empty());
                 mojangErfolg();
-                return Optional.empty();
+                return ergebnis;
             } catch (RuntimeException e) {
                 mojangFehler(login, e);
                 return Optional.empty();
@@ -167,7 +163,7 @@ final class MojangProfile {
             }
             String body;
             try (InputStream in = verbindung.getInputStream()) {
-                body = leseBegrenzt(in, MOJANG_ANTWORT_MAX_BYTES);
+                body = leseBegrenzt(in);
             }
 
             Optional<UUID> profil = ausAntwort(body);

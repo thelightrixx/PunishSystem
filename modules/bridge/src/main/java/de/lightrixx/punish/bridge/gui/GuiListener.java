@@ -20,7 +20,7 @@ public final class GuiListener implements Listener {
         this.manager = Objects.requireNonNull(manager, "Der Manager darf nicht null sein.");
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void beiKlick(InventoryClickEvent event) {
         var inventar = event.getView().getTopInventory();
         if (!(inventar.getHolder() instanceof GuiMenues.GuiHolder holder)) {
@@ -37,7 +37,7 @@ public final class GuiListener implements Listener {
         manager.klickNaechsterTick(spieler, inventar, holder, event.getSlot());
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void beiZiehen(InventoryDragEvent event) {
         if (!(event.getView().getTopInventory().getHolder() instanceof GuiMenues.GuiHolder)) {
             return;
@@ -66,7 +66,7 @@ public final class GuiListener implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    @EventHandler(priority = EventPriority.LOWEST)
     public void beiChat(AsyncChatEvent event) {
         Player spieler = event.getPlayer();
         String klar;

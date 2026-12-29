@@ -172,7 +172,11 @@ public final class BanIpCommand extends PunishCommand {
     private Optional<IpZiel> ipZielAufloesen(BefehlsSender sender, String eingabe,
                                                String[] args, boolean bestaetigt) {
 
-        if (eingabe != null && eingabe.contains("/")) {
+        if (eingabe == null || eingabe.isBlank()) {
+            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", ""));
+            return Optional.empty();
+        }
+        if (eingabe.contains("/")) {
             messageService.senden(sender, MessageKeys.IP_UNGUELTIG, Map.of("ip", eingabe));
             return Optional.empty();
         }
@@ -187,7 +191,7 @@ public final class BanIpCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.GESCHUETZT);
                 return Optional.empty();
             }
-                if (!pruefeGeteilteIp(sender, "ban-ip", args, kanonischeIp, null, bestaetigt)) {
+            if (!pruefeGeteilteIp(sender, "ban-ip", args, kanonischeIp, null, bestaetigt)) {
                 return Optional.empty();
             }
             return Optional.of(new IpZiel(kanonischeIp, null));
@@ -229,7 +233,7 @@ public final class BanIpCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         int position = args == null ? 0 : ohneBestaetigung(args).length;
@@ -345,11 +349,7 @@ public final class BanIpCommand extends PunishCommand {
             return true;
         }
 
-        if (kanonischeIp.contains("/")) {
-            return true;
-        }
-
-        return false;
+        return kanonischeIp.contains("/");
     }
 
     private boolean istIpGeschuetzt(String kanonischeIp) {

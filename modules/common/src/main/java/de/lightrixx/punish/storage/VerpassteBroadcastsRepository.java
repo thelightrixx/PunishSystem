@@ -34,28 +34,22 @@ public final class VerpassteBroadcastsRepository {
     private volatile Map<UUID, Long> cursor = new ConcurrentHashMap<>();
     private final AtomicLong zaehler = new AtomicLong(0);
 
-    private final File datei;
-    private final YamlSpeicher yamlSpeicher;
+    private final Speicherziel<YamlSpeicher, SqlZugang> speicherziel;
     private final IoExecutor ioExecutor;
-    private final MysqlVerbindung mysql;
 
     public VerpassteBroadcastsRepository(File datenOrdner, YamlSpeicher yamlSpeicher, IoExecutor ioExecutor) {
         Objects.requireNonNull(datenOrdner, "Der Datenordner darf nicht null sein.");
-        this.yamlSpeicher = Objects.requireNonNull(yamlSpeicher, "Der YAML-Speicher darf nicht null sein.");
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.datei = new File(datenOrdner, DATEI_NAME);
-        this.mysql = null;
+        this.speicherziel = new Speicherziel<>(new File(datenOrdner, DATEI_NAME), yamlSpeicher);
     }
 
     public VerpassteBroadcastsRepository(MysqlVerbindung mysql, IoExecutor ioExecutor) {
-        this.mysql = Objects.requireNonNull(mysql, "Die MySQL-Verbindung darf nicht null sein.");
+        this.speicherziel = new Speicherziel<>(mysql::verbindung);
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.datei = null;
-        this.yamlSpeicher = null;
     }
 
     public boolean istMysql() {
-        return mysql != null;
+        return speicherziel.istMysql();
     }
 
     private Map<Long, VerpassteNachricht> bestand() {
@@ -69,7 +63,7 @@ public final class VerpassteBroadcastsRepository {
     private <T> T dauerhaft(java.util.function.Supplier<T> arbeit) {
         return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
             SpeicherTransaktion.sichereArbeitskarte(this, eintraege, (vorher, geaendert) -> {
-                if (mysql == null) {
+                if (!istMysql()) {
                     speichereAsync();
                 } else {
                     for (Long id : geaendert) {
@@ -80,7 +74,7 @@ public final class VerpassteBroadcastsRepository {
                 }
             }, neu -> eintraege = neu);
             SpeicherTransaktion.sichereArbeitskarte(cursor, cursor, (vorher, geaendert) -> {
-                if (mysql == null) {
+                if (!istMysql()) {
                     speichereAsync();
                 } else {
                     for (UUID uuid : geaendert) { stelleCursorWiederHer(uuid, vorher.get(uuid)); }
@@ -105,7 +99,7 @@ public final class VerpassteBroadcastsRepository {
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
-        if (mysql != null) {
+        if (istMysql()) {
             ioExecutor.ausfuehren(() -> speichereEintragNachMysql(eintrag));
         } else {
             speichereAsync();
@@ -115,7 +109,7 @@ public final class VerpassteBroadcastsRepository {
 
     public List<VerpassteNachricht> findeNach(long zeitstempel, int limit) {
         int cap = Math.min(Math.max(limit, 0), MAX_ABRUF);
-        if (cap <= 0) {
+        if (cap == 0) {
             return List.of();
         }
         List<VerpassteNachricht> ergebnis = new ArrayList<>(Math.min(cap, 256));
@@ -139,17 +133,15 @@ public final class VerpassteBroadcastsRepository {
     }
 
     public long cursorInitialisieren(UUID uuid, long offlineSeit) {
-        var vorhandenerStand = cursorFuer(uuid);
-        if (vorhandenerStand.isPresent()) {
-            return vorhandenerStand.get();
-        }
-        return dauerhaft(() -> {
-            long stand = cursorFuer(uuid).orElse(offlineSeit);
-            if (cursorFuer(uuid).isEmpty()) {
-                cursorSetzen(uuid, stand);
+        return cursorFuer(uuid).orElseGet(() -> dauerhaft(() -> {
+            // Zwischen dem ersten Lesen und dem Erwerb der Schreibsperre kann ein Login den Cursor setzen.
+            Long stand = cursorBestand().get(uuid);
+            if (stand != null) {
+                return stand;
             }
-            return stand;
-        });
+            cursorSetzen(uuid, offlineSeit);
+            return offlineSeit;
+        }));
     }
 
     public void cursorSetzen(UUID uuid, long zeitstempel) {
@@ -167,7 +159,7 @@ public final class VerpassteBroadcastsRepository {
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
-        if (mysql != null) {
+        if (istMysql()) {
             long stand = cursorBestand().getOrDefault(uuid, zeitstempel);
             ioExecutor.ausfuehren(() -> speichereCursorNachMysql(uuid, stand));
         } else {
@@ -192,9 +184,9 @@ public final class VerpassteBroadcastsRepository {
             var ids = bestand().values().stream().filter(n -> nurLive(n.typ())).map(VerpassteNachricht::id).toList();
             for (long id : ids) {
                 bestand().remove(id);
-                if (mysql != null) { ioExecutor.ausfuehren(() -> loescheEintragNachMysql(id)); }
+                if (istMysql()) { ioExecutor.ausfuehren(() -> loescheEintragNachMysql(id)); }
             }
-            if (mysql == null && !ids.isEmpty()) { speichereAsync(); }
+            if (!istMysql() && !ids.isEmpty()) { speichereAsync(); }
             return ids.size();
         });
     }
@@ -209,13 +201,13 @@ public final class VerpassteBroadcastsRepository {
             }
         }
         if (!opfer.isEmpty()) {
-            if (mysql != null) {
+            if (istMysql()) {
                 ioExecutor.ausfuehren(() -> loescheAelterAlsNachMysql(grenze));
             }
             for (Long id : opfer) {
                 bestand().remove(id);
             }
-            if (mysql == null) {
+            if (!istMysql()) {
                 speichereAsync();
             }
             SpeicherTransaktion.protokolliereErfolg(LOG, "Verpasste Broadcasts beschnitten: {} Einträge älter als {} entfernt.",
@@ -252,13 +244,13 @@ public final class VerpassteBroadcastsRepository {
         } catch (Exception e) {
             LOG.debug("Idle-Wait vor Missed-Reload übersprungen.", e);
         }
-        if (mysql != null) {
+        if (istMysql()) {
             ladeAusMysql();
             return;
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
+            YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(speicherziel.yaml(), speicherziel.pfad());
             if (ladeStatus.fehler()) {
                 LOG.error("missed_broadcasts.yml konnte nicht gelesen werden ({} Einträge im Memory) – "
                         + "halte den bisherigen Bestand (Fail-Closed).", bestand().size());
@@ -317,7 +309,7 @@ public final class VerpassteBroadcastsRepository {
             if (tmp.isEmpty() && tmpCursor.isEmpty() && (!bestand().isEmpty() || !cursorBestand().isEmpty())) {
                 LOG.error("Missed-Reload lieferte 0 Einträge bei {} im Memory – "
                         + "halte Memory (korrupte/leere Datei?), kein Wipe. Datei: {}",
-                        bestand().size(), datei.getAbsolutePath());
+                        bestand().size(), speicherziel.pfad().getAbsolutePath());
                 return;
             }
             bestand().clear();
@@ -335,7 +327,7 @@ public final class VerpassteBroadcastsRepository {
     public int migrationImport(List<VerpassteNachricht> alle, Map<UUID, Long> alleCursor) {
         Objects.requireNonNull(alle, "Die Nachrichten-Liste darf nicht null sein.");
         Objects.requireNonNull(alleCursor, "Die Cursor-Liste darf nicht null sein.");
-        if (mysql == null) {
+        if (!istMysql()) {
             throw new IllegalStateException("Migration nur im MySQL-Modus möglich.");
         }
         StoreLock.LOCK.writeLock().lock();
@@ -372,8 +364,8 @@ public final class VerpassteBroadcastsRepository {
     }
 
     private void speichereAsync() {
-        final File ziel = datei;
-        final YamlSpeicher speicher = yamlSpeicher;
+        final File ziel = speicherziel.pfad();
+        final YamlSpeicher speicher = speicherziel.yaml();
         // Den Stand erst im Schreibauftrag lesen: Ein später eingeplanter Auftrag
         // darf keinen älteren Schnappschuss über den neueren schreiben.
         ioExecutor.ausfuehrenMitSchluessel(ziel.getAbsolutePath(), () -> {
@@ -383,7 +375,7 @@ public final class VerpassteBroadcastsRepository {
     }
 
     private void loescheEintragNachMysql(long id) {
-        try (Connection verbindung = mysql.verbindung(); PreparedStatement loeschen = verbindung.prepareStatement(
+        try (Connection verbindung = speicherziel.mysql().verbindung(); PreparedStatement loeschen = verbindung.prepareStatement(
                 "DELETE FROM " + MysqlSchema.T_MISSED_BROADCASTS + " WHERE id = ?")) {
             loeschen.setLong(1, id);
             loeschen.executeUpdate();
@@ -394,7 +386,7 @@ public final class VerpassteBroadcastsRepository {
         String sql = stand == null ? "DELETE FROM " + MysqlSchema.T_MISSED_CURSOR + " WHERE uuid = ?"
                 : "INSERT INTO " + MysqlSchema.T_MISSED_CURSOR + " (uuid, zuletzt_nachgeholt) VALUES (?, ?)"
                 + " ON DUPLICATE KEY UPDATE zuletzt_nachgeholt = VALUES(zuletzt_nachgeholt)";
-        try (Connection verbindung = mysql.verbindung(); PreparedStatement statement = verbindung.prepareStatement(sql)) {
+        try (Connection verbindung = speicherziel.mysql().verbindung(); PreparedStatement statement = verbindung.prepareStatement(sql)) {
             statement.setString(1, uuid.toString());
             if (stand != null) { statement.setLong(2, stand); }
             statement.executeUpdate();
@@ -429,7 +421,7 @@ public final class VerpassteBroadcastsRepository {
     }
 
     private void speichereEintragNachMysql(VerpassteNachricht eintrag) {
-        try (Connection verbindung = mysql.verbindung();
+        try (Connection verbindung = speicherziel.mysql().verbindung();
              PreparedStatement einfuegen = verbindung.prepareStatement(
                      "INSERT INTO " + MysqlSchema.T_MISSED_BROADCASTS
                              + " (id, typ, text, zeitstempel) VALUES (?, ?, ?, ?)"
@@ -449,7 +441,7 @@ public final class VerpassteBroadcastsRepository {
     }
 
     private void speichereCursorNachMysql(UUID uuid, long stand) {
-        try (Connection verbindung = mysql.verbindung();
+        try (Connection verbindung = speicherziel.mysql().verbindung();
              PreparedStatement upsert = verbindung.prepareStatement(
                      "INSERT INTO " + MysqlSchema.T_MISSED_CURSOR
                              + " (uuid, zuletzt_nachgeholt) VALUES (?, ?)"
@@ -466,7 +458,7 @@ public final class VerpassteBroadcastsRepository {
     }
 
     private void loescheAelterAlsNachMysql(long grenze) {
-        try (Connection verbindung = mysql.verbindung();
+        try (Connection verbindung = speicherziel.mysql().verbindung();
              PreparedStatement loeschen = verbindung.prepareStatement(
                      "DELETE FROM " + MysqlSchema.T_MISSED_BROADCASTS + " WHERE zeitstempel < ?")) {
             loeschen.setLong(1, grenze);
@@ -481,7 +473,7 @@ public final class VerpassteBroadcastsRepository {
         Connection verbindung = null;
         boolean autoCommit = true;
         try {
-            verbindung = mysql.verbindung();
+            verbindung = speicherziel.mysql().verbindung();
             autoCommit = verbindung.getAutoCommit();
             verbindung.setAutoCommit(false);
             try (PreparedStatement einfuegen = verbindung.prepareStatement(
@@ -550,7 +542,7 @@ public final class VerpassteBroadcastsRepository {
             ConcurrentSkipListMap<Long, VerpassteNachricht> tmp = new ConcurrentSkipListMap<>();
             ConcurrentHashMap<UUID, Long> tmpCursor = new ConcurrentHashMap<>();
             long maximaleId = 0L;
-            try (Connection verbindung = mysql.verbindung();
+            try (Connection verbindung = speicherziel.mysql().verbindung();
                  Statement statement = verbindung.createStatement();
                  ResultSet ergebnis = statement.executeQuery(
                          "SELECT id, typ, text, zeitstempel FROM " + MysqlSchema.T_MISSED_BROADCASTS
@@ -575,7 +567,7 @@ public final class VerpassteBroadcastsRepository {
                 throw new IllegalStateException("Verpasste Broadcasts konnten nicht aus MySQL geladen werden – "
                         + "Start/Reload verweigert (Fail-Closed, kein leerer Bestand).", e);
             }
-            try (Connection verbindung = mysql.verbindung();
+            try (Connection verbindung = speicherziel.mysql().verbindung();
                  Statement statement = verbindung.createStatement();
                  ResultSet ergebnis = statement.executeQuery(
                          "SELECT uuid, zuletzt_nachgeholt FROM " + MysqlSchema.T_MISSED_CURSOR)) {

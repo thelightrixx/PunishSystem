@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -30,6 +31,18 @@ class LegacyMigrationVollstaendigTest {
         assertThrows(IllegalStateException.class, config::laden);
         assertTrue(Files.isRegularFile(legacy));
         assertEquals("messages: [\n", Files.readString(beschaedigt));
+    }
+
+    @Test
+    void blockierterConfigOrdnerErhaeltLegacyAuchOhneBekannteSchluessel() throws Exception {
+        var legacy = Files.writeString(temp.resolve("config.yml"), "eigen: Wert\n");
+        var blocker = Files.writeString(temp.resolve("config"), "blockiert");
+        var config = new VelocityKonfiguration(mock(ProxyServer.class), temp.toFile());
+
+        assertThrows(IllegalStateException.class, config::laden);
+
+        assertEquals("eigen: Wert\n", Files.readString(legacy));
+        assertEquals("blockiert", Files.readString(blocker));
     }
 
     @Test
@@ -94,8 +107,7 @@ class LegacyMigrationVollstaendigTest {
         Path general = daten.resolve("config/general.yml");
         assertTrue(Files.isRegularFile(general), "general.yml muss angelegt werden");
         Object geladen = new Yaml().load(Files.readString(general, StandardCharsets.UTF_8));
-        assertTrue(geladen instanceof Map);
-        Map<?, ?> karte = (Map<?, ?>) geladen;
+        Map<?, ?> karte = assertInstanceOf(Map.class, geladen);
         assertEquals(Map.of("ip-aufbewahrung-tage", 7), karte.get("datenschutz"));
         assertEquals(Map.of("vip", 50), karte.get("rang-gewicht"));
         assertEquals(Map.of("max-ban", "30d"), karte.get("limits"));

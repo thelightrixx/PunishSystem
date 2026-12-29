@@ -99,6 +99,6 @@ final class VelocityVpnBefehl extends PunishCommand {
             return List.of();
         }
         String anfang = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
-        return List.of("check", "status").stream().filter(wert -> wert.startsWith(anfang)).toList();
+        return java.util.stream.Stream.of("check", "status").filter(wert -> wert.startsWith(anfang)).toList();
     }
 }

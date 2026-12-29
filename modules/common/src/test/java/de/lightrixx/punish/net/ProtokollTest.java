@@ -37,18 +37,19 @@ class ProtokollTest {
         byte[] paket = Protokoll.hello("lobby");
         Protokoll.Paket gelesen = Protokoll.paket(paket);
         assertEquals(Protokoll.HELLO, gelesen.typ());
-        int version = gelesen.nutzdaten().readInt();
-        assertEquals(Integer.valueOf(Protokoll.VERSION), Integer.valueOf(version));
-        assertEquals("lobby", gelesen.nutzdaten().readUTF());
+        try (var in = gelesen.nutzdaten()) {
+            assertEquals(Protokoll.VERSION, in.readInt());
+            assertEquals("lobby", in.readUTF());
+        }
     }
 
     @Test
     void helloAckEnthaeltKanonischenNamen() throws Exception {
-        byte[] paket = Protokoll.helloAck(Integer.valueOf(Protokoll.VERSION), "Lobby");
+        byte[] paket = Protokoll.helloAck(Protokoll.VERSION, "Lobby");
         Protokoll.Paket gelesen = Protokoll.paket(paket);
         assertEquals(Protokoll.HELLO_ACK, gelesen.typ());
         Protokoll.HelloAck ack = Protokoll.leseHelloAckMitName(gelesen.nutzdaten());
-        assertEquals(Integer.valueOf(Protokoll.VERSION), Integer.valueOf(ack.proxyVersion()));
+        assertEquals(Protokoll.VERSION, ack.proxyVersion());
         assertEquals("Lobby", ack.kanonischerServerName());
     }
 
@@ -67,7 +68,7 @@ class ProtokollTest {
         assertEquals(Protokoll.VERSION, hello.protokollVersion());
         assertEquals("lobby", hello.serverName());
         assertEquals("v4.0-beta+011126-1853", hello.pluginVersion());
-        assertTrue(!hello.sessionId().isBlank(), "HELLO v7 enthält eine Session-ID");
+        assertFalse(hello.sessionId().isBlank(), "HELLO v7 enthält eine Session-ID");
         assertFalse(hello.vollSyncAngefordert());
     }
 
@@ -133,10 +134,12 @@ class ProtokollTest {
         assertEquals(Protokoll.MUTE_SYNC, gelesen.typ());
         List<Protokoll.MuteEintrag> liste = Protokoll.leseMuteSync(gelesen.nutzdaten());
         assertEquals(1, liste.size());
-        assertEquals(eintrag, liste.get(0));
-        assertEquals(1000L, liste.get(0).verbleibend(1000L));
-        assertEquals(1000L, liste.get(0).verbleibend(1000L));
-        assertEquals(0L, liste.get(0).verbleibend(9999L));
+        var mute = liste.getFirst();
+        assertEquals(eintrag, mute);
+        assertEquals(1000L, mute.verbleibend(1000L));
+        assertEquals(1L, mute.verbleibend(1999L));
+        assertEquals(0L, mute.verbleibend(2000L));
+        assertEquals(0L, mute.verbleibend(9999L));
     }
 
     @Test
@@ -291,11 +294,11 @@ class ProtokollTest {
         byte[] paket = Protokoll.guiAnfrage(anfrage);
         Protokoll.Paket gelesen = Protokoll.paket(paket);
         assertEquals(Protokoll.GUI_ANFRAGE, gelesen.typ());
-        Protokoll.GuiAnfrage zurück = Protokoll.leseGuiAnfrage(gelesen.nutzdaten());
-        assertEquals(42L, zurück.requestId());
-        assertEquals(absender, zurück.absenderUuid());
-        assertEquals("STATUS", zurück.typ());
-        assertEquals("Max", zurück.ziel());
+        Protokoll.GuiAnfrage geleseneAnfrage = Protokoll.leseGuiAnfrage(gelesen.nutzdaten());
+        assertEquals(42L, geleseneAnfrage.requestId());
+        assertEquals(absender, geleseneAnfrage.absenderUuid());
+        assertEquals("STATUS", geleseneAnfrage.typ());
+        assertEquals("Max", geleseneAnfrage.ziel());
 
         var zeilen = List.of(
                 new Protokoll.GuiZeile("MUTE", "Mute [global]", "Grund: Spam", "unmute Max", "Max"),
@@ -304,11 +307,11 @@ class ProtokollTest {
         byte[] paketAntwort = Protokoll.guiAntwort(antwort);
         Protokoll.Paket gelesenAntwort = Protokoll.paket(paketAntwort);
         assertEquals(Protokoll.GUI_ANTWORT, gelesenAntwort.typ());
-        Protokoll.GuiAntwort zurückAntwort = Protokoll.leseGuiAntwort(gelesenAntwort.nutzdaten());
-        assertEquals(42L, zurückAntwort.requestId());
-        assertTrue(zurückAntwort.erfolg());
-        assertEquals(2, zurückAntwort.eintraege().size());
-        assertEquals("unmute Max", zurückAntwort.eintraege().get(0).aktion());
+        Protokoll.GuiAntwort geleseneAntwort = Protokoll.leseGuiAntwort(gelesenAntwort.nutzdaten());
+        assertEquals(42L, geleseneAntwort.requestId());
+        assertTrue(geleseneAntwort.erfolg());
+        assertEquals(2, geleseneAntwort.eintraege().size());
+        assertEquals("unmute Max", geleseneAntwort.eintraege().getFirst().aktion());
     }
 
     @Test
@@ -347,9 +350,10 @@ class ProtokollTest {
         assertEquals(Protokoll.FREEZE_SYNC, gelesen.typ());
         List<Protokoll.FreezeEintrag> liste = Protokoll.leseFreezeSync(gelesen.nutzdaten());
         assertEquals(1, liste.size());
-        assertEquals(eintrag, liste.get(0));
-        assertTrue(liste.get(0).istAktiv(1000L));
-        assertFalse(liste.get(0).istAktiv(9999L));
+        var freeze = liste.getFirst();
+        assertEquals(eintrag, freeze);
+        assertTrue(freeze.istAktiv(1000L));
+        assertFalse(freeze.istAktiv(9999L));
     }
 
     @Test
@@ -361,10 +365,10 @@ class ProtokollTest {
                 out -> Protokoll.schreibeFreeze(out, eintrag));
         Protokoll.Paket gelesen = Protokoll.paket(paket);
         assertEquals(Protokoll.FREEZE_SETZEN, gelesen.typ());
-        Protokoll.FreezeEintrag zurück = Protokoll.leseFreeze(gelesen.nutzdaten());
-        assertEquals(eintrag, zurück);
-        assertTrue(zurück.istPermanent());
-        assertTrue(zurück.istAktiv(Long.MAX_VALUE - 1));
+        Protokoll.FreezeEintrag freeze = Protokoll.leseFreeze(gelesen.nutzdaten());
+        assertEquals(eintrag, freeze);
+        assertTrue(freeze.istPermanent());
+        assertTrue(freeze.istAktiv(Long.MAX_VALUE - 1));
     }
 
     @Test

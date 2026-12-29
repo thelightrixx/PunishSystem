@@ -91,7 +91,7 @@ class TunnelSequenzTest {
     void nichtHelloVorHelloVerworfen() throws Exception {
         BrueckenKanal kanal = kanal();
         RegisteredServer server = server("lobby");
-        var tunnel = TunnelTestHilfe.verbinde(kanal, server, SECRET);
+        TunnelTestHilfe.verbinde(kanal, server, SECRET);
         byte[] paket = Protokoll.befehlAusfuehren(null, "ban Notch 7d X");
         byte[] klar = kanal.eingehendPruefen(server, signiert(paket));
         assertNotNull(klar);
@@ -103,7 +103,7 @@ class TunnelSequenzTest {
     void helloReplayWirdAbgewiesen() throws Exception {
         BrueckenKanal kanal = kanal();
         RegisteredServer server = server("lobby");
-        var tunnel = TunnelTestHilfe.verbinde(kanal, server, SECRET);
+        TunnelTestHilfe.verbinde(kanal, server, SECRET);
         byte[] hello = Protokoll.hello("lobby", "1.0", "bridge");
         byte[] klar = kanal.eingehendPruefen(server, signiert(hello));
         assertNotNull(kanal.sequenzPruefen(server, klar));
@@ -148,7 +148,7 @@ class TunnelSequenzTest {
     void helloOeffnetTor() throws Exception {
         BrueckenKanal kanal = kanal();
         RegisteredServer server = server("lobby");
-        var tunnel = TunnelTestHilfe.verbinde(kanal, server, SECRET);
+        TunnelTestHilfe.verbinde(kanal, server, SECRET);
         byte[] hello = Protokoll.hello("lobby", "1.0", "bridge");
         byte[] klar = kanal.eingehendPruefen(server, signiert(hello));
         assertNotNull(kanal.sequenzPruefen(server, klar));
@@ -174,7 +174,7 @@ class TunnelSequenzTest {
         var fang = org.mockito.ArgumentCaptor.forClass(byte[].class);
         org.mockito.Mockito.verify(server, org.mockito.Mockito.atLeastOnce())
                 .sendPluginMessage(org.mockito.ArgumentMatchers.any(), fang.capture());
-        byte[] versand = fang.getAllValues().get(fang.getAllValues().size() - 1);
+        byte[] versand = fang.getAllValues().getLast();
         byte[] klar = TunnelSignatur.pruefenUndAbziehen(TunnelTestHilfe.innen(tunnel, versand),
                 TunnelSignatur.schluesselAus(SECRET,
                         TunnelSignatur.Richtung.PROXY_ZU_BRIDGE));
@@ -193,7 +193,7 @@ class TunnelSequenzTest {
         org.mockito.Mockito.verify(server, org.mockito.Mockito.atLeast(2))
                 .sendPluginMessage(org.mockito.ArgumentMatchers.any(), zweiterFang.capture());
         var alleVersande = zweiterFang.getAllValues();
-        byte[] zweiterVersand = alleVersande.get(alleVersande.size() - 1);
+        byte[] zweiterVersand = alleVersande.getLast();
         Protokoll.SequenzRahmen zweiterRahmen = Protokoll.entrahmeSequenz(
                 TunnelSignatur.pruefenUndAbziehen(TunnelTestHilfe.innen(tunnel, zweiterVersand),
                         TunnelSignatur.schluesselAus(SECRET,
@@ -207,7 +207,7 @@ class TunnelSequenzTest {
     void doppelterEmpfangAbgewiesen() throws Exception {
         BrueckenKanal kanal = kanal();
         RegisteredServer server = server("lobby");
-        var tunnel = TunnelTestHilfe.verbinde(kanal, server, SECRET);
+        TunnelTestHilfe.verbinde(kanal, server, SECRET);
         byte[] hello = Protokoll.hello("lobby", "1.0", "bridge");
         kanal.sequenzPruefen(server, kanal.eingehendPruefen(server, signiert(hello)));
         kanal.beantworteHello(server, "lobby", Protokoll.VERSION, "1.0", "bridge");
@@ -222,7 +222,7 @@ class TunnelSequenzTest {
     void normalerHelloRefreshDarfAlteSignierteBefehleNichtErneutFreigeben() throws Exception {
         var kanal = kanal();
         var server = server("lobby");
-        var tunnel = TunnelTestHilfe.verbinde(kanal, server, SECRET);
+        TunnelTestHilfe.verbinde(kanal, server, SECRET);
         var hello = Protokoll.hello("lobby", "v4.5.3", "bridge");
         assertNotNull(kanal.sequenzPruefen(server,
                 kanal.eingehendPruefen(server, signiert(Protokoll.rahmeMitSequenz(hello, 1)))));
@@ -243,7 +243,7 @@ class TunnelSequenzTest {
     void helloSetztSequenzZurueck() throws Exception {
         BrueckenKanal kanal = kanal();
         RegisteredServer server = server("lobby");
-        var tunnel = TunnelTestHilfe.verbinde(kanal, server, SECRET);
+        TunnelTestHilfe.verbinde(kanal, server, SECRET);
         byte[] hello = Protokoll.hello("lobby", "1.0", "bridge");
         kanal.sequenzPruefen(server, kanal.eingehendPruefen(server, signiert(hello)));
         kanal.beantworteHello(server, "lobby", Protokoll.VERSION, "1.0", "bridge");
@@ -294,7 +294,7 @@ class TunnelSequenzTest {
     void bridgeNeustartUmgehtDieVollSyncDrosselung(String name) throws Exception {
         var kanal = kanal();
         var server = server(name);
-        var tunnel = TunnelTestHilfe.verbinde(kanal, server, SECRET);
+        TunnelTestHilfe.verbinde(kanal, server, SECRET);
         long jetzt = System.currentTimeMillis();
         assertNotNull(kanal.sequenzPruefen(server, Protokoll.rahmeMitSequenz(
                 Protokoll.hello("lobby", "4.0", "bridge"), 1L)));
@@ -359,7 +359,8 @@ class TunnelSequenzTest {
                     int nr = nummer.incrementAndGet();
                     if (nr == 1) {
                         ersterVersand.countDown();
-                        zweiterVersand.await(200, java.util.concurrent.TimeUnit.MILLISECONDS);
+                        assertFalse(zweiterVersand.await(200, java.util.concurrent.TimeUnit.MILLISECONDS),
+                                "Der zweite Versand muss auf die erste Nachricht warten.");
                     }
                     byte[] klar = TunnelSignatur.pruefenUndAbziehen(TunnelTestHilfe.innen(tunnel, inv.getArgument(1)), schluessel);
                     reihenfolge.add(Protokoll.entrahmeSequenz(klar).sequenz());

@@ -8,6 +8,7 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -55,14 +56,15 @@ public final class ReportWeiterleitung implements CommandExecutor, TabCompleter,
         if (sender == null) {
             return false;
         }
-        if (permission == null || permission.isBlank()) {
+        if (permission.isBlank()) {
             return true;
         }
         return hat(sender, permission);
     }
 
     @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+    public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
+                             @NotNull String label, String @NotNull [] args) {
         fuehreAus(sender, args);
         return true;
     }
@@ -118,7 +120,7 @@ public final class ReportWeiterleitung implements CommandExecutor, TabCompleter,
                 return "?";
             }
             String name = sender.getName();
-            return name == null || name.isBlank() ? "?" : name;
+            return name.isBlank() ? "?" : name;
         } catch (Exception e) {
             return "?";
         }
@@ -126,19 +128,11 @@ public final class ReportWeiterleitung implements CommandExecutor, TabCompleter,
 
     @Override
     public String hinweisFuer(String vorschlag, String[] args) {
-        if ("reports".equalsIgnoreCase(zielBefehl)) {
-            if (vorschlag != null && vorschlag.trim().matches("\\d+")) {
-                return "Report-ID";
-            }
-            String k = de.lightrixx.punish.util.TabHinweis.kategorieTooltip(vorschlag);
-            if (k != null && !k.isBlank()) {
-                return k;
-            }
-            int position = args == null ? 0 : args.length;
-            return position <= 1 ? "Spieler" : "Grund";
+        if ("reports".equalsIgnoreCase(zielBefehl) && vorschlag != null && vorschlag.trim().matches("\\d+")) {
+            return "Report-ID";
         }
         String kategorie = de.lightrixx.punish.util.TabHinweis.kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         int position = args == null ? 0 : args.length;
@@ -146,7 +140,8 @@ public final class ReportWeiterleitung implements CommandExecutor, TabCompleter,
     }
 
     @Override
-    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+    public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
+                                      @NotNull String alias, String @NotNull [] args) {
         return vorschlaege(sender, args);
     }
 
@@ -160,75 +155,13 @@ public final class ReportWeiterleitung implements CommandExecutor, TabCompleter,
             if ("reports".equalsIgnoreCase(zielBefehl)) {
                 return filtere(REPORTS_UNTERBEFEHLE, prefix);
             }
-            return filtereOnlineSpieler(sender, prefix);
+            return SpielerVorschlaege.onlineNamen(sender, prefix);
         }
         if ("reports".equalsIgnoreCase(zielBefehl) && args.length == 2
                 && "list".equalsIgnoreCase(args[0])) {
             return filtere(List.of("offen", "alle"), args[1]);
         }
         return List.of();
-    }
-
-    private static final List<String> IGNORE_KNOTEN = List.of(
-            "punish.ignore.*",
-            "punish.ignore.ban",
-            "punish.ignore.mute",
-            "punish.ignore.timeout",
-            "punish.ignore.freeze",
-            "punish.ignore.kick",
-            "punish.ignore.warn",
-            "punish.ignore.verstoss",
-            "punish.ignore.note",
-            "punish.ignore.alts",
-            "punish.ignore.report");
-
-    static boolean istGeschuetzt(Player ziel) {
-        if (ziel == null) {
-            return true;
-        }
-        try {
-            for (String knoten : IGNORE_KNOTEN) {
-                try {
-                    if (ziel.hasPermission(knoten)) {
-                        return true;
-                    }
-                } catch (Exception e) {
-                    return false;
-                }
-            }
-            return false;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private List<String> filtereOnlineSpieler(CommandSender sender, String prefix) {
-        String vergleich = prefix == null ? "" : prefix.trim().toLowerCase(Locale.ROOT);
-        String eigenerName = sender instanceof Player spieler ? spieler.getName() : null;
-        List<String> namen = new ArrayList<>();
-        try {
-            for (Player online : org.bukkit.Bukkit.getOnlinePlayers()) {
-                if (online == null || online.getName() == null) {
-                    continue;
-                }
-                if (eigenerName != null && online.getName().equalsIgnoreCase(eigenerName)) {
-                    continue;
-                }
-                if (istGeschuetzt(online)) {
-                    continue;
-                }
-                if (vergleich.isEmpty() || online.getName().toLowerCase(Locale.ROOT).startsWith(vergleich)) {
-                    namen.add(online.getName());
-                }
-                if (namen.size() >= 25) {
-                    break;
-                }
-            }
-        } catch (Exception e) {
-            org.slf4j.LoggerFactory.getLogger(ReportWeiterleitung.class).debug("Online-Spieler konnten nicht gelesen werden.", e);
-        }
-        namen.sort(String.CASE_INSENSITIVE_ORDER);
-        return namen;
     }
 
     private static List<String> filtere(List<String> vorschlaege, String prefix) {

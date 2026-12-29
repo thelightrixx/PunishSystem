@@ -19,7 +19,6 @@ import org.yaml.snakeyaml.representer.Representer;
 import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -82,8 +81,11 @@ final class KonfigurationsDateien {
     }
 
     void sicherstellen() {
-        if (!configOrdner.exists() && !configOrdner.mkdirs() && !configOrdner.exists()) {
-            LOG.warn("Der Config-Ordner {} konnte nicht angelegt werden.", configOrdner.getAbsolutePath());
+        try {
+            Files.createDirectories(configOrdner.toPath());
+        } catch (java.io.IOException e) {
+            LOG.warn("Der Config-Ordner {} konnte nicht angelegt werden.", configOrdner, e);
+            return;
         }
         sichereRessource(R_GENERAL, generalDatei);
         sichereRessource(R_MESSAGES, messagesDatei);
@@ -94,10 +96,6 @@ final class KonfigurationsDateien {
 
     private void sichereRessource(String resourcePfad, File ziel) {
         try {
-            File eltern = ziel.getParentFile();
-            if (eltern != null && !eltern.exists()) {
-                eltern.mkdirs();
-            }
             try (InputStream in = getClass().getResourceAsStream(resourcePfad)) {
                 if (in != null) {
                     if (ziel.exists()) {
@@ -291,18 +289,15 @@ final class KonfigurationsDateien {
         }
         LOG.info("Migriere alte config.yml nach config/general.yml, messages.yml, screens.yml, broadcasts.yml ...");
         try {
-            if (!configOrdner.exists()) {
-                configOrdner.mkdirs();
-            }
-        } catch (Exception e) {
-            LOG.warn("Config-Ordner konnte nicht angelegt werden.", e);
+            Files.createDirectories(configOrdner.toPath());
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Legacy-Migration abgebrochen. Config-Ordner fehlt: " + configOrdner, e);
         }
         schreibeTeilDatei(generalDatei, alt, GENERAL_KEYS);
         schreibeTeilDatei(messagesDatei, alt, List.of("messages"));
         schreibeTeilDatei(screensDatei, alt, List.of("screens"));
         schreibeTeilDatei(broadcastsDatei, alt, List.of("broadcasts"));
         sichereLegacyAlsBackup();
-        LOG.info("Migration abgeschlossen – alte config.yml als Backup gesichert.");
     }
 
     private void schreibeTeilDatei(File ziel, Map<String, Object> quelle, List<String> topKeys) {
@@ -336,10 +331,6 @@ final class KonfigurationsDateien {
                 }
             }
             if (!neu.isEmpty()) {
-                File eltern = ziel.getParentFile();
-                if (eltern != null && !eltern.exists()) {
-                    eltern.mkdirs();
-                }
                 speicher.speichern(neu, ziel);
             }
         } catch (Exception e) {
@@ -354,7 +345,7 @@ final class KonfigurationsDateien {
                 backup = new File(datenOrdner,
                         "config.yml.vor-config-split-" + System.currentTimeMillis() + ".bak");
             }
-            Files.move(legacyDatei.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            Files.move(legacyDatei.toPath(), backup.toPath());
             LOG.info("Alte config.yml nach {} gesichert.", backup.getName());
         } catch (Exception e) {
             LOG.warn("Alte config.yml konnte nicht als Backup gesichert werden.", e);

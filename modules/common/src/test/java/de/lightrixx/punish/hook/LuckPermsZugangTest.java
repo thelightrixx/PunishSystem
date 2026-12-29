@@ -93,12 +93,15 @@ class LuckPermsZugangTest {
         try (var provider = mockStatic(LuckPermsProvider.class)) {
             provider.when(LuckPermsProvider::get).thenReturn(api);
             var zugang = new LuckPermsZugang(() -> true, () -> false);
+            boolean unterbrochen;
             Thread.currentThread().interrupt();
-            assertEquals(LuckPermsZugang.OfflineStatus.UNBEKANNT,
-                    zugang.offlineStatusBlocking(uuid, "punish.ignore.ban"));
-            assertTrue(Thread.currentThread().isInterrupted());
-        } finally {
-            Thread.interrupted();
+            try {
+                assertEquals(LuckPermsZugang.OfflineStatus.UNBEKANNT,
+                        zugang.offlineStatusBlocking(uuid, "punish.ignore.ban"));
+            } finally {
+                unterbrochen = Thread.interrupted();
+            }
+            assertTrue(unterbrochen, "Der Interrupt-Status muss beim Laden erhalten bleiben");
         }
     }
 }

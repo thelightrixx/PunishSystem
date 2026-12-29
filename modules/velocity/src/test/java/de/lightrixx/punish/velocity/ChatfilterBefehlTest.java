@@ -26,10 +26,8 @@ class ChatfilterBefehlTest {
 
     private MessageService messageService;
     private BrueckenKanal kanal;
-    private ProxyServer proxy;
     private BefehlsSender sender;
     private ChatfilterBefehl befehl;
-    private UUID uuid;
 
     @BeforeEach
     void aufsetzen() {
@@ -39,14 +37,13 @@ class ChatfilterBefehlTest {
         var playerCache = Mockito.mock(PlayerCache.class);
         var planer = Mockito.mock(AuftragsPlaner.class);
         var verzeichnis = Mockito.mock(SpielerVerzeichnis.class);
-        proxy = Mockito.mock(ProxyServer.class);
+        var proxy = Mockito.mock(ProxyServer.class);
         kanal = Mockito.mock(BrueckenKanal.class);
         sender = Mockito.mock(BefehlsSender.class);
-        uuid = UUID.randomUUID();
         when(sender.istSpieler()).thenReturn(true);
         when(sender.hatRecht("punish.chatfilter")).thenReturn(true);
         when(sender.hatRecht("punish.chatfilter.sync")).thenReturn(true);
-        when(sender.spielerUuid()).thenReturn(uuid);
+        when(sender.spielerUuid()).thenReturn(UUID.randomUUID());
         befehl = new ChatfilterBefehl(messageService, config, protection, playerCache,
                 planer, verzeichnis, proxy);
         befehl.setBrueckenKanal(kanal);

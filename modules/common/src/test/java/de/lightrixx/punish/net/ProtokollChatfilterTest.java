@@ -11,7 +11,10 @@ class ProtokollChatfilterTest {
     void beobachtungWirdUebertragenUndAlteTrefferOhneKennzeichenBleibenLesbar() throws Exception {
         var treffer = new Protokoll.ChatfilterTreffer(java.util.UUID.randomUUID(), "Spieler", "CHAT", "KI", .9,
                 "b".repeat(64), "Test", 1, true);
-        byte[] daten = Protokoll.paket(Protokoll.chatfilterTreffer(treffer)).nutzdaten().readAllBytes();
+        byte[] daten;
+        try (var in = Protokoll.paket(Protokoll.chatfilterTreffer(treffer)).nutzdaten()) {
+            daten = in.readAllBytes();
+        }
         assertTrue(Protokoll.leseChatfilterTreffer(new java.io.DataInputStream(new java.io.ByteArrayInputStream(daten))).beobachtung());
         byte[] alt = java.util.Arrays.copyOf(daten, daten.length - 1);
         assertFalse(Protokoll.leseChatfilterTreffer(new java.io.DataInputStream(new java.io.ByteArrayInputStream(alt))).beobachtung());

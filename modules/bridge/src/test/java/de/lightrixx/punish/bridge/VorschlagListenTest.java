@@ -23,13 +23,13 @@ class VorschlagListenTest {
         JavaPlugin plugin = Mockito.mock(JavaPlugin.class);
         when(plugin.getDataFolder()).thenReturn(datenOrdner);
         File configOrdner = new File(datenOrdner, "config");
-        configOrdner.mkdirs();
+        Files.createDirectories(configOrdner.toPath());
         Files.writeString(new File(configOrdner, "general.yml").toPath(),
                 "netzwerk:\n  server-name: \"\"\n  server-liste: []\n",
                 StandardCharsets.UTF_8);
         if (syncGeneral != null) {
             File syncOrdner = new File(datenOrdner, TextEmpfaenger.SYNC_ORDNER);
-            syncOrdner.mkdirs();
+            Files.createDirectories(syncOrdner.toPath());
             Files.writeString(new File(syncOrdner, "general.yml").toPath(), syncGeneral,
                     StandardCharsets.UTF_8);
         }

@@ -2,7 +2,6 @@ package de.lightrixx.punish.storage;
 
 import de.lightrixx.punish.model.IpStrafSchluessel;
 import de.lightrixx.punish.model.StrafSchluessel;
-import de.lightrixx.punish.storage.mysql.MysqlVerbindung;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -17,18 +16,18 @@ final class StrafMysql {
 
     record Bestand<K, T>(Map<K, T> eintraege, StrafAliase aliase) { }
 
-    static <T> Bestand<StrafSchluessel, T> spieler(MysqlVerbindung mysql, String sql, String art,
+    static <T> Bestand<StrafSchluessel, T> spieler(SqlZugang mysql, String sql, String art,
                                                   StrafAliase.Leser<T> leser, Function<T, StrafSchluessel> ziel) {
         return laden(mysql, sql, art, leser, ziel, "uuid", key -> key.uuid().toString(), StrafSchluessel::scope);
     }
 
-    static <T> Bestand<IpStrafSchluessel, T> ips(MysqlVerbindung mysql, String sql, String art,
+    static <T> Bestand<IpStrafSchluessel, T> ips(SqlZugang mysql, String sql, String art,
                                                 StrafAliase.Leser<T> leser, Function<T, IpStrafSchluessel> ziel) {
         return laden(mysql, sql, art, leser, ziel, "ip", IpStrafSchluessel::ip, IpStrafSchluessel::scope);
     }
 
     // Der vollständige Bestand und die physischen Schlüssel dürfen nur gemeinsam übernommen werden.
-    private static <K, T> Bestand<K, T> laden(MysqlVerbindung mysql, String sql, String art,
+    private static <K, T> Bestand<K, T> laden(SqlZugang mysql, String sql, String art,
                                               StrafAliase.Leser<T> leser, Function<T, K> ziel, String spalte,
                                               Function<K, String> id, Function<K, String> scope) {
         var eintraege = new ConcurrentHashMap<K, T>();
@@ -51,17 +50,17 @@ final class StrafMysql {
         }
     }
 
-    static void loescheSpieler(MysqlVerbindung mysql, String tabelle, StrafAliase aliase,
+    static void loescheSpieler(SqlZugang mysql, String tabelle, StrafAliase aliase,
                                Collection<StrafSchluessel> schluessel) {
         loesche(mysql, tabelle, aliase, schluessel, "uuid", key -> key.uuid().toString(), StrafSchluessel::scope);
     }
 
-    static void loescheIps(MysqlVerbindung mysql, String tabelle, StrafAliase aliase,
+    static void loescheIps(SqlZugang mysql, String tabelle, StrafAliase aliase,
                            Collection<IpStrafSchluessel> schluessel) {
         loesche(mysql, tabelle, aliase, schluessel, "ip", IpStrafSchluessel::ip, IpStrafSchluessel::scope);
     }
 
-    private static <K> void loesche(MysqlVerbindung mysql, String tabelle, StrafAliase aliase,
+    private static <K> void loesche(SqlZugang mysql, String tabelle, StrafAliase aliase,
                                     Collection<K> schluessel, String spalte,
                                     Function<K, String> id, Function<K, String> scope) {
         if (schluessel == null || schluessel.isEmpty()) { return; }
@@ -83,7 +82,7 @@ final class StrafMysql {
         void ausfuehren(Connection verbindung) throws SQLException;
     }
 
-    static void schreiben(MysqlVerbindung mysql, String meldung, Schreibauftrag auftrag) {
+    static void schreiben(SqlZugang mysql, String meldung, Schreibauftrag auftrag) {
         // Bei einer Gesamtaktion steuert MysqlTransaktion Commit und Freigabe. Bei Einzelaufträgen
         // setzt der Pool die Verbindung beim Schließen zurück. Nach fehlgeschlagenem Rollback
         // könnte ein manuelles Umschalten auf AutoCommit unvollständige Änderungen bestätigen.

@@ -519,7 +519,7 @@ final class VpnBlocklistenDienst implements AutoCloseable {
                 }
                 long download = Long.parseLong(zeilen.get(1));
                 long aenderung = Long.parseLong(zeilen.get(2));
-                if (download < 0L || aenderung < 0L || aenderung > download || download > uhr.getAsLong()) {
+                if (aenderung < 0L || aenderung > download || download > uhr.getAsLong()) {
                     throw new IOException("Ungültige Zeitangaben in VPN-Metadaten.");
                 }
                 return new long[]{download, aenderung};
@@ -673,6 +673,12 @@ final class VpnBlocklistenDienst implements AutoCloseable {
         }
         byte[] adresse = adresse(teile[0]);
         int bits = adresse.length * 8;
+        int rest = bits - praefixLaenge(teile, bits);
+        var von = new BigInteger(1, adresse).shiftRight(rest).shiftLeft(rest);
+        return new Bereich(bits, von, von.add(BigInteger.ONE.shiftLeft(rest).subtract(BigInteger.ONE)));
+    }
+
+    private static int praefixLaenge(String[] teile, int bits) {
         int originalBits = teile[0].contains(":") ? 128 : 32;
         int prefix = originalBits;
         if (teile.length == 2) {
@@ -688,9 +694,7 @@ final class VpnBlocklistenDienst implements AutoCloseable {
         if (prefix <= 0) {
             throw new IllegalArgumentException("IPv4-gemappter CIDR-Bereich ist zu groß.");
         }
-        int rest = bits - prefix;
-        var von = new BigInteger(1, adresse).shiftRight(rest).shiftLeft(rest);
-        return new Bereich(bits, von, von.add(BigInteger.ONE.shiftLeft(rest).subtract(BigInteger.ONE)));
+        return prefix;
     }
 
     private static byte[] adresse(String ip) {

@@ -48,7 +48,7 @@ public final class VelocityVerzeichnis implements SpielerVerzeichnis, OfflineVer
     public Optional<OnlineSpieler> onlineSpieler(UUID uuid) {
         Objects.requireNonNull(uuid, "Die UUID darf nicht null sein.");
         try {
-            return proxy.getPlayer(uuid).map(VelocityVerzeichnis::von).filter(Objects::nonNull);
+            return proxy.getPlayer(uuid).map(VelocityVerzeichnis::von);
         } catch (Exception e) {
             throw new IllegalStateException("OnlineSpieler-Lookup für " + uuid + " fehlgeschlagen.", e);
         }
@@ -60,7 +60,7 @@ public final class VelocityVerzeichnis implements SpielerVerzeichnis, OfflineVer
             return Optional.empty();
         }
         try {
-            return proxy.getPlayer(name.trim()).map(VelocityVerzeichnis::von).filter(Objects::nonNull);
+            return proxy.getPlayer(name.trim()).map(VelocityVerzeichnis::von);
         } catch (Exception e) {
             throw new IllegalStateException("OnlineSpieler-Lookup für '" + name + "' fehlgeschlagen.", e);
         }
@@ -149,7 +149,7 @@ public final class VelocityVerzeichnis implements SpielerVerzeichnis, OfflineVer
         try {
             Optional<Player> online = proxy.getPlayer(gesucht);
             if (online.isPresent()) {
-                ExternSpieler extern = extern(online.get(), true);
+                ExternSpieler extern = extern(online.get());
                 if (extern != null) {
                     return Optional.of(extern);
                 }
@@ -177,7 +177,7 @@ public final class VelocityVerzeichnis implements SpielerVerzeichnis, OfflineVer
         try {
             Optional<Player> online = proxy.getPlayer(uuid);
             if (online.isPresent()) {
-                ExternSpieler extern = extern(online.get(), true);
+                ExternSpieler extern = extern(online.get());
                 if (extern != null) {
                     return Optional.of(extern);
                 }
@@ -251,7 +251,7 @@ public final class VelocityVerzeichnis implements SpielerVerzeichnis, OfflineVer
                 gecacht.zuletztGesehen(), onlineModus, false);
     }
 
-    private ExternSpieler extern(Player spieler, boolean hatGespielt) {
+    private ExternSpieler extern(Player spieler) {
         OnlineSpieler o = von(spieler);
         if (o == null) {
             return null;
@@ -262,7 +262,7 @@ public final class VelocityVerzeichnis implements SpielerVerzeichnis, OfflineVer
         } catch (Exception e) {
             onlineModus = true;
         }
-        return new ExternSpieler(o.uuid(), o.name(), hatGespielt, true,
+        return new ExternSpieler(o.uuid(), o.name(), true, true,
                 System.currentTimeMillis(), onlineModus, o.op());
     }
 }

@@ -12,7 +12,6 @@ import de.lightrixx.punish.service.MessageService;
 import de.lightrixx.punish.service.ProtectionService;
 import de.lightrixx.punish.service.ReportService;
 import de.lightrixx.punish.storage.PlayerCache;
-import de.lightrixx.punish.util.ZeitFormat;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -107,7 +106,7 @@ public final class ReportCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         int position = args == null ? 0 : args.length;
@@ -177,13 +176,5 @@ public final class ReportCommand extends PunishCommand {
             return rest == 0 ? minuten + "m" : minuten + "m " + rest + "s";
         }
         return minuten + "m";
-    }
-
-    static String formatiereZeitpunkt(long zeitpunkt) {
-        try {
-            return ZeitFormat.formatZeitpunkt(zeitpunkt);
-        } catch (Exception e) {
-            return String.valueOf(zeitpunkt);
-        }
     }
 }

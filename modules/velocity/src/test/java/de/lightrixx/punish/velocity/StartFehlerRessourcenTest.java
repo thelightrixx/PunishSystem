@@ -31,6 +31,8 @@ class StartFehlerRessourcenTest {
 
             assertThrows(IllegalStateException.class, () -> plugin.onProxyInitialization(null));
 
+            verify(configs.constructed().getFirst()).laden();
+            verify(planer.constructed().getFirst()).alleAbbrechen();
             verify(mysql).schliessen();
             verify(ios.constructed().getFirst()).herunterfahren(15L, TimeUnit.SECONDS);
         }
@@ -48,6 +50,8 @@ class StartFehlerRessourcenTest {
 
             assertThrows(IllegalStateException.class, () -> plugin.onProxyInitialization(null));
 
+            verify(configs.constructed().getFirst()).laden();
+            verify(banns.constructed().getFirst()).laden();
             verify(ios.constructed().getFirst()).herunterfahren(15L, TimeUnit.SECONDS);
             verify(planer.constructed().getFirst()).alleAbbrechen();
         }

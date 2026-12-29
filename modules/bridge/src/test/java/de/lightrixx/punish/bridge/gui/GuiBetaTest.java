@@ -77,8 +77,8 @@ class GuiBetaTest {
 
     @Test
     void altsLore_weistAufHeuristikHin() {
-        assertFalse(GuiMenues.ALTS_HINWEIS.contains("Beta"), "Alts-Lore als Beta markiert: " + GuiMenues.ALTS_HINWEIS);
         String text = MiniMessage.miniMessage().serialize(GuiMenues.name(GuiMenues.ALTS_HINWEIS));
+        assertFalse(text.contains("Beta"), "Alts-Lore als Beta markiert: " + text);
         assertTrue(text.contains("IP-Heuristik, kein Beweis"), "Alts-Lore ohne Heuristik-Hinweis: " + text);
     }
 

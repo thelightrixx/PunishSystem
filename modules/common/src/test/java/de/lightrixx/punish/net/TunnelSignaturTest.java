@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,7 +23,7 @@ class TunnelSignaturTest {
         byte[] schluessel = TunnelSignatur.schluesselAus("geheim-123", HIN);
         byte[] paket = Protokoll.hello("lobby", "4.0-beta+011126-1853", "bridge");
         byte[] versand = TunnelSignatur.signieren(paket, schluessel);
-        assertTrue(versand.length == paket.length + TunnelSignatur.LAENGE);
+        assertEquals(paket.length + TunnelSignatur.LAENGE, versand.length);
         assertArrayEquals(paket, TunnelSignatur.pruefenUndAbziehen(versand, schluessel));
     }
 

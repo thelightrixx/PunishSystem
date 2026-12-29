@@ -153,7 +153,11 @@ public final class TimeoutIpCommand extends PunishCommand {
 
     private Optional<IpZiel> ipZielAufloesen(BefehlsSender sender, String eingabe,
                                                String[] args, boolean bestaetigt) {
-        if (eingabe != null && eingabe.contains("/")) {
+        if (eingabe == null || eingabe.isBlank()) {
+            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", ""));
+            return Optional.empty();
+        }
+        if (eingabe.contains("/")) {
             messageService.senden(sender, MessageKeys.IP_UNGUELTIG, Map.of("ip", eingabe));
             return Optional.empty();
         }
@@ -206,7 +210,7 @@ public final class TimeoutIpCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         int position = args == null ? 0 : ohneBestaetigung(args).length;

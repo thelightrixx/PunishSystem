@@ -247,9 +247,10 @@ public final class YamlNachMysqlMigrator {
                 throw new IllegalStateException("Migrationsprüfung für " + tabelle + " fehlgeschlagen.", e);
             }
             Collection<?> ist = lesen.get();
+            var erwartet = new HashSet<Object>(soll);
             if (zeilen != ist.size() || (vollstaendig && zeilen != anzahl)
-                    || new HashSet<>(soll).size() != anzahl || new HashSet<>(ist).size() != zeilen
-                    || !new HashSet<>(soll).containsAll(ist)) {
+                    || erwartet.size() != anzahl || new HashSet<>(ist).size() != zeilen
+                    || !erwartet.containsAll(ist)) {
                 throw abweichung();
             }
         }

@@ -164,7 +164,7 @@ public final class PunishVorlageCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         int position = args == null ? 0 : args.length;
@@ -173,7 +173,7 @@ public final class PunishVorlageCommand extends PunishCommand {
             if (vorlage != null) {
                 String ziel = VorlagenRegeln.normiereBefehl(vorlage.befehl());
                 return VorlagenRegeln.brauchtDauer(ziel)
-                        ? ziel + " " + String.valueOf(vorlage.dauer())
+                        ? ziel + " " + vorlage.dauer()
                         : ziel;
             }
         }

@@ -53,9 +53,7 @@ class SpeicherTransaktionTest {
 
     @AfterEach void schliessen() { io.herunterfahren(5, TimeUnit.SECONDS); }
 
-    @Test
-    void fehlgeschlageneHistoryDarfKeineArchiveRotierenOderDoppeltHinterlassen() throws Exception {
-        var fehler = new AtomicBoolean();
+    private HistoryRepository historyMitSchreibfehler(AtomicBoolean fehler) {
         var yaml = new Speicher() {
             @Override public void speichern(Map<String, Object> daten, File datei) {
                 if (datei.getParentFile().getName().equals("history") && fehler.compareAndSet(true, false)) {
@@ -68,7 +66,13 @@ class SpeicherTransaktionTest {
                 super.speichern(daten, datei);
             }
         };
-        var history = new HistoryRepository(ordner, yaml, io);
+        return new HistoryRepository(ordner, yaml, io);
+    }
+
+    @Test
+    void fehlgeschlageneHistoryDarfKeineArchiveRotierenOderDoppeltHinterlassen() throws Exception {
+        var fehler = new AtomicBoolean();
+        var history = historyMitSchreibfehler(fehler);
         history.dauerhaft(() -> {
             for (int i = 1; i <= 1000; i++) {
                 history.hinzufuegenNeu(de.lightrixx.punish.model.HistoryType.WARN_ADD,

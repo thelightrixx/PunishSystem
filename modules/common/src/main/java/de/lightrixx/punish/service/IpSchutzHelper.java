@@ -99,7 +99,7 @@ public final class IpSchutzHelper {
         try {
             java.util.List<de.lightrixx.punish.model.CachedPlayer> kandidaten =
                     playerCache.mitKanonischerIp(kanonisch);
-            if (kandidaten == null || kandidaten.isEmpty()) {
+            if (kandidaten.isEmpty()) {
                 return false;
             }
             for (de.lightrixx.punish.model.CachedPlayer kandidat : kandidaten) {

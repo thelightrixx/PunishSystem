@@ -130,9 +130,8 @@ public final class PlatzhalterCache {
             plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
                 try {
                     long id = kanal.naechsteGuiId();
-                    UUID als = betrachter == null ? null : betrachter.getUniqueId();
                     var antwort = kanal.fragePlatzhalterAn(
-                            new Protokoll.PlatzhalterAnfrage(id, als, ziel), TIMEOUT_MILLIS);
+                            new Protokoll.PlatzhalterAnfrage(id, schluessel.betrachter(), ziel), TIMEOUT_MILLIS);
                     if (antwort != null) {
                         cache.computeIfPresent(schluessel, (key, aktiv) -> aktiv == geplant
                                 ? new Eintrag(gueltig(antwort, id) ? antwort : null, uhr.getAsLong(), jetzt)
@@ -162,11 +161,11 @@ public final class PlatzhalterCache {
     }
 
     private static Schluessel schluesselFuer(Player betrachter, String zielName) {
-        if (betrachter == null || betrachter.getUniqueId() == null) {
+        if (betrachter == null) {
             return null;
         }
         String ziel = zielName == null || zielName.isBlank() ? betrachter.getName() : zielName;
-        if (ziel == null || ziel.isBlank()) {
+        if (ziel.isBlank()) {
             return null;
         }
         return new Schluessel(betrachter.getUniqueId(), ziel.trim().toLowerCase(Locale.ROOT));

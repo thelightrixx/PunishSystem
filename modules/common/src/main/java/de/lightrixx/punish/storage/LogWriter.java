@@ -142,7 +142,8 @@ public final class LogWriter {
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         try {
             bytesSeitOeffnen = Files.size(pfad);
-        } catch (IOException ignored) {
+        } catch (IOException e) {
+            LOG.warn("Größe der Logdatei {} konnte nicht ermittelt werden.", pfad, e);
             bytesSeitOeffnen = 0L;
         }
     }
@@ -152,7 +153,6 @@ public final class LogWriter {
             return;
         }
         try {
-            writer.flush();
             writer.close();
         } catch (IOException e) {
             LOG.warn("Beim Schließen der Logdatei ist ein Fehler aufgetreten.", e);
@@ -189,27 +189,21 @@ public final class LogWriter {
         if (wert == null) {
             return "-";
         }
-        StringBuilder bereinigt = new StringBuilder(wert.length());
-        for (int i = 0; i < wert.length();) {
-            int codePoint = wert.codePointAt(i);
-            if (codePoint == '\r' || codePoint == '\n') {
-                bereinigt.append(' ');
-            } else if (codePoint == 0x1B) {
-                bereinigt.append(' ');
-            } else if ((codePoint < 0x20 && codePoint != '\t') || codePoint == 0x7F) {
+        int maxPunkte = 500;
+        StringBuilder bereinigt = new StringBuilder(Math.min(wert.length(), maxPunkte));
+        int index = 0;
+        for (int anzahl = 0; index < wert.length() && anzahl < maxPunkte; anzahl++) {
+            int codePoint = wert.codePointAt(index);
+            if ((codePoint < 0x20 && codePoint != '\t') || codePoint == 0x7F) {
                 bereinigt.append(' ');
             } else {
                 bereinigt.appendCodePoint(codePoint);
             }
-            i += Character.charCount(codePoint);
+            index += Character.charCount(codePoint);
         }
-        String einzeilig = bereinigt.toString();
-        int maxPoints = 500;
-        int points = einzeilig.codePointCount(0, einzeilig.length());
-        if (points <= maxPoints) {
-            return einzeilig;
+        if (index < wert.length()) {
+            bereinigt.append('…');
         }
-        int end = einzeilig.offsetByCodePoints(0, maxPoints);
-        return einzeilig.substring(0, end) + "…";
+        return bereinigt.toString();
     }
 }

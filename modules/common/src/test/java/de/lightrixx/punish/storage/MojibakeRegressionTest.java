@@ -3,7 +3,6 @@ package de.lightrixx.punish.storage;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -33,7 +32,7 @@ class MojibakeRegressionTest {
 
         List<String> verstandeneTreffer = new ArrayList<>();
         for (Path datei : javaDateien) {
-            String text = new String(Files.readAllBytes(datei), StandardCharsets.UTF_8);
+            String text = Files.readString(datei);
             if (enthaeltMojibake(text)) {
                 verstandeneTreffer.add(datei.toString());
             }

@@ -45,17 +45,13 @@ public final class TextNormalisierer {
             case '0' -> 'o';
             case '1', '!', '|', 'i' -> 'i';
             case '2' -> 'z';
-            case '3' -> 'e';
-            case '4' -> 'a';
-            case '5' -> 's';
+            case '3', '£' -> 'e';
+            case '4', '@' -> 'a';
+            case '5', '$', '€', '§' -> 's';
             case '6', '9' -> 'g';
-            case '7' -> 't';
+            case '7', '+' -> 't';
             case '8' -> 'b';
-            case '@' -> 'a';
-            case '$', '€', '§' -> 's';
-            case '£' -> 'e';
             case '¥' -> 'y';
-            case '+' -> 't';
             case '(' -> 'c';
             default -> {
                 if (Character.isLetterOrDigit(c)) {

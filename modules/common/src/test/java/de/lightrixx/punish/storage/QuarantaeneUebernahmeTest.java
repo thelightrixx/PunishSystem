@@ -62,9 +62,9 @@ class QuarantaeneUebernahmeTest {
         ioExecutor.herunterfahren(10, TimeUnit.SECONDS);
     }
 
-    private static Map<String, Object> spielerEintrag(String name, String grund, long erstelltAm, long ablaufAm) {
+    private static Map<String, Object> spielerEintrag(String grund, long erstelltAm, long ablaufAm) {
         Map<String, Object> abschnitt = new LinkedHashMap<>();
-        abschnitt.put("spieler-name", name);
+        abschnitt.put("spieler-name", "Steve");
         abschnitt.put("grund", grund);
         abschnitt.put("ausfuehrer", "Konsole");
         abschnitt.put("erstellt-am", erstelltAm);
@@ -75,9 +75,9 @@ class QuarantaeneUebernahmeTest {
         return abschnitt;
     }
 
-    private static Map<String, Object> ipEintrag(String ip, String grund, long erstelltAm, long ablaufAm) {
+    private static Map<String, Object> ipEintrag(String grund, long erstelltAm, long ablaufAm) {
         Map<String, Object> eintrag = new LinkedHashMap<>();
-        eintrag.put("ip", ip);
+        eintrag.put("ip", "1.2.3.4");
         eintrag.put("grund", grund);
         eintrag.put("ausfuehrer", "Konsole");
         eintrag.put("erstellt-am", erstelltAm);
@@ -101,8 +101,8 @@ class QuarantaeneUebernahmeTest {
         BanRepository repository = new BanRepository(temp, speicher, ioExecutor);
         UUID uuid = UUID.randomUUID();
         Map<String, Object> daten = new LinkedHashMap<>();
-        daten.put(uuid + "|global", spielerEintrag("Steve", "Alt", 1000L, 0L));
-        daten.put(uuid.toString(), spielerEintrag("Steve", "Neu", 2000L, 0L));
+        daten.put(uuid + "|global", spielerEintrag("Alt", 1000L, 0L));
+        daten.put(uuid.toString(), spielerEintrag("Neu", 2000L, 0L));
         speicher.dateien.put(new File(temp, "bans.yml").getAbsolutePath(), daten);
 
         repository.laden();
@@ -128,8 +128,8 @@ class QuarantaeneUebernahmeTest {
         UUID uuid = UUID.randomUUID();
         long ablauf = System.currentTimeMillis() + 600_000L;
         Map<String, Object> daten = new LinkedHashMap<>();
-        daten.put(uuid.toString(), spielerEintrag("Steve", "Alt", 1000L, ablauf));
-        daten.put(uuid + "|global", spielerEintrag("Steve", "Neu", 2000L, ablauf));
+        daten.put(uuid.toString(), spielerEintrag("Alt", 1000L, ablauf));
+        daten.put(uuid + "|global", spielerEintrag("Neu", 2000L, ablauf));
         speicher.dateien.put(new File(temp, "mutes.yml").getAbsolutePath(), daten);
 
         repository.laden();
@@ -155,8 +155,8 @@ class QuarantaeneUebernahmeTest {
         UUID uuid = UUID.randomUUID();
         long ablauf = System.currentTimeMillis() + 600_000L;
         Map<String, Object> daten = new LinkedHashMap<>();
-        daten.put(uuid.toString(), spielerEintrag("Steve", "Alt", 1000L, ablauf));
-        daten.put(uuid + "|global", spielerEintrag("Steve", "Neu", 2000L, ablauf));
+        daten.put(uuid.toString(), spielerEintrag("Alt", 1000L, ablauf));
+        daten.put(uuid + "|global", spielerEintrag("Neu", 2000L, ablauf));
         speicher.dateien.put(new File(temp, "timeouts.yml").getAbsolutePath(), daten);
 
         repository.laden();
@@ -182,8 +182,8 @@ class QuarantaeneUebernahmeTest {
         UUID uuid = UUID.randomUUID();
         long ablauf = System.currentTimeMillis() + 600_000L;
         Map<String, Object> daten = new LinkedHashMap<>();
-        daten.put(uuid.toString(), spielerEintrag("Steve", "Alt", 1000L, ablauf));
-        daten.put(uuid + "|global", spielerEintrag("Steve", "Neu", 2000L, ablauf));
+        daten.put(uuid.toString(), spielerEintrag("Alt", 1000L, ablauf));
+        daten.put(uuid + "|global", spielerEintrag("Neu", 2000L, ablauf));
         speicher.dateien.put(new File(temp, "freezes.yml").getAbsolutePath(), daten);
 
         repository.laden();
@@ -209,8 +209,8 @@ class QuarantaeneUebernahmeTest {
         long ablauf = System.currentTimeMillis() + 600_000L;
         Map<String, Object> daten = new LinkedHashMap<>();
         List<Object> liste = new ArrayList<>();
-        liste.add(ipEintrag("1.2.3.4", "Alt", 1000L, ablauf));
-        liste.add(ipEintrag("1.2.3.4", "Neu", 2000L, ablauf));
+        liste.add(ipEintrag("Alt", 1000L, ablauf));
+        liste.add(ipEintrag("Neu", 2000L, ablauf));
         daten.put("ip-mutes", liste);
         speicher.dateien.put(new File(temp, "ipmutes.yml").getAbsolutePath(), daten);
 
@@ -396,7 +396,7 @@ class QuarantaeneUebernahmeTest {
 
         assertEquals(1, repository.finden(uuid).size(),
                 "Ein unbrauchbarer Abschnitt darf den geladenen Bestand nicht ersetzen.");
-        assertEquals("Regel 1", repository.finden(uuid).get(0).grund());
+        assertEquals("Regel 1", repository.finden(uuid).getFirst().grund());
     }
 
     @Test
@@ -414,6 +414,6 @@ class QuarantaeneUebernahmeTest {
 
         assertEquals(1, repository.alle().size(),
                 "Ein unbrauchbarer Abschnitt darf die geladenen Reports nicht ersetzen.");
-        assertEquals("Hacking", repository.alle().iterator().next().grund());
+        assertEquals("Hacking", repository.alle().getFirst().grund());
     }
 }

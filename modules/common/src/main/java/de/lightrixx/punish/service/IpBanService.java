@@ -279,9 +279,9 @@ public final class IpBanService {
         }
 
         String dauerText = dauerMillis != null
-            ? ZeitFormat.formatRestzeit(dauerMillis.longValue())
+            ? ZeitFormat.formatRestzeit(dauerMillis)
             : Limits.PERMANENT_ANZEIGE;
-        String ablaufText = ablaufAm != null ? ZeitFormat.formatZeitpunkt(ablaufAm.longValue()) : Limits.PERMANENT_ANZEIGE;
+        String ablaufText = ablaufAm != null ? ZeitFormat.formatZeitpunkt(ablaufAm) : Limits.PERMANENT_ANZEIGE;
         Map<String, String> platzhalter = BanKickHelper.platzhalter(
                 "", ausfuehrer, neu.grund(), dauerText, dauerText, ablaufText, neu.ip());
         platzhalter.put("scope", neu.scope().anzeige());
@@ -411,7 +411,7 @@ public final class IpBanService {
 
         boolean einerEntfernt = false;
         for (IpBanRecord kandidat : List.copyOf(ipBanRepository.alleFuer(ip))) {
-            if (kandidat == null || !kandidat.istAbgelaufen(System.currentTimeMillis())) {
+            if (!kandidat.istAbgelaufen(System.currentTimeMillis())) {
                 continue;
             }
             Optional<IpBanRecord> entfernt;

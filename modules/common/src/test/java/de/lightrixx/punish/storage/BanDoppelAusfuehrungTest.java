@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
-import java.util.List;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,7 +17,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -44,7 +44,7 @@ class BanDoppelAusfuehrungTest {
         try {
             assertTrue(blockiert.await(5, TimeUnit.SECONDS));
             try (var pool = Executors.newFixedThreadPool(4)) {
-                var aufgaben = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+                var aufgaben = new ArrayList<Future<?>>();
                 for (int worker = 0; worker < 4; worker++) {
                     final int nummer = worker;
                     aufgaben.add(pool.submit(() -> {
@@ -60,7 +60,7 @@ class BanDoppelAusfuehrungTest {
                         }
                     }));
                 }
-                assertTrue(aufgaben.stream().noneMatch(java.util.concurrent.Future::isDone),
+                assertTrue(aufgaben.stream().noneMatch(Future::isDone),
                         "Änderungen dürfen die blockierte Schreibqueue nicht überholen");
                 assertTrue(repo.alle().isEmpty(), "Vor der Schreibbestätigung darf kein Bann sichtbar werden");
                 weiter.countDown();
@@ -124,30 +124,23 @@ class BanDoppelAusfuehrungTest {
         BanRecord zweiter = new BanRecord(ziel, "Ziel", "Hack", "ModB", jetzt, jetzt + 3600000L, false,
                 ServerScope.global());
 
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        CountDownLatch start = new CountDownLatch(1);
-        CountDownLatch fertig = new CountDownLatch(2);
-        AtomicInteger erfolge = new AtomicInteger();
-        List<Throwable> fehler = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
-        for (BanRecord kandidat : new BanRecord[]{erster, zweiter}) {
-            pool.execute(() -> {
-                try {
-                    start.await();
-                    if (repository.bannenWennFrei(kandidat)) {
-                        erfolge.incrementAndGet();
-                    }
-                } catch (Throwable t) {
-                    fehler.add(t);
-                } finally {
-                    fertig.countDown();
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            var start = new CountDownLatch(1);
+            var aufgaben = new ArrayList<Future<Boolean>>();
+            for (BanRecord kandidat : new BanRecord[]{erster, zweiter}) {
+                aufgaben.add(pool.submit(() -> {
+                    assertTrue(start.await(5, TimeUnit.SECONDS), "Teststart fehlt");
+                    return repository.bannenWennFrei(kandidat);
+                }));
+            }
+            start.countDown();
+            int erfolge = 0;
+            for (var aufgabe : aufgaben) {
+                if (aufgabe.get(30, TimeUnit.SECONDS)) {
+                    erfolge++;
                 }
-            });
+            }
+            assertEquals(1, erfolge);
         }
-        start.countDown();
-        assertTrue(fertig.await(30, TimeUnit.SECONDS));
-        pool.shutdown();
-        assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
-        assertTrue(fehler.isEmpty(), () -> "Worker warfen: " + fehler);
-        assertEquals(1, erfolge.get());
     }
 }

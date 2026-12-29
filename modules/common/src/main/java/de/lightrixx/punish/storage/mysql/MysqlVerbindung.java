@@ -32,18 +32,7 @@ public final class MysqlVerbindung implements AutoCloseable {
                     + "Bei entfernten Datenbanken speicher.mysql.use-ssl auf true setzen.");
         }
         treiberRegistrieren();
-        HikariConfig poolConfig = new HikariConfig();
-        poolConfig.setJdbcUrl(konfiguration.jdbcUrl());
-        poolConfig.setUsername(konfiguration.benutzer());
-        poolConfig.setPassword(konfiguration.passwort());
-        poolConfig.setPoolName("PunishSystem-MySQL");
-        poolConfig.setMaximumPoolSize(konfiguration.poolMax());
-        poolConfig.setMinimumIdle(Math.min(2, konfiguration.poolMax()));
-        poolConfig.setConnectionTimeout(CONNECTION_TIMEOUT_MS);
-        poolConfig.setValidationTimeout(VALIDATION_TIMEOUT_MS);
-        poolConfig.addDataSourceProperty("cachePrepStmts", "true");
-        poolConfig.addDataSourceProperty("prepStmtCacheSize", "250");
-        poolConfig.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
+        HikariConfig poolConfig = poolKonfiguration(konfiguration);
         try {
             MysqlVerbindung verbindung = new MysqlVerbindung(new HikariDataSource(poolConfig));
             if (!verbindung.ping()) {
@@ -60,6 +49,22 @@ public final class MysqlVerbindung implements AutoCloseable {
         } catch (RuntimeException e) {
             throw new IllegalStateException("Der MySQL-Pool konnte nicht geöffnet werden.", e);
         }
+    }
+
+    private static HikariConfig poolKonfiguration(MysqlKonfiguration konfiguration) {
+        HikariConfig poolConfig = new HikariConfig();
+        poolConfig.setJdbcUrl(konfiguration.jdbcUrl());
+        poolConfig.setUsername(konfiguration.benutzer());
+        poolConfig.setPassword(konfiguration.passwort());
+        poolConfig.setPoolName("PunishSystem-MySQL");
+        poolConfig.setMaximumPoolSize(konfiguration.poolMax());
+        poolConfig.setMinimumIdle(Math.min(2, konfiguration.poolMax()));
+        poolConfig.setConnectionTimeout(CONNECTION_TIMEOUT_MS);
+        poolConfig.setValidationTimeout(VALIDATION_TIMEOUT_MS);
+        poolConfig.addDataSourceProperty("cachePrepStmts", "true");
+        poolConfig.addDataSourceProperty("prepStmtCacheSize", "250");
+        poolConfig.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
+        return poolConfig;
     }
 
     private static void treiberRegistrieren() {

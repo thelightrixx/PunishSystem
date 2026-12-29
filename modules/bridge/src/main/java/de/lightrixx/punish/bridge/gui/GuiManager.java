@@ -321,7 +321,6 @@ public final class GuiManager {
             return;
         }
         UUID uuid = spieler.getUniqueId();
-        String zielKopie = ziel;
         listenSeiten.remove(uuid);
         int seiteKopie = Math.max(1, seite);
         String extraKopie = extra == null ? "" : extra;
@@ -329,8 +328,8 @@ public final class GuiManager {
         if (menue == GuiMenues.Menue.REPORT_DETAIL) {
             try {
                 detailId = Long.parseLong(extraKopie.trim());
-            } catch (Exception e) {
-                detailId = 0L;
+            } catch (NumberFormatException e) {
+                org.slf4j.LoggerFactory.getLogger(GuiManager.class).debug("Ungültige Report-ID.", e);
             }
         }
         long detailIdKopie = detailId;
@@ -347,7 +346,7 @@ public final class GuiManager {
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             Protokoll.GuiAntwort antwort;
             try {
-                var anfrage = new Protokoll.GuiAnfrage(anfrageId, uuid, typ, zielKopie, bindung, seiteKopie, extraKopie);
+                var anfrage = new Protokoll.GuiAnfrage(anfrageId, uuid, typ, ziel, bindung, seiteKopie, extraKopie);
                 antwort = kanal.frageGuiAn(anfrage, 4000L);
             } catch (Exception e) {
                 org.slf4j.LoggerFactory.getLogger(GuiManager.class).debug("GUI-Liste {} fehlgeschlagen.", typ, e);
@@ -375,7 +374,7 @@ public final class GuiManager {
                     }
                     Inventory inv = menue == GuiMenues.Menue.REPORT_DETAIL
                             ? GuiMenues.reportDetail(versand, detailIdKopie)
-                            : GuiMenues.liste(menue, kopf + (zielKopie.isBlank() ? "" : " " + zielKopie), versand);
+                            : GuiMenues.liste(menue, kopf + (ziel.isBlank() ? "" : " " + ziel), versand);
                     online.openInventory(Objects.requireNonNull(inv, "Inventar"));
                 } catch (Exception e) {
                     org.slf4j.LoggerFactory.getLogger(GuiManager.class).trace("GUI-Liste konnte nicht geöffnet werden.", e);
@@ -445,7 +444,7 @@ public final class GuiManager {
                 return true;
             }
         }
-        return switch (holder.menue()) {
+        switch (holder.menue()) {
             case HAUPT -> klickHaupt(spieler, sitzung, slot);
             case SPIELER -> klickSpieler(spieler, sitzung, slot);
             case AKTION -> klickAktion(spieler, sitzung, slot);
@@ -454,18 +453,16 @@ public final class GuiManager {
             case SCOPE -> klickScope(spieler, sitzung, slot);
             case AUFHEBEN -> klickAufheben(spieler, holder, slot);
             case BESTAETIGEN -> klickBestaetigen(spieler, sitzung, slot);
-            case STATUS -> klickListe(spieler, sitzung, slot, GuiMenues.Menue.STATUS);
-            case HISTORY -> klickListe(spieler, sitzung, slot, GuiMenues.Menue.HISTORY);
-            case REPORTS -> klickListe(spieler, sitzung, slot, GuiMenues.Menue.REPORTS);
-            case REPORT_DETAIL -> klickReportDetail(spieler, sitzung, slot);
-            case DOSSIER -> klickListe(spieler, sitzung, slot, GuiMenues.Menue.DOSSIER);
-            case FAELLE, FALL, STRAFKATALOG, PRUEFUNG -> klickListe(spieler, sitzung, slot, holder.menue());
-        };
+            case REPORT_DETAIL -> klickReportDetail(spieler, slot);
+            case STATUS, HISTORY, REPORTS, DOSSIER, FAELLE, FALL, STRAFKATALOG, PRUEFUNG ->
+                    klickListe(spieler, sitzung, slot, holder);
+        }
+        return true;
     }
 
-    private boolean klickHaupt(Player spieler, GuiSitzung sitzung, int slot) {
+    private void klickHaupt(Player spieler, GuiSitzung sitzung, int slot) {
         if (verweigertOhneGuiRecht(spieler)) {
-            return true;
+            return;
         }
         switch (slot) {
             case 10 -> oeffneSpieler(spieler, 1);
@@ -521,10 +518,9 @@ public final class GuiManager {
             default -> {
             }
         }
-        return true;
     }
 
-    private boolean klickSpieler(Player spieler, GuiSitzung sitzung, int slot) {
+    private void klickSpieler(Player spieler, GuiSitzung sitzung, int slot) {
         var inv = spieler.getOpenInventory().getTopInventory();
         if (slot >= 0 && slot < 45) {
             try {
@@ -535,13 +531,12 @@ public final class GuiManager {
                         sitzung.ziel(name.trim());
                         sitzung.schritt(GuiSitzung.Schritt.AKTION);
                         oeffneHaupt(spieler);
-                        return true;
                     }
                 }
             } catch (Exception e) {
                 org.slf4j.LoggerFactory.getLogger(GuiManager.class).trace("Spieler-Klick übersprungen.", e);
             }
-            return true;
+            return;
         }
         if (slot == 45) {
             int seite = sitzung.seite();
@@ -557,34 +552,33 @@ public final class GuiManager {
         } else if (slot == 53) {
             try {
                 if (inv.getItem(53) == null) {
-                    return true;
+                    return;
                 }
             } catch (Exception e) {
-                return true;
+                return;
             }
             oeffneSpieler(spieler, sitzung.seite() + 1);
         }
-        return true;
     }
 
-    private boolean klickAktion(Player spieler, GuiSitzung sitzung, int slot) {
+    private void klickAktion(Player spieler, GuiSitzung sitzung, int slot) {
         if (verweigertOhneGuiRecht(spieler)) {
-            return true;
+            return;
         }
         if (slot == 22) {
             oeffneHaupt(spieler);
-            return true;
+            return;
         }
         GuiSitzung.Aktion[] alle = GuiSitzung.Aktion.values();
         int index = slot - 7;
         if (index < 0 || index >= alle.length) {
-            return true;
+            return;
         }
         var aktion = alle[index];
         if (!GuiDatenDienst.hatRecht(spieler, aktion.permission())) {
             spieler.sendMessage(prefixHinweis(
                     "Dazu fehlt dir das Recht " + aktion.permission() + ".", NamedTextColor.RED));
-            return true;
+            return;
         }
         sitzung.aktion(aktion);
         sitzung.schritt(aktion.brauchtGrund() ? GuiSitzung.Schritt.GRUND
@@ -599,17 +593,16 @@ public final class GuiManager {
         } else {
             oeffneBestaetigen(spieler);
         }
-        return true;
     }
 
-    private boolean klickGrund(Player spieler, GuiSitzung sitzung, int slot) {
+    private void klickGrund(Player spieler, GuiSitzung sitzung, int slot) {
         if (slot == 45) {
             oeffneHaupt(spieler);
-            return true;
+            return;
         }
         if (slot == 49) {
             warteAufChat(spieler, Eingabe.GRUND);
-            return true;
+            return;
         }
         String grund = aktionFuerSlot(spieler, slot);
         if (GuiSitzung.gueltigerGrund(grund)) {
@@ -623,13 +616,12 @@ public final class GuiManager {
                 oeffneScope(spieler);
             }
         }
-        return true;
     }
 
-    private boolean klickDauer(Player spieler, GuiSitzung sitzung, int slot) {
+    private void klickDauer(Player spieler, GuiSitzung sitzung, int slot) {
         if (slot == 22) {
             oeffneHaupt(spieler);
-            return true;
+            return;
         }
         if (sitzung.aktion() == GuiSitzung.Aktion.VERSTOSS) {
             String stufe = aktionFuerSlot(spieler, slot);
@@ -639,43 +631,41 @@ public final class GuiManager {
                 if (punkte == null) {
                     spieler.sendMessage(prefixHinweis("Punkte beim Proxy neu laden.", NamedTextColor.YELLOW));
                     oeffneDauer(spieler);
-                    return true;
+                    return;
                 }
                 sitzung.stufe(stufe, punkte);
                 oeffneBestaetigen(spieler);
             }
-            return true;
+            return;
         }
         if (slot == 13) {
             warteAufChat(spieler, Eingabe.DAUER);
-            return true;
+            return;
         }
         String dauer = aktionFuerSlot(spieler, slot);
         if (GuiSitzung.gueltigeDauer(sitzung.aktion(), dauer)) {
             sitzung.dauer(dauer);
             oeffneScope(spieler);
         }
-        return true;
     }
 
-    private boolean klickScope(Player spieler, GuiSitzung sitzung, int slot) {
+    private void klickScope(Player spieler, GuiSitzung sitzung, int slot) {
         if (slot == 22) {
             oeffneHaupt(spieler);
-            return true;
+            return;
         }
         String kandidat = slot == 11 ? "--global" : aktionFuerSlot(spieler, slot);
-        if (kandidat == null) { return true; }
-        if (!istGueltigerScope(kandidat, spieler)) {
+        if (kandidat == null) { return; }
+        if (!istGueltigerScope(kandidat)) {
             spieler.sendMessage(prefixHinweis("Bitte einen aktuellen Server wählen.", NamedTextColor.YELLOW));
             oeffneScope(spieler);
-            return true;
+            return;
         }
         sitzung.scope(kandidat);
         oeffneBestaetigen(spieler);
-        return true;
     }
 
-    private boolean istGueltigerScope(String kandidat, Player spieler) {
+    private boolean istGueltigerScope(String kandidat) {
         if (kandidat == null || kandidat.isBlank()) {
             return false;
         }
@@ -695,11 +685,9 @@ public final class GuiManager {
                 if (katalog == null) {
                     katalog = daten.katalogLokal();
                 }
-                if (katalog != null && katalog.server() != null) {
-                    for (String server : katalog.server()) {
-                        if (normalisiert.equals(de.lightrixx.punish.model.ServerScope.normalisiereServerName(server))) {
-                            return true;
-                        }
+                for (String server : katalog.server()) {
+                    if (normalisiert.equals(de.lightrixx.punish.model.ServerScope.normalisiereServerName(server))) {
+                        return true;
                     }
                 }
             } catch (Exception e) {
@@ -710,34 +698,34 @@ public final class GuiManager {
         return false;
     }
 
-    private boolean klickBestaetigen(Player spieler, GuiSitzung sitzung, int slot) {
+    private void klickBestaetigen(Player spieler, GuiSitzung sitzung, int slot) {
         if (verweigertOhneGuiRecht(spieler)) {
-            return true;
+            return;
         }
         if (slot == 22) {
             oeffneHaupt(spieler);
-            return true;
+            return;
         }
         if (slot == 13) {
             if (!darfSilent(spieler)) {
                 spieler.sendMessage(prefixHinweis("Silent erfordert punish.allow-silent-syntax.", NamedTextColor.RED));
-                return true;
+                return;
             }
             sitzung.wechselSilent();
             oeffneBestaetigen(spieler);
-            return true;
+            return;
         }
         if (slot == 15) {
             if (!sitzung.bereitZumSenden()) {
                 spieler.sendMessage(prefixHinweis("Noch nicht komplett.", NamedTextColor.RED));
-                return true;
+                return;
             }
             var pruefAktion = sitzung.aktion();
             if (pruefAktion != null
                     && !GuiDatenDienst.hatRecht(spieler, pruefAktion.permission())) {
                 spieler.sendMessage(prefixHinweis(
                         "Dazu fehlt dir das Recht " + pruefAktion.permission() + ".", NamedTextColor.RED));
-                return true;
+                return;
             }
             if (!darfSilent(spieler)) {
                 sitzung.silent(false);
@@ -749,9 +737,7 @@ public final class GuiManager {
                 sitzungSchliessen(spieler.getUniqueId());
                 spieler.closeInventory();
             });
-            return true;
         }
-        return true;
     }
 
     private void merkeHerkunft(Player spieler, GuiMenues.Menue menue) {
@@ -779,7 +765,7 @@ public final class GuiManager {
         }
     }
 
-    private boolean klickAufheben(Player spieler, GuiMenues.GuiHolder holder, int slot) {
+    private void klickAufheben(Player spieler, GuiMenues.GuiHolder holder, int slot) {
         if (slot == 22) {
             zurueck(spieler);
         } else if (slot == 15) {
@@ -798,7 +784,6 @@ public final class GuiManager {
                         });
             }
         }
-        return true;
     }
 
     private void sendeAktion(Player spieler, String befehl, String ziel, Runnable nachErfolg) {
@@ -881,13 +866,14 @@ public final class GuiManager {
                 menue == GuiMenues.Menue.FALL ? String.valueOf(fallIds.getOrDefault(spieler.getUniqueId(), 0L)) : "");
     }
 
-    private boolean klickListe(Player spieler, GuiSitzung sitzung, int slot, GuiMenues.Menue menue) {
+    private void klickListe(Player spieler, GuiSitzung sitzung, int slot, GuiMenues.GuiHolder holder) {
+        var menue = holder.menue();
         if (verweigertOhneGuiRecht(spieler)) {
-            return true;
+            return;
         }
         if (slot == 45) {
             zurueck(spieler);
-            return true;
+            return;
         }
         if (slot == 49) {
             int seite = sitzung.seite();
@@ -902,18 +888,18 @@ public final class GuiManager {
             } else {
                 oeffneReports(spieler, seite);
             }
-            return true;
+            return;
         }
         if (slot == 48 || slot == 50) {
             int delta = slot == 50 ? 1 : -1;
             int aktuell = sitzung.seite();
             if (delta < 0 && aktuell <= 1) {
-                return true;
+                return;
             }
             if (delta > 0) {
                 Integer bekannt = listenSeiten.get(spieler.getUniqueId());
                 if (bekannt != null && aktuell >= Math.max(1, bekannt)) {
-                    return true;
+                    return;
                 }
             }
             int neu = Math.max(1, aktuell + delta);
@@ -929,40 +915,39 @@ public final class GuiManager {
             } else {
                 oeffneReports(spieler, neu);
             }
-            return true;
+            return;
         }
         if (slot >= 0 && slot < 45) {
-            String aktion = aktionFuerSlot(spieler, slot);
+            String aktion = holder.aktionen().get(slot);
             if (aktion != null && aktion.startsWith(GuiMenues.AUFHEBEN)) {
-                var holder = (GuiMenues.GuiHolder) spieler.getOpenInventory().getTopInventory().getHolder();
                 var zeile = holder.zeilen().get(slot);
                 if (zeile != null) {
                     merkeHerkunft(spieler, menue);
                     spieler.openInventory(GuiMenues.aufheben(zeile));
                 }
-                return true;
+                return;
             }
             if ("gui:status".equals(aktion) || aktion != null && aktion.startsWith("punish-status ")) {
                 merkeHerkunft(spieler, menue);
                 oeffneStatus(spieler, 1);
-                return true;
+                return;
             }
             if (aktion != null && aktion.startsWith("punish-history ")) {
                 merkeHerkunft(spieler, menue);
                 oeffneHistory(spieler, 1);
-                return true;
+                return;
             }
             if (aktion != null && aktion.startsWith("gui:")
                     && (menue == GuiMenues.Menue.DOSSIER || istModerationsMenue(menue))) {
                 merkeHerkunft(spieler, menue);
                 dossierAktion(spieler, sitzung, aktion);
-                return true;
+                return;
             }
             if (aktion != null && !aktion.isBlank()) {
                 if (menue == GuiMenues.Menue.DOSSIER && aktion.equals("reports")) {
                     merkeHerkunft(spieler, menue);
                     oeffneReports(spieler, 1);
-                    return true;
+                    return;
                 }
                 if ((menue == GuiMenues.Menue.REPORTS || menue == GuiMenues.Menue.DOSSIER)
                         && aktion.startsWith("reports info ")) {
@@ -974,7 +959,7 @@ public final class GuiManager {
                     } catch (Exception e) {
                         spieler.sendMessage(prefixHinweis("Ungültige Report-ID.", NamedTextColor.RED));
                     }
-                    return true;
+                    return;
                 }
                 if (aktion.startsWith("punish-fall ")) {
                     sendeAktion(spieler, aktion, "", () -> oeffneModeration(spieler, menue, sitzung.seite()));
@@ -988,9 +973,7 @@ public final class GuiManager {
                     }
                 }
             }
-            return true;
         }
-        return true;
     }
 
     private void dossierAktion(Player spieler, GuiSitzung sitzung, String aktion) {
@@ -1048,30 +1031,29 @@ public final class GuiManager {
         }
     }
 
-    private boolean klickReportDetail(Player spieler, GuiSitzung sitzung, int slot) {
+    private void klickReportDetail(Player spieler, int slot) {
         if (verweigertOhneGuiRecht(spieler)) {
-            return true;
+            return;
         }
         Long id = reportIds.get(spieler.getUniqueId());
         if (slot == 22) {
             reportIds.remove(spieler.getUniqueId());
             zurueck(spieler);
-            return true;
+            return;
         }
         if (slot == 26) {
             if (id != null) {
                 oeffneReportInfo(spieler, id);
             }
-            return true;
+            return;
         }
         String aktion = aktionFuerSlot(spieler, slot);
         if (aktion == null || aktion.isBlank()) {
-            return true;
+            return;
         }
         sendeAktion(spieler, aktion, "", () -> {
             if (id != null) { oeffneReportInfo(spieler, id); }
         });
-        return true;
     }
 
     private String aktionFuerSlot(Player spieler, int slot) {
@@ -1174,7 +1156,7 @@ public final class GuiManager {
         List<String> namen = new ArrayList<>();
         try {
             for (Player online : Bukkit.getOnlinePlayers()) {
-                if (online != null && online.getName() != null) {
+                if (online != null) {
                     namen.add(online.getName());
                 }
             }

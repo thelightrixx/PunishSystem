@@ -31,11 +31,11 @@ class KatalogSeiteTest {
         assertEquals(120, eins.gesamt());
         // Nur die Slots 0–44 der Inventur sind sichtbar.
         assertEquals(45, eins.eintraege().size());
-        assertEquals("server0", eins.eintraege().get(0).titel());
+        assertEquals("server0", eins.eintraege().getFirst().titel());
         var zwei = GuiBrueckenDienst.katalogSeite(anfrage(2), alle);
         assertEquals(2, zwei.seite());
         assertEquals(45, zwei.eintraege().size());
-        assertEquals("server45", zwei.eintraege().get(0).titel());
+        assertEquals("server45", zwei.eintraege().getFirst().titel());
         var drei = GuiBrueckenDienst.katalogSeite(anfrage(3), alle);
         assertEquals(30, drei.eintraege().size());
         assertEquals("server119", drei.eintraege().get(29).titel());

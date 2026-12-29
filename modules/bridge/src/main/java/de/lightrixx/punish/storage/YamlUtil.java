@@ -158,10 +158,7 @@ public final class YamlUtil {
                     datei.getAbsolutePath(), e);
             backupErstellen(datei);
             FileConfiguration wiederhergestellt = versucheWiederherstellungAusBackup(datei);
-            if (wiederhergestellt != null) {
-                return new Ladung(wiederhergestellt, true, true);
-            }
-            return new Ladung(new YamlConfiguration(), true, true);
+            return new Ladung(Objects.requireNonNullElseGet(wiederhergestellt, YamlConfiguration::new), true, true);
         }
         try {
             if (datei.length() == 0) {
@@ -176,10 +173,7 @@ public final class YamlUtil {
                         datei.getAbsolutePath(), datei.length());
                 backupErstellen(datei);
                 FileConfiguration wiederhergestellt = versucheWiederherstellungAusBackup(datei);
-                if (wiederhergestellt != null) {
-                    return new Ladung(wiederhergestellt, true, true);
-                }
-                return new Ladung(new YamlConfiguration(), true, true);
+                return new Ladung(Objects.requireNonNullElseGet(wiederhergestellt, YamlConfiguration::new), true, true);
             }
         } catch (Exception e) {
             LOG.debug("Korruptions-Heuristik für {} übersprungen.", datei.getAbsolutePath(), e);
@@ -286,7 +280,7 @@ public final class YamlUtil {
                         LOG.warn("Verwaiste Legacy-Temporärdatei {} gelöscht.", legacy);
                     }
                 } catch (Exception e) {
-                    LOG.debug("Legacy-Temporärdatei konnte nicht gelöscht werden.", legacy, e);
+                    LOG.debug("Legacy-Temporärdatei {} konnte nicht gelöscht werden.", legacy, e);
                 }
             }
         } catch (Exception e) {
@@ -417,19 +411,11 @@ public final class YamlUtil {
                         return false;
                     }
                     String ausschnitt = new String(puffer, 0, gelesen).trim();
-                    if (ausschnitt.isEmpty() || ausschnitt.equals("{}") || ausschnitt.equals("[]")
-                            || ausschnitt.equals("null") || ausschnitt.equals("~")) {
-                        return false;
-                    }
-                    return true;
+                    return !istLeeresYaml(ausschnitt);
                 }
             }
             String inhalt = Files.readString(datei.toPath());
-            String getrimmtGesamt = inhalt.trim();
-
-            if (getrimmtGesamt.isEmpty() || getrimmtGesamt.equals("{}")
-                    || getrimmtGesamt.equals("[]") || getrimmtGesamt.equals("null")
-                    || getrimmtGesamt.equals("~")) {
+            if (istLeeresYaml(inhalt.trim())) {
                 return false;
             }
             for (String zeile : inhalt.split("\n")) {
@@ -443,6 +429,10 @@ public final class YamlUtil {
         } catch (IOException e) {
             return false;
         }
+    }
+
+    private static boolean istLeeresYaml(String text) {
+        return text.isEmpty() || text.equals("{}") || text.equals("[]") || text.equals("null") || text.equals("~");
     }
 
     private void sicherstelleVerzeichnis(File datei) {

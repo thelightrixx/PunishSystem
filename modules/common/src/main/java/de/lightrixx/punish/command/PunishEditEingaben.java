@@ -99,8 +99,8 @@ final class PunishEditEingaben {
                 dauerMillis, dauerUngueltig, dauerRoh, perm, grundExplizit);
     }
 
-    Felder parseFelderMitLegacyDauer(String[] args, int start) {
-        Felder basis = parseFelder(args, start);
+    Felder parseFelderMitLegacyDauer(String[] args) {
+        Felder basis = parseFelder(args, 1);
         if (basis.dauerMillis() != null || basis.perm() || basis.dauerUngueltig() || basis.grundExplizit()) {
             return basis;
         }
@@ -156,8 +156,8 @@ final class PunishEditEingaben {
         }
     }
 
-    int skipVorschauTokens(String[] args, int nummerIndex, int nummer, VerstossRecord record) {
-        if (record == null || args.length <= nummerIndex + 1) {
+    int skipVorschauTokens(String[] args, int nummer, VerstossRecord record) {
+        if (record == null || args.length <= 2) {
             return 0;
         }
         String kennung;
@@ -168,11 +168,11 @@ final class PunishEditEingaben {
             LOG.debug("Verstoß-Vorschau konnte nicht gelesen werden.", e);
             return 0;
         }
-        return skipTokenSequenz(args, nummerIndex, nummer, kennung.split(" "));
+        return skipTokenSequenz(args, nummer, kennung.split(" "));
     }
 
-    int skipVorschauTokens(String[] args, int nummerIndex, int nummer, String vorschau) {
-        if (vorschau == null || vorschau.isBlank() || args.length <= nummerIndex + 1) {
+    int skipVorschauTokens(String[] args, int nummer, String vorschau) {
+        if (vorschau == null || vorschau.isBlank() || args.length <= 2) {
             return 0;
         }
         String sauber;
@@ -182,14 +182,14 @@ final class PunishEditEingaben {
             LOG.debug("Vorschau konnte nicht maskiert werden.", e);
             sauber = vorschau;
         }
-        return skipTokenSequenz(args, nummerIndex, nummer, sauber.split(" "));
+        return skipTokenSequenz(args, nummer, sauber.split(" "));
     }
 
-    int skipTokenSequenz(String[] args, int nummerIndex, int nummer, String[] tokens) {
+    int skipTokenSequenz(String[] args, int nummer, String[] tokens) {
         if (tokens == null || tokens.length == 0) {
             return 0;
         }
-        int start = nummerIndex + 1;
+        int start = 2;
         if (args.length >= start + tokens.length) {
             boolean treffer = true;
             for (int i = 0; i < tokens.length; i++) {
@@ -203,8 +203,8 @@ final class PunishEditEingaben {
             }
         }
 
-        if (tokens.length > 1 && args.length > nummerIndex && args[nummerIndex] != null
-                && args[nummerIndex].trim().equals(nummer + " " + tokens[0])) {
+        if (tokens.length > 1 && args.length > 1 && args[1] != null
+                && args[1].trim().equals(nummer + " " + tokens[0])) {
             String[] rest = Arrays.copyOfRange(tokens, 1, tokens.length);
             if (args.length >= start + rest.length) {
                 boolean treffer = true;

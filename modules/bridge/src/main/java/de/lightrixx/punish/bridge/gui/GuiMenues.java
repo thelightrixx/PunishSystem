@@ -11,6 +11,7 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,26 +24,56 @@ public final class GuiMenues {
         AUFHEBEN, REPORT_DETAIL, DOSSIER, FAELLE, FALL, STRAFKATALOG, PRUEFUNG
     }
 
-    public record GuiHolder(Menue menue, Map<Integer, String> aktionen, Map<Integer, Protokoll.GuiZeile> zeilen,
-                            int seite, int seiten) implements InventoryHolder {
+    public static final class GuiHolder implements InventoryHolder {
+        private record Inhalt(Menue menue, Map<Integer, String> aktionen, Map<Integer, Protokoll.GuiZeile> zeilen,
+                              int seite, int seiten) {}
+
+        private final Inhalt inhalt;
+        private Inventory inventar;
+
+        public GuiHolder(Menue menue, Map<Integer, String> aktionen, Map<Integer, Protokoll.GuiZeile> zeilen,
+                         int seite, int seiten) {
+            java.util.Objects.requireNonNull(menue, "Das Menü darf nicht null sein.");
+            inhalt = new Inhalt(menue, Map.copyOf(aktionen), Map.copyOf(zeilen), seite, seiten);
+        }
+
         public GuiHolder(Menue menue, Map<Integer, String> aktionen) {
             this(menue, aktionen, Map.of(), 1, 1);
         }
 
         public GuiHolder(Menue menue) {
-            this(menue, java.util.Map.of());
+            this(menue, Map.of());
         }
 
-        public GuiHolder {
-            java.util.Objects.requireNonNull(menue, "Das Menü darf nicht null sein.");
-            aktionen = Map.copyOf(aktionen);
-            zeilen = Map.copyOf(zeilen);
+        public Menue menue() { return inhalt.menue(); }
+        public Map<Integer, String> aktionen() { return inhalt.aktionen(); }
+        public Map<Integer, Protokoll.GuiZeile> zeilen() { return inhalt.zeilen(); }
+        public int seite() { return inhalt.seite(); }
+        public int seiten() { return inhalt.seiten(); }
+
+        @Override
+        public boolean equals(Object obj) {
+            return obj instanceof GuiHolder anderer && inhalt.equals(anderer.inhalt);
         }
 
         @Override
-        public Inventory getInventory() {
-            return null;
+        public int hashCode() {
+            return inhalt.hashCode();
         }
+
+        @Override
+        public @NotNull Inventory getInventory() {
+            if (inventar == null) {
+                throw new IllegalStateException("Das Menü hat noch kein Inventar.");
+            }
+            return inventar;
+        }
+    }
+
+    private static Inventory inventar(GuiHolder holder, int groesse, Component titel) {
+        // Bukkit benötigt den Holder bereits beim Erzeugen des zugehörigen Inventars.
+        holder.inventar = Bukkit.createInventory(holder, groesse, titel);
+        return holder.inventar;
     }
 
     private static final MiniMessage MM = MiniMessage.miniMessage();
@@ -148,7 +179,7 @@ public final class GuiMenues {
     }
 
     public static Inventory haupt(GuiSitzung sitzung, boolean darfAlts) {
-        Inventory inv = Bukkit.createInventory(new GuiHolder(Menue.HAUPT), 27, titel(HAUPT_TITEL + "  •  " + sitzung.vorschau()));
+        Inventory inv = inventar(new GuiHolder(Menue.HAUPT), 27, titel(HAUPT_TITEL + "  •  " + sitzung.vorschau()));
         String ziel = sitzung.ziel().isBlank() ? "<gray>nicht gewählt" : "<white>" + escape(sitzung.ziel());
         String aktion = sitzung.aktion() == null ? "<gray>nicht gewählt" : "<white>" + sitzung.aktion().befehl();
         inv.setItem(10, item(Material.PLAYER_HEAD, "<yellow>1. Spieler: " + ziel,
@@ -200,7 +231,7 @@ public final class GuiMenues {
     }
 
     public static Inventory spieler(List<String> namen, int seite, boolean mehr) {
-        Inventory inv = Bukkit.createInventory(new GuiHolder(Menue.SPIELER), 54, titel("Spieler  •  Seite " + seite));
+        Inventory inv = inventar(new GuiHolder(Menue.SPIELER), 54, titel("Spieler  •  Seite " + seite));
         int slot = 0;
         for (String n : namen) {
             if (slot >= 45) {
@@ -221,7 +252,7 @@ public final class GuiMenues {
     }
 
     public static Inventory aktion(Player sender) {
-        Inventory inv = Bukkit.createInventory(new GuiHolder(Menue.AKTION), 27, titel("Aktion wählen"));
+        Inventory inv = inventar(new GuiHolder(Menue.AKTION), 27, titel("Aktion wählen"));
         GuiSitzung.Aktion[] alle = GuiSitzung.Aktion.values();
         Material[] icons = {Material.IRON_SWORD, Material.NETHERITE_SWORD, Material.PAPER,
                 Material.STICK, Material.CLOCK, Material.ICE, Material.BOOK, Material.WRITABLE_BOOK,
@@ -229,7 +260,7 @@ public final class GuiMenues {
         for (int i = 0; i < alle.length && i < 13; i++) {
             var a = alle[i];
             boolean darf = GuiDatenDienst.hatRecht(sender, a.permission());
-            inv.setItem(7 + i > 26 ? i : 7 + i,
+            inv.setItem(7 + i,
                     item(darf ? icons[i % icons.length] : Material.GRAY_STAINED_GLASS,
                             (darf ? "<white>" : "<gray>") + a.befehl(),
                             darf ? List.of("<gray>Klick: wählen") : List.of("<red>Keine Berechtigung: " + a.permission())));
@@ -261,7 +292,7 @@ public final class GuiMenues {
         int groesse = holder.menue() == Menue.GRUND ? 54 : 27;
         String suffix = lokal ? " · lokal" : "";
         if (holder.seiten() > 1) { suffix += " · " + holder.seite() + "/" + holder.seiten(); }
-        var inv = Bukkit.createInventory(holder, groesse, titel(titel + suffix));
+        var inv = inventar(holder, groesse, titel(titel + suffix));
         inv.setItem(groesse == 54 ? 45 : 22, item(Material.ARROW, "<gray>Zurück", List.of()));
         if (holder.seite() > 1) {
             inv.setItem(groesse - 3, item(Material.ARROW, "<gray>Vorige Seite", List.of()));
@@ -334,7 +365,7 @@ public final class GuiMenues {
 
     static Inventory aufheben(Protokoll.GuiZeile zeile) {
         var holder = new GuiHolder(Menue.AUFHEBEN, Map.of(), Map.of(15, zeile), 1, 1);
-        var inv = Bukkit.createInventory(holder, 27, titel("Aufhebung bestätigen"));
+        var inv = inventar(holder, 27, titel("Aufhebung bestätigen"));
         List<String> lore = new ArrayList<>();
         lore.add("<white>/" + escape(zeile.meta()));
         for (String zeileText : zeile.details().split("\n")) { lore.add("<gray>" + escape(zeileText)); }
@@ -349,7 +380,7 @@ public final class GuiMenues {
     }
 
     public static Inventory bestaetigen(GuiSitzung sitzung, boolean darfSilent) {
-        Inventory inv = Bukkit.createInventory(new GuiHolder(Menue.BESTAETIGEN), 27, titel("Bestätigen"));
+        Inventory inv = inventar(new GuiHolder(Menue.BESTAETIGEN), 27, titel("Bestätigen"));
         inv.setItem(11, item(Material.PAPER, "<white>" + escape(sitzung.vorschau()),
                 List.of("<gray>Ziel: " + escape(sitzung.ziel()), "<gray>Aktion: " + (sitzung.aktion() == null ? "-" : sitzung.aktion().befehl()),
                         "<gray>Grund: " + escape(sitzung.grund()), "<gray>Dauer: " + escape(dauerText(sitzung)),
@@ -384,7 +415,7 @@ public final class GuiMenues {
                 slot++;
             }
         }
-        Inventory inv = Bukkit.createInventory(new GuiHolder(menue, aktionen, zeilen, seite, seiten), 54,
+        Inventory inv = inventar(new GuiHolder(menue, aktionen, zeilen, seite, seiten), 54,
                 titel(kopf + "  •  " + seite + "/" + seiten));
         if (antwort == null || !antwort.erfolg()) {
             String titelText = antwort == null
@@ -469,7 +500,7 @@ public final class GuiMenues {
             String aktion = aktionen.get(i).aktion();
             if (!aktion.isBlank()) { slotAktionen.put(slots[i], aktion); }
         }
-        Inventory inv = Bukkit.createInventory(new GuiHolder(Menue.REPORT_DETAIL, slotAktionen), 27,
+        Inventory inv = inventar(new GuiHolder(Menue.REPORT_DETAIL, slotAktionen), 27,
                 titel("Report #" + id));
         if (antwort == null || !antwort.erfolg()) {
             inv.setItem(13, item(Material.RED_CONCRETE, "<red>Report nicht verfügbar",

@@ -64,25 +64,19 @@ public final class BanRepository {
     private volatile Map<StrafSchluessel, BanRecord> banns = new ConcurrentHashMap<>();
 
     private volatile ConcurrentHashMap<String, Object> rohQuarantaene = new ConcurrentHashMap<>();
-    private final File datei;
-    private final YamlSpeicher yamlSpeicher;
+    private final Speicherziel<YamlSpeicher, SqlZugang> speicherziel;
     private final IoExecutor ioExecutor;
-    private final MysqlVerbindung mysql;
     private volatile StrafAliase aliase = new StrafAliase();
 
     public BanRepository(File datenOrdner, YamlSpeicher yamlSpeicher, IoExecutor ioExecutor) {
         Objects.requireNonNull(datenOrdner, "Der Datenordner darf nicht null sein.");
-        this.yamlSpeicher = Objects.requireNonNull(yamlSpeicher, "Das YAML-Werkzeug darf nicht null sein.");
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.datei = new File(datenOrdner, DATEI_NAME);
-        this.mysql = null;
+        this.speicherziel = new Speicherziel<>(new File(datenOrdner, DATEI_NAME), yamlSpeicher);
     }
 
     public BanRepository(MysqlVerbindung mysql, IoExecutor ioExecutor) {
-        this.mysql = Objects.requireNonNull(mysql, "Die MySQL-Verbindung darf nicht null sein.");
+        this.speicherziel = new Speicherziel<>(mysql::verbindung);
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.datei = null;
-        this.yamlSpeicher = null;
     }
 
 
@@ -97,7 +91,7 @@ public final class BanRepository {
     public <T> T dauerhaft(Supplier<T> arbeit) {
         return SpeicherTransaktion.ausfuehren(ioExecutor, () -> {
             SpeicherTransaktion.sichereArbeitskarte(this, banns, (vorher, geaendert) -> {
-            if (mysql == null) {
+            if (!istMysql()) {
                 speichern();
             } else {
                 for (var key : geaendert) {
@@ -112,7 +106,7 @@ public final class BanRepository {
     }
 
     public boolean istMysql() {
-        return mysql != null;
+        return speicherziel.istMysql();
     }
 
     public void laden() {
@@ -125,14 +119,14 @@ public final class BanRepository {
         } catch (RuntimeException e) {
             LOG.debug("Idle-Wait vor Ban-Reload übersprungen.", e);
         }
-        if (mysql != null) {
+        if (istMysql()) {
             ladeAusMysql();
             return;
         }
         StoreLock.LOCK.writeLock().lock();
         try {
             int alteGroesse = bestand().size();
-            YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
+            YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(speicherziel.yaml(), speicherziel.pfad());
             Map<String, Object> daten = ladeStatus.daten();
         ConcurrentHashMap<StrafSchluessel, BanRecord> tmp = new ConcurrentHashMap<>();
         ConcurrentHashMap<String, Object> tmpRoh = new ConcurrentHashMap<>();
@@ -262,7 +256,7 @@ public final class BanRepository {
                 }
             }
             if (entfernt > 0) {
-                if (mysql != null) {
+                if (istMysql()) {
                     var geloescht = List.copyOf(abgelaufen.values());
                     ioExecutor.ausfuehren(() -> loescheBatchNachMysql(geloescht));
                 } else {
@@ -292,7 +286,7 @@ public final class BanRepository {
                 }
             }
             var vorher = bestand().put(StrafSchluessel.von(bann.spielerUuid(), bann.scope()), bann);
-            if (mysql != null) {
+            if (istMysql()) {
                 ioExecutor.ausfuehren(() -> schreibeRevision(bann, vorher));
             } else {
                 speichern();
@@ -310,7 +304,7 @@ public final class BanRepository {
             return bannenWennFrei(bann) ? BannPersistenz.ERFOLG : BannPersistenz.BEREITS_GEBANNT;
         }
         Objects.requireNonNull(bann, "Der Bann darf nicht null sein.");
-        if (mysql != null) {
+        if (istMysql()) {
             try {
                 return dauerhaft(() -> bannenWennFreiDauerhaft(bann));
             } catch (RuntimeException fehler) {
@@ -381,7 +375,7 @@ public final class BanRepository {
                 }
             }
             if (!gesetzt.isEmpty()) {
-                if (mysql != null) {
+                if (istMysql()) {
                     final List<BanRecord> batch = List.copyOf(gesetzt);
                     ioExecutor.ausfuehren(() -> upsertBatchNachMysql(batch));
                 } else {
@@ -404,7 +398,7 @@ public final class BanRepository {
         try {
             BanRecord entfernt = bestand().remove(StrafSchluessel.von(spielerUuid, scope));
             if (entfernt != null) {
-                if (mysql != null) {
+                if (istMysql()) {
                     ioExecutor.ausfuehren(() -> loescheRevision(entfernt));
                 } else {
                     speichern();
@@ -437,7 +431,7 @@ public final class BanRepository {
                 return false;
             }
             try {
-                if (mysql != null) {
+                if (istMysql()) {
                     loescheRevision(entfernt);
                 } else {
                     speichernDauerhaft();
@@ -476,7 +470,7 @@ public final class BanRepository {
         Collection<BanRecord> snapshot = List.copyOf(bestand().values());
         Map<String, Object> rohSnapshot = new HashMap<>(rohQuarantaene);
         Map<String, Object> root = konfigurationErstellen(snapshot, rohSnapshot);
-        yamlSpeicher.speichern(root, datei);
+        speicherziel.yaml().speichern(root, speicherziel.pfad());
     }
 
     public Optional<BanRecord> entbannenWenn(UUID spielerUuid, ServerScope scope, Predicate<BanRecord> bedingung) {
@@ -492,7 +486,7 @@ public final class BanRepository {
             BanRecord bestehend = bestand().get(key);
             if (bestehend != null && bedingung.test(bestehend)
                     && bestand().remove(key, bestehend)) {
-                if (mysql != null) {
+                if (istMysql()) {
                     ioExecutor.ausfuehren(() -> loescheRevision(bestehend));
                 } else {
                     speichern();
@@ -527,7 +521,7 @@ public final class BanRepository {
             BanRecord bestehend = bestand().get(key);
             if (bestehend != null && bedingung.test(bestehend)
                     && bestand().replace(key, bestehend, neu)) {
-                if (mysql != null) {
+                if (istMysql()) {
                     ioExecutor.ausfuehren(() -> schreibeRevision(neu, bestehend));
                 } else {
                     speichern();
@@ -566,7 +560,7 @@ public final class BanRepository {
                 }
             }
             if (!entfernt.isEmpty()) {
-                if (mysql != null) {
+                if (istMysql()) {
                     var geloescht = List.copyOf(entfernt);
                     ioExecutor.ausfuehren(() -> loescheBatchNachMysql(geloescht));
                 } else {
@@ -645,12 +639,13 @@ public final class BanRepository {
         Collection<BanRecord> snapshot = List.copyOf(bestand().values());
         Map<String, Object> rohSnapshot = new HashMap<>(rohQuarantaene);
         Map<String, Object> root = konfigurationErstellen(snapshot, rohSnapshot);
-        ioExecutor.ausfuehrenMitSchluessel(datei.getName(), () -> yamlSpeicher.speichern(root, datei));
+        ioExecutor.ausfuehrenMitSchluessel(speicherziel.pfad().getName(),
+                () -> speicherziel.yaml().speichern(root, speicherziel.pfad()));
     }
 
     public int migrationImport(Collection<BanRecord> alle) {
         Objects.requireNonNull(alle, "Die Bann-Liste darf nicht null sein.");
-        if (mysql == null) {
+        if (!istMysql()) {
             throw new IllegalStateException("Migration nur im MySQL-Modus möglich.");
         }
         StoreLock.LOCK.writeLock().lock();
@@ -672,8 +667,8 @@ public final class BanRepository {
     }
 
     private void sichereRevision(BanRecord ziel, BanRecord erwartet) {
-        if (mysql != null) {
-            ioExecutor.ausfuehren(() -> aliase.pruefeRevision(mysql, MysqlSchema.T_BANS, "uuid",
+        if (istMysql()) {
+            ioExecutor.ausfuehren(() -> aliase.pruefeRevision(speicherziel.mysql(), MysqlSchema.T_BANS, "uuid",
                     ziel.spielerUuid().toString(), ziel.scope().speicherwert(), erwartet, BanRepository::zeileLesen));
         }
     }
@@ -681,7 +676,7 @@ public final class BanRepository {
     private void ladeAusMysql() {
         StoreLock.LOCK.writeLock().lock();
         try {
-            var neu = StrafMysql.spieler(mysql, MYSQL_BANN_LESEN, "Banns",
+            var neu = StrafMysql.spieler(speicherziel.mysql(), MYSQL_BANN_LESEN, "Banns",
                     BanRepository::zeileLesen, bann -> StrafSchluessel.von(bann.spielerUuid(), bann.scope()));
             aliase = neu.aliase();
             banns = neu.eintraege();
@@ -702,7 +697,7 @@ public final class BanRepository {
             }
         }
 
-        try (Connection verbindung = mysql.verbindung()) {
+        try (Connection verbindung = speicherziel.mysql().verbindung()) {
             // InnoDB sperrt auch die Lücken im Primärindex. So kann zwischen
             // dem Abgleich und dem Commit keine weitere Zeile eingefügt werden.
             verbindung.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
@@ -765,7 +760,7 @@ public final class BanRepository {
     }
 
     private void loescheRevision(BanRecord erwartet) {
-        try (Connection verbindung = mysql.verbindung();
+        try (Connection verbindung = speicherziel.mysql().verbindung();
              var loeschen = verbindung.prepareStatement(MYSQL_BANN_REVISION_LOESCHEN)) {
             bindeUpsert(loeschen, erwartet);
             if (loeschen.executeUpdate() != 1) {
@@ -790,7 +785,7 @@ public final class BanRepository {
 
     private void schreibeZeile(BanRecord bann, String sql) {
         Objects.requireNonNull(bann, "Der Bann darf nicht null sein.");
-        StrafMysql.schreiben(mysql, "Bann-Zeile konnte nicht nach MySQL geschrieben werden.", verbindung -> {
+        StrafMysql.schreiben(speicherziel.mysql(), "Bann-Zeile konnte nicht nach MySQL geschrieben werden.", verbindung -> {
             try (PreparedStatement upsert = verbindung.prepareStatement(sql)) {
                 bindeUpsert(upsert, bann);
                 upsert.executeUpdate();
@@ -801,7 +796,7 @@ public final class BanRepository {
     void loescheZeileNachMysql(UUID spielerUuid, ServerScope scope) {
         Objects.requireNonNull(spielerUuid, "Die Spieler-UUID darf nicht null sein.");
         Objects.requireNonNull(scope, "Der Scope darf nicht null sein.");
-        try (Connection verbindung = mysql.verbindung();
+        try (Connection verbindung = speicherziel.mysql().verbindung();
                 PreparedStatement loeschen = verbindung.prepareStatement(MYSQL_BANN_LOESCHEN)) {
             aliase.binde(loeschen, spielerUuid.toString(), scope.speicherwert());
             loeschen.executeUpdate();
@@ -812,7 +807,7 @@ public final class BanRepository {
     }
 
     private void loescheBatchNachMysql(Collection<BanRecord> records) {
-        try (Connection verbindung = mysql.verbindung();
+        try (Connection verbindung = speicherziel.mysql().verbindung();
              var loeschen = verbindung.prepareStatement(MYSQL_BANN_REVISION_LOESCHEN)) {
             for (var erwartet : records) {
                 bindeUpsert(loeschen, erwartet);
@@ -831,7 +826,7 @@ public final class BanRepository {
         if (records == null || records.isEmpty()) {
             return;
         }
-        StrafMysql.schreiben(mysql, "Bann-Batch-Upsert fehlgeschlagen.", verbindung -> {
+        StrafMysql.schreiben(speicherziel.mysql(), "Bann-Batch-Upsert fehlgeschlagen.", verbindung -> {
             try (PreparedStatement upsert = verbindung.prepareStatement(MYSQL_BANN_UPSERT)) {
                 schreibeUpsertBatch(upsert, records);
             }
@@ -880,22 +875,26 @@ public final class BanRepository {
                 scope);
     }
 
+    private static Map<String, Object> bannAbschnitt(BanRecord bann) {
+        Map<String, Object> abschnitt = new LinkedHashMap<>();
+        abschnitt.put(SCHLUESSEL_SPIELER_NAME, bann.spielerName());
+        abschnitt.put(SCHLUESSEL_GRUND, bann.grund());
+        abschnitt.put(SCHLUESSEL_AUSFUEHRER, bann.ausfuehrer());
+        abschnitt.put(SCHLUESSEL_ERSTELLT_AM, bann.erstelltAm());
+        if (bann.ablaufAm() != null) {
+            abschnitt.put(SCHLUESSEL_ABLAUF_AM, bann.ablaufAm());
+        }
+        abschnitt.put(SCHLUESSEL_AUTO_BANN, bann.autoBann());
+        abschnitt.put(SCHLUESSEL_SCOPE, bann.scope().speicherwert());
+        return abschnitt;
+    }
+
     private Map<String, Object> konfigurationErstellen(Collection<BanRecord> eintraege,
                                                       Map<String, Object> rohQuarantaene) {
         Map<String, Object> root = new LinkedHashMap<>();
         for (BanRecord bann : eintraege) {
             String pfad = bann.spielerUuid() + "|" + bann.scope().speicherwert();
-            Map<String, Object> abschnitt = new LinkedHashMap<>();
-            abschnitt.put(SCHLUESSEL_SPIELER_NAME, bann.spielerName());
-            abschnitt.put(SCHLUESSEL_GRUND, bann.grund());
-            abschnitt.put(SCHLUESSEL_AUSFUEHRER, bann.ausfuehrer());
-            abschnitt.put(SCHLUESSEL_ERSTELLT_AM, bann.erstelltAm());
-            if (bann.ablaufAm() != null) {
-                abschnitt.put(SCHLUESSEL_ABLAUF_AM, bann.ablaufAm());
-            }
-            abschnitt.put(SCHLUESSEL_AUTO_BANN, bann.autoBann());
-            abschnitt.put(SCHLUESSEL_SCOPE, bann.scope().speicherwert());
-            root.put(pfad, abschnitt);
+            root.put(pfad, bannAbschnitt(bann));
         }
         if (rohQuarantaene != null) {
             for (Map.Entry<String, Object> roh : rohQuarantaene.entrySet()) {

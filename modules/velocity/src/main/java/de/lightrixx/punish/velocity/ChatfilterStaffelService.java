@@ -57,6 +57,11 @@ public final class ChatfilterStaffelService {
     }
 
     private record Fenster(Deque<ZaehlTreffer> zeiten, Set<Stufe> regeln, Map<Stufe, Long> ausgeloest) {
+        synchronized boolean abgelaufen(long jetzt, long fensterMillis) {
+            ZaehlTreffer zuletzt = zeiten.peekLast();
+            return zuletzt == null || jetzt - zuletzt.zeit() > fensterMillis;
+        }
+
         void setzeUnterschritteneStufenZurueck() {
             ausgeloest.keySet().removeIf(stufe -> stufe.anzahl() > zeiten.size());
         }
@@ -187,7 +192,7 @@ public final class ChatfilterStaffelService {
         if (fenster.size() < MAX_SPIELER) {
             return;
         }
-        fenster.entrySet().removeIf(e -> istFensterAbgelaufen(e.getValue(), jetzt, fensterMillis));
+        fenster.entrySet().removeIf(e -> e.getValue().abgelaufen(jetzt, fensterMillis));
         while (fenster.size() >= MAX_SPIELER) {
             UUID aeltester = null;
             Fenster aeltestes = null;
@@ -212,24 +217,18 @@ public final class ChatfilterStaffelService {
         }
     }
 
-    private static boolean istFensterAbgelaufen(Fenster fenster, long jetzt, long fensterMillis) {
-        synchronized (fenster) {
-            ZaehlTreffer zuletzt = fenster.zeiten.peekLast();
-            return zuletzt == null || jetzt - zuletzt.zeit() > fensterMillis;
-        }
-    }
-
     int fensterGroesse() {
         return fenster.size();
     }
 
     private void sendeTeamInfo(String name, Protokoll.ChatfilterTreffer treffer) {
         try {
-            boolean klartext = true;
+            boolean klartext;
             try {
                 klartext = konfiguration.chatfilterKlartextUbertragen();
-            } catch (Exception e) {
-                klartext = true;
+            } catch (RuntimeException e) {
+                LOG.warn("Klartext-Einstellung nicht lesbar. Die Team-Info enthält nur den Hash.", e);
+                klartext = false;
             }
             String text;
             if (klartext) {

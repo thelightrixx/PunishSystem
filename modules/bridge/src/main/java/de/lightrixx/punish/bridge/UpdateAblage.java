@@ -45,7 +45,7 @@ final class UpdateAblage {
             try (var dateien = Files.newDirectoryStream(ordner)) {
                 for (Path datei : dateien) {
                     if (!moeglicheBridge(datei)) continue;
-                    if (kandidat != null || !istKandidat(datei,
+                    if (kandidat != null || istUnzulaessig(datei,
                             Files.readAttributes(datei, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS))) {
                         throw new IOException("Unklare Vormerkung im Update-Ordner.");
                     }
@@ -133,7 +133,7 @@ final class UpdateAblage {
             throw new IOException("Die aktive Bridge darf nicht als Update-Ziel dienen.");
         }
         var attribute = Files.readAttributes(gefunden, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        if (!istKandidat(gefunden, attribute)) {
+        if (istUnzulaessig(gefunden, attribute)) {
             throw new IOException("Unklarer Update-Kandidat: " + gefunden);
         }
         String vorhanden;
@@ -161,9 +161,9 @@ final class UpdateAblage {
         return new Bestand(gefunden, Stand.IDENTISCH, false);
     }
 
-    private static boolean istKandidat(Path datei, BasicFileAttributes attribute) {
-        return attribute.isRegularFile() && attribute.size() <= Protokoll.MAX_UPDATE_DATEI_BYTES
-                && datei.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar");
+    private static boolean istUnzulaessig(Path datei, BasicFileAttributes attribute) {
+        return !attribute.isRegularFile() || attribute.size() > Protokoll.MAX_UPDATE_DATEI_BYTES
+                || !datei.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar");
     }
 
     private boolean selbeDatei(BasicFileAttributes bestand) {

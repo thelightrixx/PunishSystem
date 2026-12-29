@@ -23,7 +23,6 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalMatchers.aryEq;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class BrigadierHinweisTest {
@@ -223,10 +222,9 @@ class BrigadierHinweisTest {
                 new BridgeBrigadierBefehle.Eintrag("ban-ip",
                         List.of("banip", "punish:ban-ip", "punish:banip"), "Test", tunnel),
                 new BridgeBrigadierBefehle.Eintrag("unban-ip",
-                        List.of("unbanip", "punish:unban-ip", "punish:unbanip"), "Test", tunnel)), true);
+                        List.of("unbanip", "punish:unban-ip", "punish:unbanip"), "Test", tunnel)));
 
-        @SuppressWarnings("unchecked")
-        var captor = ArgumentCaptor.forClass(Collection.class);
+        ArgumentCaptor<Collection<String>> captor = ArgumentCaptor.captor();
         verify(registrar, atLeastOnce()).register(any(), anyString(), captor.capture());
         for (Collection<?> aliase : captor.getAllValues()) {
             List<String> namen = aliase.stream().filter(Objects::nonNull)
@@ -235,6 +233,12 @@ class BrigadierHinweisTest {
             assertEquals(namen.size(), new HashSet<>(namen).size(),
                     "Doppelte Aliase würden die Brigadier-Registrierung abbrechen: " + namen);
         }
+    }
+
+    @Test
+    void katalogOhneKonfigurationLiefertKeineRegeln() {
+        var katalog = new BridgeBefehlWeiterleitung(mock(KanalClient.class), "punish-katalog", "", false);
+        assertTrue(katalog.vorschlaege(mock(CommandSender.class), new String[]{"Steve", ""}).isEmpty());
     }
 
     @Test

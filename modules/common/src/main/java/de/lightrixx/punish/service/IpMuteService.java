@@ -60,7 +60,7 @@ public final class IpMuteService {
     }
 
     private void benachrichtige() {
-        if (SpeicherTransaktion.verzoegere(() -> benachrichtige())) {
+        if (SpeicherTransaktion.verzoegere(this::benachrichtige)) {
             return;
         }
         if (beobachter.isEmpty()) {

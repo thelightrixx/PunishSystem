@@ -1,11 +1,11 @@
 <img align="right" src="docs/logo.svg" width="72" height="72" alt="">
 
-# PunishSystem v4.7.1
+# PunishSystem v4.7.2
 
 [![Build](https://github.com/thelightrixx/PunishSystem/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/thelightrixx/PunishSystem/actions/workflows/build.yml)
 [![Lizenz MIT](https://img.shields.io/badge/Lizenz-MIT-cb2d3e)](LICENSE)
 
-**[Download](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.1) · [Handbuch](https://thelightrixx.github.io/PunishSystem/) · [Changelog](https://thelightrixx.github.io/PunishSystem/#/changelog)**
+**[Download](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.2) · [Handbuch](https://thelightrixx.github.io/PunishSystem/) · [Changelog](https://thelightrixx.github.io/PunishSystem/#/changelog)**
 
 Mit PunishSystem verwaltest du Bans, Mutes und Timeouts für einzelne Minecraft-Server oder dein gesamtes Velocity-Netzwerk. Dein Team kann Reports, Notizen und Beweise zu einem Fall bündeln und bei wiederholten Verstößen Strafvorlagen nutzen.
 
@@ -31,7 +31,7 @@ Mit `/punish <Spieler> <Vorlage> [Text]` oder kurz `/ps <Spieler> <Vorlage> [Tex
 Lies vor dem Update den Changelog. Sichere die JARs, die Plugin- und Update-Ordner und gegebenenfalls die Datenbank.
 <!-- /SHARED:readme-update-note -->
 
-**Für v4.7.1** muss der Servername jeder Bridge mit dem Eintrag in Velocity übereinstimmen. Sonst lehnt der Proxy die Anmeldung ab. Aktualisiere Proxy und Bridges gemeinsam. Prüfe mit `/punish-update status` die laufenden Versionen und mit `/punish-diagnostics` den Speicher und die Verbindungen, bevor du den Zugang öffnest.
+**Update auf v4.7.2** Prüfe bei Problemen mit der Textverteilung, ob `netzwerk` in `general.yml` eine YAML-Zuordnung ist. Der Servername jeder Bridge muss mit dem Eintrag in Velocity übereinstimmen. Sonst lehnt der Proxy die Anmeldung ab. Aktualisiere Proxy und Bridges gemeinsam. Prüfe mit `/punish-update status` die laufenden Versionen und mit `/punish-diagnostics` den Speicher und die Verbindungen, bevor du den Zugang öffnest.
 
 [Update-Anleitung](https://thelightrixx.github.io/PunishSystem/#/betrieb) · [Sicherungen](https://thelightrixx.github.io/PunishSystem/#/speicher) · [Direkttunnel](https://thelightrixx.github.io/PunishSystem/#/config-general/direkttunnel)
 

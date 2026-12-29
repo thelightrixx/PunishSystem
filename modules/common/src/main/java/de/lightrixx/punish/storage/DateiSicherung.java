@@ -114,18 +114,68 @@ public final class DateiSicherung {
         }
     }
 
-    // Windows kann das Umbenennen einer gerade geprüften Kopie kurzzeitig sperren.
-    // Nach dem ersten Versuch darf ein inzwischen angelegtes Ziel nicht mehr weichen.
     static void aktiviereOrdner(Path kopie, Path ziel, DateiAktion verschieben) throws IOException {
-        for (int versuch = 0; ; versuch++) {
-            if (!Files.notExists(ziel, LinkOption.NOFOLLOW_LINKS)) {
-                throw new IOException("Ziel der Ordnerübernahme ist nicht mehr frei: " + ziel);
+        beiDateisperre(kopie, ziel, (von, nach) -> {
+            if (!Files.isDirectory(von, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Die geprüfte Ordnerkopie fehlt: " + von);
             }
+            if (!Files.notExists(nach, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Ziel der Ordnerübernahme ist nicht mehr frei: " + nach);
+            }
+            verschieben.ausfuehren(von, nach);
+        });
+    }
+
+    /** Ersetzt eine vorhandene UTF-8-Datei nur bei unverändertem Ausgangsstand. */
+    public static void ersetzeTextdatei(Path temporaer, Path ziel, String vorher) throws IOException {
+        ersetzeTextdatei(temporaer, ziel, vorher, (von, nach) -> {
             try {
-                verschieben.ausfuehren(kopie, ziel);
+                Files.move(von, nach, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                LOG.warn("Atomarer Austausch für {} nicht unterstützt, verwende Dateiersatz.", nach.getFileName());
+                Files.move(von, nach, StandardCopyOption.REPLACE_EXISTING);
+            }
+        });
+    }
+
+    static void ersetzeTextdatei(Path temporaer, Path ziel, String vorher, DateiAktion verschieben) throws IOException {
+        beiDateisperre(temporaer, ziel, (von, nach) -> {
+            if (!Files.isRegularFile(von, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Die vorbereitete Textdatei fehlt: " + von);
+            }
+            pruefeAusgangsstand(nach, vorher);
+            verschieben.ausfuehren(von, nach);
+        });
+    }
+
+    private static void pruefeAusgangsstand(Path ziel, String vorher) throws IOException {
+        // Auch bei unerwartet großen Fremddateien bleibt der Speicherbedarf begrenzt.
+        try (var leser = Files.newBufferedReader(ziel)) {
+            char[] block = new char[8192];
+            int position = 0;
+            int gelesen;
+            while ((gelesen = leser.read(block)) != -1) {
+                for (int i = 0; i < gelesen; i++) {
+                    if (position >= vorher.length() || vorher.charAt(position++) != block[i]) {
+                        throw new IOException("Datei wurde während des Abgleichs geändert: " + ziel.getFileName());
+                    }
+                }
+            }
+            if (position != vorher.length()) {
+                throw new IOException("Datei wurde während des Abgleichs gekürzt: " + ziel.getFileName());
+            }
+        }
+    }
+
+    // Windows kann das Umbenennen einer gerade geprüften Datei oder Kopie kurzzeitig sperren.
+    // Die Aktion prüft den Zielzustand deshalb vor jedem erneuten Versuch.
+    private static void beiDateisperre(Path quelle, Path ziel, DateiAktion aktion) throws IOException {
+        for (int versuch = 0; ; versuch++) {
+            try {
+                aktion.ausfuehren(quelle, ziel);
                 return;
             } catch (AccessDeniedException gesperrt) {
-                if (versuch >= 4 || !Files.isDirectory(kopie, LinkOption.NOFOLLOW_LINKS)) {
+                if (versuch >= 4) {
                     throw gesperrt;
                 }
                 try {
@@ -307,9 +357,7 @@ public final class DateiSicherung {
         if (vorher.equals(nachher)) {
             return false;
         }
-        if (!Files.readString(ziel, java.nio.charset.StandardCharsets.UTF_8).equals(vorher)) {
-            throw new IOException("Konfiguration wurde während des Abgleichs geändert: " + ziel.getFileName());
-        }
+        pruefeAusgangsstand(ziel, vorher);
         Path temporaer = Files.createTempFile(ziel.toAbsolutePath().getParent(), ziel.getFileName() + ".", ".tmp");
         try {
             Files.writeString(temporaer, nachher, java.nio.charset.StandardCharsets.UTF_8);
@@ -320,12 +368,7 @@ public final class DateiSicherung {
             SpeicherTransaktion.sichereDatei(ziel);
             SpeicherTransaktion.sichereDatei(backup);
             Files.copy(ziel, backup, StandardCopyOption.REPLACE_EXISTING);
-            try {
-                Files.move(temporaer, ziel, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                LOG.warn("Atomarer Config-Austausch für {} nicht unterstützt, verwende Dateiersatz.", ziel.getFileName());
-                Files.move(temporaer, ziel, StandardCopyOption.REPLACE_EXISTING);
-            }
+            ersetzeTextdatei(temporaer, ziel, vorher);
             return true;
         } finally {
             Files.deleteIfExists(temporaer);

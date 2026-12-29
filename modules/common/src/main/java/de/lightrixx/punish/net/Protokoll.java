@@ -89,9 +89,6 @@ public final class Protokoll {
         }
         byte[] paket = new byte[klar.length - 9];
         System.arraycopy(klar, 9, paket, 0, paket.length);
-        if (paket.length < 1) {
-            throw new IOException("Leerer Sequenz-Rahmen.");
-        }
         return new SequenzRahmen(sequenz, paket, true);
     }
 
@@ -338,7 +335,7 @@ public final class Protokoll {
 
     public static IpMuteEintrag leseIpMute(DataInput in) throws IOException {
         String ip = in.readUTF();
-        if (ip == null || ip.isBlank()) {
+        if (ip.isBlank()) {
             throw new IOException("IpMuteEintrag ohne IP");
         }
         return new IpMuteEintrag(ip, in.readUTF(), in.readUTF(),
@@ -445,7 +442,7 @@ public final class Protokoll {
         List<String> liste = new ArrayList<>(Math.min(anzahl, 1024));
         for (int i = 0; i < anzahl; i++) {
             String ip = in.readUTF();
-            if (ip != null && !ip.isBlank()) {
+            if (!ip.isBlank()) {
                 liste.add(ip);
             }
         }

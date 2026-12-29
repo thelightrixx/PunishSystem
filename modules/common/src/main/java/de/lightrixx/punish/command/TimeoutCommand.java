@@ -81,17 +81,17 @@ public final class TimeoutCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.PERM_NICHT_ERLAUBT);
                 return;
             }
-            if (!(vorab instanceof ParseResult.Geltzeit(long vorabMillis))) {
+            if (!(vorab instanceof ParseResult.Geltzeit(long dauerMillis))) {
                 messageService.senden(sender, MessageKeys.DAUER_UNGUELTIG);
                 return;
             }
             long maximalMillis = configManager.timeoutMaxMinuten() * 60000L;
-            if (vorabMillis > maximalMillis) {
+            if (dauerMillis > maximalMillis) {
                 messageService.senden(sender, MessageKeys.LIMIT_UEBERSCHRITTEN,
                         Map.of("max", String.valueOf(configManager.timeoutMaxMinuten())));
                 return;
             }
-            if (!istAblaufMoeglich(vorabMillis)) {
+            if (!istAblaufMoeglich(dauerMillis)) {
                 messageService.senden(sender, MessageKeys.DAUER_UNGUELTIG);
                 return;
             }
@@ -100,8 +100,6 @@ public final class TimeoutCommand extends PunishCommand {
                 messageService.senden(sender, MessageKeys.BEREITS_TIMEOUT, Map.of("spieler", spieler.name()));
                 return;
             }
-
-            long dauerMillis = vorabMillis;
 
             String grund = grundAusArgumenten(args, 2, MessageKeys.DEFAULT_TIMEOUT_GRUND);
             boolean erfolg = timeoutService.timeoutVerhaengen(
@@ -139,7 +137,7 @@ public final class TimeoutCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         int position = args == null ? 0 : args.length;

@@ -37,26 +37,20 @@ public final class NoteRepository {
 
     private volatile ConcurrentHashMap<UUID, List<Object>> rohQuarantaene = new ConcurrentHashMap<>();
     private DateiSicherung.ShardPfade shardPfade = new DateiSicherung.ShardPfade();
-    private final File notizenOrdner;
-    private final YamlSpeicher yamlSpeicher;
+    private final Speicherziel<YamlSpeicher, SqlZugang> speicherziel;
     private final IoExecutor ioExecutor;
-    private final MysqlVerbindung mysql;
     private final Nummernstand nummern;
 
     public NoteRepository(File datenOrdner, YamlSpeicher yamlSpeicher, IoExecutor ioExecutor) {
         Objects.requireNonNull(datenOrdner, "Der Datenordner darf nicht null sein.");
-        this.yamlSpeicher = Objects.requireNonNull(yamlSpeicher, "Das YAML-Werkzeug darf nicht null sein.");
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.notizenOrdner = new File(datenOrdner, UNTERORDNER);
-        this.mysql = null;
+        this.speicherziel = new Speicherziel<>(new File(datenOrdner, UNTERORDNER), yamlSpeicher);
         this.nummern = new Nummernstand(datenOrdner, yamlSpeicher, null, ioExecutor);
     }
 
     public NoteRepository(MysqlVerbindung mysql, IoExecutor ioExecutor) {
-        this.mysql = Objects.requireNonNull(mysql, "Die MySQL-Verbindung darf nicht null sein.");
+        this.speicherziel = new Speicherziel<>(mysql::verbindung);
         this.ioExecutor = Objects.requireNonNull(ioExecutor, "Der I/O-Executor darf nicht null sein.");
-        this.notizenOrdner = null;
-        this.yamlSpeicher = null;
         this.nummern = new Nummernstand(null, null, mysql, ioExecutor);
     }
 
@@ -81,7 +75,7 @@ public final class NoteRepository {
     }
 
     public boolean istMysql() {
-        return mysql != null;
+        return speicherziel.istMysql();
     }
 
     public void laden() {
@@ -94,18 +88,18 @@ public final class NoteRepository {
         } catch (Exception e) {
             LOG.debug("Idle-Wait vor Notiz-Reload übersprungen.", e);
         }
-        if (mysql != null) {
+        if (istMysql()) {
             ladeAusMysql();
             return;
         }
         StoreLock.LOCK.writeLock().lock();
         try {
-            var stand = DateiSicherung.ladeSpielerdateien(notizenOrdner, bestand(), rohQuarantaene, this::ladenDatei);
+            var stand = DateiSicherung.ladeSpielerdateien(speicherziel.pfad(), bestand(), rohQuarantaene, this::ladenDatei);
             notizen = stand.eintraege();
             rohQuarantaene = stand.rohdaten();
             shardPfade = stand.pfade();
             LOG.info("Spielerdateien aus {} geladen ({} mit Einträgen, {} schreibgeschützt).",
-                    notizenOrdner, notizen.size(), shardPfade.gesperrt().size());
+                    speicherziel.pfad(), notizen.size(), shardPfade.gesperrt().size());
         } finally {
             StoreLock.LOCK.writeLock().unlock();
         }
@@ -134,7 +128,7 @@ public final class NoteRepository {
                 List<NoteRecord> erweitert = new ArrayList<>(basis);
                 erweitert.add(neu);
                 while (erweitert.size() > MAX_NOTIZEN_PRO_SPIELER) {
-                    erweitert.remove(0);
+                    erweitert.removeFirst();
                 }
                 return List.copyOf(erweitert);
             });
@@ -243,7 +237,7 @@ public final class NoteRepository {
 
     public int migrationImport(java.util.Map<UUID, List<NoteRecord>> alle) {
         Objects.requireNonNull(alle, "Die Notiz-Liste darf nicht null sein.");
-        if (mysql == null) {
+        if (!istMysql()) {
             throw new IllegalStateException("Migration nur im MySQL-Modus möglich.");
         }
         StoreLock.LOCK.writeLock().lock();
@@ -276,7 +270,7 @@ public final class NoteRepository {
         StoreLock.LOCK.writeLock().lock();
         try {
             ConcurrentHashMap<UUID, List<NoteRecord>> tmp = new ConcurrentHashMap<>();
-            try (Connection verbindung = mysql.verbindung();
+            try (Connection verbindung = speicherziel.mysql().verbindung();
                  Statement statement = verbindung.createStatement();
                  ResultSet ergebnis = statement.executeQuery(
                          "SELECT uuid, nummer, spieler_name, text, ausfuehrer, erstellt_am"
@@ -316,7 +310,7 @@ public final class NoteRepository {
         Connection verbindung = null;
         boolean autoCommit = true;
         try {
-            verbindung = mysql.verbindung();
+            verbindung = speicherziel.mysql().verbindung();
             autoCommit = verbindung.getAutoCommit();
             verbindung.setAutoCommit(false);
             try (PreparedStatement loeschen = verbindung.prepareStatement(
@@ -374,7 +368,7 @@ public final class NoteRepository {
     private void persistiere(UUID spielerUuid) {
         List<NoteRecord> momentan = bestand().get(spielerUuid);
         final List<NoteRecord> snapshot = (momentan == null) ? null : List.copyOf(momentan);
-        if (mysql != null) {
+        if (istMysql()) {
             final List<NoteRecord> effektiv = (snapshot == null) ? List.of() : snapshot;
             ioExecutor.ausfuehren(() -> speichereSpielerNachMysql(spielerUuid, effektiv));
             return;
@@ -388,7 +382,8 @@ public final class NoteRepository {
             final java.util.List<NoteRecord> effektiv =
                     (snapshot == null) ? java.util.List.of() : snapshot;
             final Map<String, Object> daten = konfigurationErstellen(effektiv, rohSnapshot);
-            ioExecutor.ausfuehrenMitSchluessel(datei.getPath(), () -> yamlSpeicher.speichern(daten, datei));
+            ioExecutor.ausfuehrenMitSchluessel(datei.getPath(),
+                () -> speicherziel.yaml().speichern(daten, datei));
         }
     }
 
@@ -408,11 +403,11 @@ public final class NoteRepository {
     }
 
     private File dateiFuer(UUID spielerUuid) {
-        return shardPfade.dateiFuer(notizenOrdner, spielerUuid);
+        return shardPfade.dateiFuer(speicherziel.pfad(), spielerUuid);
     }
 
     private List<NoteRecord> ladenDatei(File datei, java.util.List<Object> quarantaene) {
-        YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(yamlSpeicher, datei);
+        YamlSpeicher.LadeStatus ladeStatus = YamlSpeicher.status(speicherziel.yaml(), datei);
         if (ladeStatus.fehler()) {
             return null;
         }

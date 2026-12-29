@@ -24,7 +24,6 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class GuiScopeTest {
@@ -105,7 +104,7 @@ class GuiScopeTest {
                 return mock(ItemStack.class);
             });
 
-            GuiMenues.scope(List.of("server"));
+            assertSame(inventar, GuiMenues.scope(List.of("server")));
         }
         assertNotNull(titel.get());
         String flag = PlainTextComponentSerializer.plainText()

@@ -101,7 +101,7 @@ class MysqlMigrationEchtTest {
         assertTrue(daten.mkdirs() || daten.isDirectory());
         assertTrue(plugin.mkdirs() || plugin.isDirectory());
         mysql = MysqlVerbindung.oeffnen(new MysqlKonfiguration(
-                wert("punish.it.host", "127.0.0.1"), zahl("punish.it.port", 3306), db, user,
+                wert("punish.it.host", "127.0.0.1"), Integer.parseInt(wert("punish.it.port", "3306")), db, user,
                 wert("punish.it.password", ""), false, 5));
         MysqlSchema.initialisieren(mysql);
         leeren();
@@ -264,7 +264,7 @@ class MysqlMigrationEchtTest {
 
     @Test
     @DisplayName("YAML-History-Archiv (history/archive) wird nach T_HISTORY_ARCHIV migriert")
-    void archivWirdMigriert() throws Exception {
+    void archivWirdMigriert() {
         UUID spieler = UUID.fromString("33333333-3333-4333-8333-333333333333");
         HistoryRepository yamlHistory = new HistoryRepository(daten, yaml, io);
         yamlHistory.laden();
@@ -274,20 +274,12 @@ class MysqlMigrationEchtTest {
 
         File archivOrdner = new File(new File(daten, "history"), "archive");
         assertTrue(archivOrdner.mkdirs() || archivOrdner.isDirectory());
-        Map<String, Object> archivEintrag = new java.util.LinkedHashMap<>();
-        archivEintrag.put("id", 9001L);
-        archivEintrag.put("typ", HistoryType.MUTE.name());
-        archivEintrag.put("ausfuehrer", "Archiv-Mod");
-        archivEintrag.put("ziel", "Spieler");
-        archivEintrag.put("grund", "archivierter Eintrag");
-        archivEintrag.put("zeitstempel", 1_700_000_000_000L);
-        archivEintrag.put("aktiv", true);
-        archivEintrag.put("scope", "global");
-        archivEintrag.put("herkunft", "lobby");
-        Map<String, Object> archivRoot = new java.util.LinkedHashMap<>();
-        archivRoot.put("eintraege", List.of(archivEintrag));
+        Map<String, Object> archivEintrag = Map.of(
+                "id", 9001L, "typ", HistoryType.MUTE.name(), "ausfuehrer", "Archiv-Mod", "ziel", "Spieler",
+                "grund", "archivierter Eintrag", "zeitstempel", 1_700_000_000_000L, "aktiv", true,
+                "scope", "global", "herkunft", "lobby");
         File archivDatei = new File(archivOrdner, spieler + "-archiv-test.yml");
-        yaml.speichern(archivRoot, archivDatei);
+        yaml.speichern(Map.of("eintraege", List.of(archivEintrag)), archivDatei);
         assertTrue(archivDatei.isFile(), "Archiv-Fixture muss geschrieben sein");
 
         int migriert = YamlNachMysqlMigrator.migrieren(daten, plugin, yaml, io, VERZEICHNIS, mysql, 90);
@@ -435,7 +427,7 @@ class MysqlMigrationEchtTest {
         assertThrows(IllegalStateException.class, () -> start(false));
         java.nio.file.Files.writeString(pruefung, "zaehler: 2\neintraege: [{id: 2, wert: Test}]");
         start(true);
-        assertTrue(!MysqlSchema.migrationOffen(mysql));
+        assertFalse(MysqlSchema.migrationOffen(mysql));
         assertEquals(1, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_BANS));
         assertEquals(4, zaehle("SELECT COUNT(*) FROM " + MysqlSchema.T_MODERATION));
         var speicher = new ModerationsSpeicher(daten, yaml, io, mysql, "faelle");
@@ -571,8 +563,7 @@ class MysqlMigrationEchtTest {
                 sql.execute("CREATE TRIGGER it_import AFTER INSERT ON " + tabelle
                         + " FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Abbruch " + tabelle + "'");
                 try {
-                    var fehler = assertThrows(IllegalStateException.class, () -> start(true), tabelle);
-                    Throwable grund = fehler;
+                    Throwable grund = assertThrows(IllegalStateException.class, () -> start(true), tabelle);
                     while (grund.getCause() != null) { grund = grund.getCause(); }
                     assertTrue(grund.getMessage().contains("Abbruch " + tabelle), grund.toString());
                     assertTrue(MysqlSchema.istLeer(mysql), tabelle);
@@ -685,10 +676,5 @@ class MysqlMigrationEchtTest {
             wert = System.getenv(schluessel.replace('.', '_').toUpperCase(java.util.Locale.ROOT));
         }
         return wert == null || wert.isBlank() ? standard : wert;
-    }
-
-    private static int zahl(String schluessel, int standard) {
-        String wert = wert(schluessel, null);
-        return wert == null ? standard : Integer.parseInt(wert);
     }
 }

@@ -175,9 +175,9 @@ public final class VelocityKonfiguration implements Konfiguration {
         return Karten.zahl(abschnitt(abschnitt), schluessel, standard);
     }
 
-    private List<String> holeListe(String abschnitt, String schluessel) {
+    private List<String> tabListe(String schluessel) {
         List<String> ergebnis = new ArrayList<>();
-        for (Object roh : Karten.liste(abschnitt(abschnitt), schluessel)) {
+        for (Object roh : Karten.liste(abschnitt("tab"), schluessel)) {
             if (roh != null && !String.valueOf(roh).isBlank()) {
                 ergebnis.add(String.valueOf(roh));
             }
@@ -207,7 +207,7 @@ public final class VelocityKonfiguration implements Konfiguration {
     }
 
     public int chatfilterPruefungAufbewahrungTage() {
-        return (int) Math.clamp(Karten.zahl(abschnitt("chatfilter"), "pruefung-aufbewahrung-tage", 7), 1, 365);
+        return Math.clamp(Karten.zahl(abschnitt("chatfilter"), "pruefung-aufbewahrung-tage", 7), 1, 365);
     }
 
     Map<String, Object> moderationsAbschnitt(String schluessel) {
@@ -436,7 +436,7 @@ public final class VelocityKonfiguration implements Konfiguration {
 
     private Map<String, Object> warnEskalationAbschnitt() {
         Map<String, Object> warns = abschnitt("warns");
-        if (warns == null || warns.isEmpty()) {
+        if (warns.isEmpty()) {
             return null;
         }
         return Karten.abschnitt(warns, "eskalation");
@@ -454,7 +454,7 @@ public final class VelocityKonfiguration implements Konfiguration {
     @Override
     public long warnAblaufMillis() {
         Map<String, Object> warns = abschnitt("warns");
-        if (warns == null || warns.isEmpty()) {
+        if (warns.isEmpty()) {
             return 0L;
         }
         String roh = Karten.text(warns, "ablauf", "0");
@@ -464,8 +464,8 @@ public final class VelocityKonfiguration implements Konfiguration {
             return 0L;
         }
         var geparst = new TimeParser().parsen(roh);
-        if (geparst instanceof ParseResult.Geltzeit geltzeit) {
-            return geltzeit.millis();
+        if (geparst instanceof ParseResult.Geltzeit(long millis)) {
+            return millis;
         }
         LOG.warn("warns.ablauf '{}' ist ungültig (erwartet z. B. 30d oder aus), nutze unbegrenzt.", roh);
         return 0L;
@@ -521,10 +521,7 @@ public final class VelocityKonfiguration implements Konfiguration {
     @Override
     public int ipGeteiltBestaetigungAb() {
         int wert = holeInt("limits", "ip-geteilt-bestaetigung-ab", 2);
-        if (wert <= 0) {
-            return Integer.MAX_VALUE;
-        }
-        return Math.max(1, wert);
+        return wert <= 0 ? Integer.MAX_VALUE : wert;
     }
 
     @Override
@@ -563,7 +560,7 @@ public final class VelocityKonfiguration implements Konfiguration {
                     gedeckelt, max);
             return max;
         }
-        return Math.max(1L, gedeckelt);
+        return gedeckelt;
     }
 
     @Override
@@ -696,13 +693,13 @@ public final class VelocityKonfiguration implements Konfiguration {
 
     @Override
     public List<String> tabDauerListe() {
-        List<String> liste = holeListe("tab", "dauer-liste");
+        List<String> liste = tabListe("dauer-liste");
         return liste.isEmpty() ? List.of("10m", "1h", "6h", "1d", "7d", "30d", "perm") : liste;
     }
 
     @Override
     public List<String> tabGrundListe() {
-        List<String> liste = holeListe("tab", "grund-liste");
+        List<String> liste = tabListe("grund-liste");
         return liste.isEmpty()
                 ? List.of("Beleidigung", "Spamming", "Cheating", "Teaming", "Bugusing", "Hacking")
                 : liste;

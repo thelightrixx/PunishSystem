@@ -223,7 +223,7 @@ final class TunnelEmpfang {
     }
 
     private void modellStand(RegisteredServer server, Protokoll.Paket paket) throws IOException {
-        if (!metaTempoErlaubt(serverNameFuer(server), paket.typ())) {
+        if (metaLimitErreicht(serverNameFuer(server), paket.typ())) {
             return;
         }
         ModellVerteilung verteilung = modellVerteilung;
@@ -248,7 +248,7 @@ final class TunnelEmpfang {
     }
 
     private void textStand(RegisteredServer server, Protokoll.Paket paket) throws IOException {
-        if (!metaTempoErlaubt(serverNameFuer(server), paket.typ())) {
+        if (metaLimitErreicht(serverNameFuer(server), paket.typ())) {
             return;
         }
         TextVerteilung verteilung = textVerteilung;
@@ -273,7 +273,7 @@ final class TunnelEmpfang {
     }
 
     private void updateStand(RegisteredServer server, Object bindung, Protokoll.Paket paket) throws IOException {
-        if (!metaTempoErlaubt(serverNameFuer(server), paket.typ())) {
+        if (metaLimitErreicht(serverNameFuer(server), paket.typ())) {
             return;
         }
         Protokoll.UpdateStand stand = Protokoll.leseUpdateStand(paket.nutzdaten());
@@ -316,15 +316,15 @@ final class TunnelEmpfang {
         return false;
     }
 
-    private boolean metaTempoErlaubt(String serverName, int typ) {
+    private boolean metaLimitErreicht(String serverName, int typ) {
         String schluessel = serverName + "|" + typ;
         var begrenzer = metaTempo.computeIfAbsent(schluessel,
                 k -> new TunnelRateBegrenzer(1.0d, 1.0d, System::currentTimeMillis));
         if (begrenzer.versuche()) {
-            return true;
+            return false;
         }
         logger.debug("Transfer-Stand von '{}' (Typ {}) verworfen (Rate-Limit 1/s).", serverName, typ);
-        return false;
+        return true;
     }
 
     private static String serverNameFuer(RegisteredServer server) {
@@ -408,16 +408,13 @@ final class TunnelEmpfang {
     }
 
     boolean darfGuiSehen(UUID absender, String typ, String ziel) {
-        if (typ == null) {
+        if (typ == null || absender == null) {
             return false;
         }
         String norm = typ.trim().toUpperCase(Locale.ROOT);
         if (Protokoll.GUI_KATALOG.equals(norm) || Protokoll.GUI_RECHTE.equals(norm)
                 || Protokoll.GUI_AKTION.equals(norm)) {
-            return absender != null && hatRecht(absender, "punish.gui");
-        }
-        if (absender == null) {
-            return false;
+            return hatRecht(absender, "punish.gui");
         }
         boolean selbst = istSelbst(absender, ziel);
         return switch (norm) {

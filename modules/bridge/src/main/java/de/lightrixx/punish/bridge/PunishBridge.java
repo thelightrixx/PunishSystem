@@ -40,7 +40,6 @@ import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 public final class PunishBridge extends JavaPlugin {
@@ -55,7 +54,8 @@ public final class PunishBridge extends JavaPlugin {
     private BridgeKonfiguration bridgeKonfiguration;
     private volatile ChatfilterKonfiguration chatfilterKonfiguration;
     private volatile ChatfilterService chatfilterService;
-    private volatile Optional<String> chatfilterDateiStand = Optional.of("");
+    // null kennzeichnet einen Lesefehler, "" einen leeren Dateisatz.
+    private volatile String chatfilterDateiStand = "";
     private final ChatfilterReload chatfilterReload = new ChatfilterReload(
             auftrag -> planer.spaeterAsync(auftrag, 0L), this::ladeChatfilterNeu);
     private volatile boolean gestoppt;
@@ -174,7 +174,7 @@ public final class PunishBridge extends JavaPlugin {
                 + "Fallback-Deny-Cache (Mute/Ban/Timeout) ohne eigene Straflogik.");
         try {
             String bindIp = getServer().getIp();
-            if (bindIp != null && !bindIp.isBlank()
+            if (!bindIp.isBlank()
                     && !bindIp.trim().equalsIgnoreCase("127.0.0.1")
                     && !bindIp.trim().equalsIgnoreCase("localhost")) {
                 LOG.error("Backend bindet auf '{}' (nicht Loopback): Direktjoins umgehen das Proxy-Enforcement. "
@@ -341,7 +341,7 @@ public final class PunishBridge extends JavaPlugin {
             wendeAusstehendeSchalterAn(dienst);
             enforcementListener.setChatfilter(dienst);
         }
-        chatfilterDateiStand = BridgeDateien.chatfilterStand(getDataFolder(), cfConfig);
+        chatfilterDateiStand = BridgeDateien.chatfilterStand(getDataFolder(), cfConfig).orElse(null);
         return dienst;
     }
 
@@ -354,10 +354,7 @@ public final class PunishBridge extends JavaPlugin {
                 || normiert.contains("ppc") || normiert.contains("powerpc") || normiert.contains("s390")) {
             return true;
         }
-        if (normiert.contains("arm") || normiert.contains("aarch")) {
-            return true;
-        }
-        return false;
+        return normiert.contains("arm") || normiert.contains("aarch");
     }
 
     private void warneBeiArchOhneOnnxNatives() {
@@ -371,14 +368,12 @@ public final class PunishBridge extends JavaPlugin {
         }
     }
 
-    private void sendeKiAusfallEinmalig(String detail) {
+    private void sendeKiAusfallEinmalig() {
         if (kiAusfallBereitsGemeldet) {
             return;
         }
         kiAusfallBereitsGemeldet = true;
-        String text = detail == null || detail.isBlank()
-                ? "Chatfilter-KI ausgefallen, nur Wortliste aktiv. Modelldatei und Logs prüfen."
-                : detail;
+        String text = "Chatfilter-KI fehlt/defekt, nur Wortliste aktiv. Modelldatei und Logs prüfen.";
         LOG.warn("KI-Ausfall: {} (nur Wortliste aktiv).", text);
         try {
             var mini = MiniMessageUtil.miniMessage();
@@ -453,9 +448,8 @@ public final class PunishBridge extends JavaPlugin {
 
     private void uebernehmeChatfilter(BridgeKonfiguration config, ChatfilterKonfiguration cfConfig,
                                       KanalClient kanalClient) {
-        var dateiStand = BridgeDateien.chatfilterStand(getDataFolder(), cfConfig);
-        if (chatfilterDateiStand.isPresent() && dateiStand.isPresent()
-                && !rebuildNoetig(chatfilterDateiStand.get(), dateiStand.get(), chatfilterService != null)) {
+        var dateiStand = BridgeDateien.chatfilterStand(getDataFolder(), cfConfig).orElse(null);
+        if (!rebuildNoetig(chatfilterDateiStand, dateiStand, chatfilterService != null)) {
             return;
         }
         kiAusfallBereitsGemeldet = false;
@@ -722,7 +716,7 @@ public final class PunishBridge extends JavaPlugin {
             }
         }
         if (brauchtKi && modell == null) {
-            sendeKiAusfallEinmalig("Chatfilter-KI fehlt/defekt, nur Wortliste aktiv. Modelldatei und Logs prüfen.");
+            sendeKiAusfallEinmalig();
         }
         if (wortliste == null && modell == null) {
             LOG.warn("Chatfilter aktiv, aber weder Wortliste noch KI verfügbar – Filter bleibt aus.");
@@ -931,7 +925,7 @@ public final class PunishBridge extends JavaPlugin {
     private String liesPluginVersion() {
         try {
             String version = getPluginMeta().getVersion();
-            return version == null || version.isBlank() ? "unbekannt" : version.trim();
+            return version.isBlank() ? "unbekannt" : version.trim();
         } catch (RuntimeException e) {
             LOG.debug("Plugin-Version konnte nicht ermittelt werden.", e);
             return "unbekannt";
@@ -941,7 +935,7 @@ public final class PunishBridge extends JavaPlugin {
     private String liesPlattform() {
         try {
             String name = getServer().getName();
-            return name == null || name.isBlank() ? "unbekannt" : name.trim();
+            return name.isBlank() ? "unbekannt" : name.trim();
         } catch (RuntimeException e) {
             LOG.debug("Server-Plattform konnte nicht ermittelt werden.", e);
             return "unbekannt";

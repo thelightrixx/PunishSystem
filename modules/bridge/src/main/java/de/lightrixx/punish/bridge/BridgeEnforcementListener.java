@@ -159,7 +159,7 @@ public final class BridgeEnforcementListener implements Listener {
             return Optional.empty();
         }
         String ip = ipVon(spieler);
-        if (ip == null || ip.isBlank() || "unbekannt".equalsIgnoreCase(ip)) {
+        if (ip.isBlank() || "unbekannt".equalsIgnoreCase(ip)) {
             return Optional.empty();
         }
         return ipMuteCache.findeAktiv(ip, aktuellerServer(), System.currentTimeMillis());
@@ -235,9 +235,6 @@ public final class BridgeEnforcementListener implements Listener {
             uuid = event.getUniqueId();
         } catch (RuntimeException e) {
             LOG.debug("Bridge-PreLogin ohne UUID, überspringe Fallback-Deny.", e);
-            return;
-        }
-        if (uuid == null) {
             return;
         }
         long jetzt = System.currentTimeMillis();
@@ -597,9 +594,6 @@ public final class BridgeEnforcementListener implements Listener {
         }
         var von = event.getFrom();
         var nach = event.getTo();
-        if (nach == null) {
-            return;
-        }
         if (von.getX() != nach.getX() || von.getY() != nach.getY() || von.getZ() != nach.getZ()
                 || !von.getWorld().equals(nach.getWorld())) {
             event.setCancelled(true);
@@ -830,16 +824,13 @@ public final class BridgeEnforcementListener implements Listener {
     private static String buchText(PlayerEditBookEvent event) {
         try {
             var meta = event.getNewBookMeta();
-            if (meta == null) {
-                return "";
-            }
             StringBuilder sb = new StringBuilder();
             Component titel = meta.title();
             if (titel != null) {
                 sb.append(PlainTextComponentSerializer.plainText().serialize(titel));
             }
             for (Component seite : meta.pages()) {
-                if (sb.length() > 0) {
+                if (!sb.isEmpty()) {
                     sb.append(' ');
                 }
                 try {
@@ -859,7 +850,7 @@ public final class BridgeEnforcementListener implements Listener {
         try {
             StringBuilder sb = new StringBuilder();
             for (Component zeile : event.lines()) {
-                if (sb.length() > 0) {
+                if (!sb.isEmpty()) {
                     sb.append(' ');
                 }
                 try {

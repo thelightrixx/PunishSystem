@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -105,31 +107,26 @@ class HistoryNebenlaeufigkeitTest {
         int threads = 8;
         int proThread = 25;
         int gesamt = threads * proThread;
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
-        CountDownLatch start = new CountDownLatch(1);
-        CountDownLatch fertig = new CountDownLatch(gesamt);
-        for (int i = 0; i < gesamt; i++) {
-            final int nummer = i;
-            pool.execute(() -> {
-                try {
-                    start.await();
+        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
+            var start = new CountDownLatch(1);
+            var aufgaben = new ArrayList<Future<Void>>();
+            for (int i = 0; i < gesamt; i++) {
+                final int nummer = i;
+                aufgaben.add(pool.submit(() -> {
+                    assertTrue(start.await(5, TimeUnit.SECONDS), "Teststart fehlt");
                     long jetzt = System.currentTimeMillis();
                     repository.hinzufuegen(new HistoryEntry(1000L + nummer,
                             (nummer % 2 == 0) ? HistoryType.BAN : HistoryType.MUTE,
                             "Mod" + nummer, "Ziel", "Grund " + nummer, jetzt,
-                            jetzt + 60000L, true),
-                            ziel);
-                } catch (Exception e) {
-                    fail("hinzufuegen warf: " + e);
-                } finally {
-                    fertig.countDown();
-                }
-            });
+                            jetzt + 60000L, true), ziel);
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (var aufgabe : aufgaben) {
+                aufgabe.get(30, TimeUnit.SECONDS);
+            }
         }
-        start.countDown();
-        assertTrue(fertig.await(30, TimeUnit.SECONDS), "alle hinzufuegen-Aufrufe müssen enden");
-        pool.shutdown();
-        assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
         assertTrue(ioExecutor.warteAufIdle(10, TimeUnit.SECONDS), "I/O-Queue muss leer laufen");
 
         assertEquals(gesamt, repository.finden(ziel, gesamt + 10).size(),
@@ -168,7 +165,7 @@ class HistoryNebenlaeufigkeitTest {
 
         assertNotNull(bestand.get(ziel), "Archiv muss dem Ziel zugeordnet werden");
         assertEquals(1, bestand.get(ziel).size());
-        assertEquals(42L, bestand.get(ziel).get(0).id());
-        assertEquals(HistoryType.BAN, bestand.get(ziel).get(0).typ());
+        assertEquals(42L, bestand.get(ziel).getFirst().id());
+        assertEquals(HistoryType.BAN, bestand.get(ziel).getFirst().typ());
     }
 }

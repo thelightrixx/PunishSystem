@@ -249,7 +249,7 @@ public final class SnakeYamlSpeicher implements YamlSpeicher {
                         LOG.warn("Verwaiste Legacy-Temporärdatei {} gelöscht.", legacy);
                     }
                 } catch (Exception e) {
-                    LOG.debug("Legacy-Temporärdatei konnte nicht gelöscht werden.", legacy, e);
+                    LOG.debug("Legacy-Temporärdatei {} konnte nicht gelöscht werden.", legacy, e);
                 }
             }
         } catch (Exception e) {

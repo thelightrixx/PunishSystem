@@ -352,18 +352,19 @@ public final class BrueckenKanal {
             if (transport == null) {
                 throw new IOException("Keine Verbindung zur Bridge verfügbar.");
             }
-            if (transport.plugin() != null && paket.length > Protokoll.MAX_PLUGIN_NUTZPAKET) {
+            var sitzung = transport.plugin();
+            if (sitzung != null && paket.length > Protokoll.MAX_PLUGIN_NUTZPAKET) {
                 throw new IOException("Tunnel-Paket übersteigt die Größe des Plugin-Kanals.");
             }
             byte[] versand = signiere(server, paket, paar);
-            if (transport.direkt() != null) {
-                if (!transport.direkt().sendeGebunden(name, transport.bindung(), versand)) {
+            if (transport.direkt != null) {
+                if (!transport.direkt.sendeGebunden(name, transport.bindung(), versand)) {
                     throw new IOException("Direkttunnel nicht verfügbar.");
                 }
             } else {
-                if (transport.plugin() != pluginSitzungen.get(name)
-                        || transport.plugin().bindung() != transport.bindung()
-                        || !server.sendPluginMessage(kanalId, transport.plugin().senden(versand))) {
+                if (sitzung == null || sitzung != pluginSitzungen.get(name)
+                        || sitzung.bindung() != transport.bindung()
+                        || !server.sendPluginMessage(kanalId, sitzung.senden(versand))) {
                     throw new IOException("Plugin-Kanal der Bridge nicht verfügbar.");
                 }
             }
@@ -705,7 +706,7 @@ public final class BrueckenKanal {
             try {
                 var stand = strafBestand();
                 List<byte[]> pakete = StrafSyncProtokoll.pakete(generation, stand, modern);
-                if (transport.direkt() == null) {
+                if (transport.direkt == null) {
                     for (byte[] paket : pakete) {
                         sendeSigniert(server, paket, paar, transport);
                     }
@@ -714,7 +715,7 @@ public final class BrueckenKanal {
                     for (byte[] paket : pakete) {
                         signiert.add(signiere(server, paket, paar));
                     }
-                    if (!transport.direkt().sendeSnapshot(name, transport.bindung(), signiert)) {
+                    if (!transport.direkt.sendeSnapshot(name, transport.bindung(), signiert)) {
                         throw new IOException("Direkttunnel hat den Snapshot nicht angenommen.");
                     }
                 }

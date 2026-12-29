@@ -32,7 +32,9 @@ class ModellVerteilungTest {
 
     private ProxyServer proxy;
     private VelocityKonfiguration konfiguration;
-    private List<byte[]> gesendet;
+    private final List<byte[]> gesendet = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final CountDownLatch beideDateien = new CountDownLatch(2);
+    private final CountDownLatch weitererVersand = new CountDownLatch(1);
     private ModellVerteilung verteilung;
     private RegisteredServer server;
 
@@ -41,12 +43,22 @@ class ModellVerteilungTest {
         proxy = Mockito.mock(ProxyServer.class);
         konfiguration = Mockito.mock(VelocityKonfiguration.class);
         when(konfiguration.chatfilterModellSync()).thenReturn(true);
-        gesendet = new java.util.concurrent.CopyOnWriteArrayList<>();
         server = Mockito.mock(RegisteredServer.class);
         when(server.getServerInfo()).thenReturn(
                 new ServerInfo("lobby", new InetSocketAddress("127.0.0.1", 25566)));
         verteilung = new ModellVerteilung(proxy, LoggerFactory.getLogger("test"),
-                konfiguration, datenOrdner, (ziel, paket) -> gesendet.add(paket));
+                konfiguration, datenOrdner, this::empfange);
+    }
+
+    private void empfange(RegisteredServer ziel, byte[] paket) throws java.io.IOException {
+        assertSame(server, ziel);
+        if (beideDateien.getCount() == 0) {
+            weitererVersand.countDown();
+        }
+        gesendet.add(paket);
+        if (Protokoll.paket(paket).typ() == Protokoll.MODELL_FERTIG) {
+            beideDateien.countDown();
+        }
     }
 
     @AfterEach
@@ -56,7 +68,7 @@ class ModellVerteilungTest {
 
     private void legeDateienAb(byte[] modell, byte[] vocab) throws Exception {
         File ordner = new File(datenOrdner, "chatfilter");
-        ordner.mkdirs();
+        Files.createDirectories(ordner.toPath());
         Files.write(new File(ordner, "modell_int8.onnx").toPath(), modell);
         Files.write(new File(ordner, "vocab.txt").toPath(), vocab);
     }
@@ -76,9 +88,7 @@ class ModellVerteilungTest {
             verteilung.laden();
             legeDateienAb(new byte[]{3}, new byte[]{4});
             assertTrue(kanal.modellSyncAnAlle());
-            for (int i = 0; i < 250 && zaehleTyp(Protokoll.MODELL_FERTIG) < 2; i++) {
-                Thread.sleep(20L);
-            }
+            assertTrue(beideDateien.await(5, TimeUnit.SECONDS));
             var hashes = new ArrayList<String>();
             for (var rahmen : gesendet) {
                 var paket = Protokoll.paket(rahmen);
@@ -102,11 +112,13 @@ class ModellVerteilungTest {
     }
 
     @Test
-    void chunkGroesse_transportsicher() {
-        assertTrue(ModellVerteilung.CHUNK_GROESSE <= 32767,
-                "Custom-Payloads über 32 KB werden von Paper verworfen (Kick).");
-        assertTrue(ModellVerteilung.CHUNK_GROESSE
-                <= Protokoll.MAX_MODELL_CHUNK_BYTES);
+    void chunkGroesse_transportsicher() throws Exception {
+        byte[] daten = new byte[ModellVerteilung.CHUNK_GROESSE];
+        var block = new Protokoll.ModellBlock("modell_int8.onnx", 0, daten);
+        var paket = Protokoll.modellBlock(block);
+        assertTrue(paket.length <= Protokoll.MAX_PLUGIN_NUTZPAKET,
+                "Der vollständige Modellblock muss einschließlich Tunnelrahmen durch den Plugin-Kanal passen.");
+        assertArrayEquals(daten, Protokoll.leseModellBlock(Protokoll.paket(paket).nutzdaten()).daten());
     }
 
     @Test
@@ -140,20 +152,7 @@ class ModellVerteilungTest {
         legeDateienAb(modell, vocab);
         verteilung.laden();
         verteilung.standEmpfangen(server, "", "");
-        long ende = System.currentTimeMillis() + 30000L;
-        while (System.currentTimeMillis() < ende) {
-            long fertige = gesendet.stream().filter(paket -> {
-                try {
-                    return Protokoll.paket(paket).typ() == Protokoll.MODELL_FERTIG;
-                } catch (Exception e) {
-                    return false;
-                }
-            }).count();
-            if (fertige >= 2) {
-                break;
-            }
-            Thread.sleep(100L);
-        }
+        assertTrue(beideDateien.await(30, TimeUnit.SECONDS));
         List<String> metaNamen = new ArrayList<>();
         java.util.Map<String, java.util.Map<Integer, byte[]>> bloecke = new java.util.HashMap<>();
         java.util.Map<String, String> fertigHash = new java.util.HashMap<>();
@@ -196,18 +195,10 @@ class ModellVerteilungTest {
         verteilung.laden();
         verteilung.standEmpfangen(server, "", "");
         verteilung.standEmpfangen(server, "", "");
-        long ende = System.currentTimeMillis() + 20000L;
-        long fertige = 0;
-        while (System.currentTimeMillis() < ende) {
-            fertige = zaehleTyp(Protokoll.MODELL_FERTIG);
-            if (fertige >= 2) {
-                break;
-            }
-            Thread.sleep(100L);
-        }
-        Thread.sleep(300L);
+        assertTrue(beideDateien.await(20, TimeUnit.SECONDS));
+        assertFalse(weitererVersand.await(300, TimeUnit.MILLISECONDS));
         long metas = zaehleTyp(Protokoll.MODELL_META);
-        fertige = zaehleTyp(Protokoll.MODELL_FERTIG);
+        long fertige = zaehleTyp(Protokoll.MODELL_FERTIG);
         assertEquals(2, metas, "Genau ein Transfer (Modell + Vokabular), war " + metas + " Metas");
         assertEquals(2, fertige, "Beide Dateien müssen abgeschlossen werden, waren " + fertige + " Fertig");
         verteilung.schliessen();
@@ -217,26 +208,15 @@ class ModellVerteilungTest {
         return gesendet.stream().filter(paket -> {
             try {
                 return Protokoll.paket(paket).typ() == typ;
-            } catch (Exception e) {
-                return false;
+            } catch (java.io.IOException e) {
+                throw new AssertionError("Ungültiges Modellpaket", e);
             }
         }).count();
     }
 
     private ModellVerteilung mitDownload(ModellVerteilung.Download download) {
         return new ModellVerteilung(proxy, LoggerFactory.getLogger("test"), konfiguration,
-                datenOrdner, (ziel, paket) -> gesendet.add(paket), download);
-    }
-
-    private boolean warteAufAktiv(ModellVerteilung verteilung, long millis) throws Exception {
-        long ende = System.currentTimeMillis() + millis;
-        while (System.currentTimeMillis() < ende) {
-            if (verteilung.aktiv()) {
-                return true;
-            }
-            Thread.sleep(50L);
-        }
-        return verteilung.aktiv();
+                datenOrdner, this::empfange, download);
     }
 
     @Test
@@ -284,7 +264,9 @@ class ModellVerteilungTest {
             downloadThread.set(Thread.currentThread());
             gestartet.countDown();
             try {
-                new CountDownLatch(1).await(10, TimeUnit.SECONDS);
+                if (!new CountDownLatch(1).await(10, TimeUnit.SECONDS)) {
+                    throw new AssertionError("Download wurde nicht abgebrochen");
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 unterbrochen.countDown();
@@ -346,31 +328,15 @@ class ModellVerteilungTest {
             }
             return null;
         });
-        test.starten();
-        assertTrue(warteAufAktiv(test, 5000L), "Modell nach Download nicht aktiv");
-        long ende = System.currentTimeMillis() + 10000L;
-        long metas = 0;
-        while (System.currentTimeMillis() < ende && metas < 2) {
-            metas = gesendet.stream().filter(paket -> {
-                try {
-                    return Protokoll.paket(paket).typ() == Protokoll.MODELL_META;
-                } catch (Exception e) {
-                    return false;
-                }
-            }).count();
-            Thread.sleep(50L);
+        try {
+            test.starten();
+            assertTrue(beideDateien.await(10, TimeUnit.SECONDS), "Nach Auto-Download fehlt der Sync an die Bridges");
+            assertTrue(test.aktiv(), "Modell nach Download nicht aktiv");
+            assertFalse(weitererVersand.await(300, TimeUnit.MILLISECONDS), "Sync darf nur einmal ausgelöst werden");
+            assertEquals(2, zaehleTyp(Protokoll.MODELL_META));
+        } finally {
+            test.schliessen();
         }
-        assertTrue(metas >= 2, "Nach Auto-Download fehlt der Sync an die Bridges (Metas: " + metas + ")");
-        Thread.sleep(300L);
-        long nachlauf = gesendet.stream().filter(paket -> {
-            try {
-                return Protokoll.paket(paket).typ() == Protokoll.MODELL_META;
-            } catch (Exception e) {
-                return false;
-            }
-        }).count();
-        assertEquals(2, nachlauf, "Sync darf nur einmal ausgelöst werden");
-        test.schliessen();
     }
 
     @Test

@@ -159,16 +159,18 @@ public final class AltsCommand extends PunishCommand {
     }
 
     private String loeseIp(BefehlsSender sender, String eingabe) {
-        if (eingabe != null && !eingabe.contains("/")) {
-            try {
-                return IpBanRecord.kanonisieren(eingabe);
-            } catch (IllegalArgumentException e) {
-                LOG.trace("Ungültige IP übersprungen.", e);
-            }
+        if (eingabe == null || eingabe.isBlank()) {
+            messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", ""));
+            return null;
         }
-        if (eingabe != null && eingabe.contains("/")) {
+        if (eingabe.contains("/")) {
             messageService.senden(sender, MessageKeys.IP_UNGUELTIG, Map.of("ip", eingabe));
             return null;
+        }
+        try {
+            return IpBanRecord.kanonisieren(eingabe);
+        } catch (IllegalArgumentException e) {
+            LOG.trace("Ungültige IP übersprungen.", e);
         }
         Optional<CachedPlayer> ziel = zielAufloesen(eingabe);
         if (ziel.isEmpty()) {
@@ -213,7 +215,7 @@ public final class AltsCommand extends PunishCommand {
             return miniText(MessageKeys.ALTS_BAN_FREI, Map.of());
         }
         aktiv.sort(Comparator.comparingLong(b -> b.ablaufAm() == null ? Long.MAX_VALUE : b.ablaufAm()));
-        BanRecord erster = aktiv.get(0);
+        BanRecord erster = aktiv.getFirst();
         Map<String, String> ph = new java.util.HashMap<>();
         ph.put("spieler", alt.name());
         ph.put("scope", erster.scope().anzeige());
@@ -271,7 +273,7 @@ public final class AltsCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        return kategorie != null && !kategorie.isBlank() ? kategorie : "Spieler";
+        return !kategorie.isBlank() ? kategorie : "Spieler";
     }
 
     @Override

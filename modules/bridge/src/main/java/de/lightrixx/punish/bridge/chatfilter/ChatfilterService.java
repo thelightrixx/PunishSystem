@@ -200,7 +200,7 @@ public final class ChatfilterService implements AutoCloseable {
 
     public Optional<FilterTreffer> pruefeChat(Player spieler, String text) {
         Objects.requireNonNull(spieler, "Der Spieler darf nicht null sein.");
-        if (!darfPruefen(spieler, FilterKanal.CHAT, text)) {
+        if (pruefungUeberspringen(spieler, FilterKanal.CHAT, text)) {
             return Optional.empty();
         }
         Optional<FilterTreffer> stufe1 = trefferStufe1(FilterKanal.CHAT, text);
@@ -234,7 +234,7 @@ public final class ChatfilterService implements AutoCloseable {
     public Optional<FilterTreffer> pruefeStufe1(Player spieler, FilterKanal kanal, String text) {
         Objects.requireNonNull(spieler, "Der Spieler darf nicht null sein.");
         Objects.requireNonNull(kanal, "Der Kanal darf nicht null sein.");
-        if (!darfPruefen(spieler, kanal, text)) {
+        if (pruefungUeberspringen(spieler, kanal, text)) {
             return Optional.empty();
         }
         return trefferStufe1(kanal, text);
@@ -262,7 +262,7 @@ public final class ChatfilterService implements AutoCloseable {
     public Optional<FilterTreffer> pruefeBlockierend(Player spieler, FilterKanal kanal, String text) {
         Objects.requireNonNull(spieler, "Der Spieler darf nicht null sein.");
         Objects.requireNonNull(kanal, "Der Kanal darf nicht null sein.");
-        if (!darfPruefen(spieler, kanal, text)) {
+        if (pruefungUeberspringen(spieler, kanal, text)) {
             return Optional.empty();
         }
         Optional<FilterTreffer> stufe1 = trefferStufe1(kanal, text);
@@ -311,18 +311,17 @@ public final class ChatfilterService implements AutoCloseable {
             LOG.debug("KI-Queue voll, nachgelagerte Prüfung verworfen (Fail-Open).");
             return;
         }
-        String kopie = text;
         try {
             kiPool.submit(() -> {
             try {
-                String hash = TextHash.sha256Hex(kopie);
+                String hash = TextHash.sha256Hex(text);
                 Double gecacht = bewertungsCache.get(hash);
                 double bewertung;
                 if (gecacht != null) {
                     bewertung = gecacht;
                 } else {
                     try {
-                        bewertung = bewerteModell(kopie);
+                        bewertung = bewerteModell(text);
                     } catch (ChatfilterAusfall e) {
                         zaehleKiFehler("nachgelagert", e);
                         return;
@@ -332,7 +331,7 @@ public final class ChatfilterService implements AutoCloseable {
                 }
                 if (bewertung >= konfiguration.schwelle()) {
                     try {
-                        melder.melde(uuid, name, kopie,
+                        melder.melde(uuid, name, text,
                                 new FilterTreffer(kanal, TrefferQuelle.KI, bewertung, hash));
                     } catch (Exception e) {
                         LOG.debug("Treffer-Meldung fehlgeschlagen.", e);
@@ -358,14 +357,8 @@ public final class ChatfilterService implements AutoCloseable {
         }
     }
 
-    private boolean darfPruefen(Player spieler, FilterKanal kanal, String text) {
-        if (text == null || text.isBlank()) {
-            return false;
-        }
-        if (modusEffektiv(kanal) == Modus.AUS) {
-            return false;
-        }
-        return !umgeht(spieler);
+    private boolean pruefungUeberspringen(Player spieler, FilterKanal kanal, String text) {
+        return text == null || text.isBlank() || modusEffektiv(kanal) == Modus.AUS || umgeht(spieler);
     }
 
     private boolean istKiFreigabe(String text) {
@@ -405,8 +398,7 @@ public final class ChatfilterService implements AutoCloseable {
             throw new ChatfilterAusfall("KI-Pool nicht verfügbar (Fail-Open).", e);
         }
         try {
-            Double bewertung = zukunft.get(konfiguration.kiTimeoutMillis(), TimeUnit.MILLISECONDS);
-            return bewertung;
+            return zukunft.get(konfiguration.kiTimeoutMillis(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             zukunft.cancel(true);
             Thread.currentThread().interrupt();

@@ -183,9 +183,8 @@ class KanalWiederanmeldungTest {
         Thread.currentThread().interrupt();
         try {
             assertThrows(IllegalStateException.class, () -> client.sendeBefehl(UUID.randomUUID(), "mute Ziel"));
-            assertTrue(Thread.currentThread().isInterrupted());
         } finally {
-            Thread.interrupted();
+            assertTrue(Thread.interrupted(), "Interrupt muss nach dem Abbruch erhalten bleiben.");
         }
         geparkt.remove().run();
         assertTrue(ausgang.isEmpty());

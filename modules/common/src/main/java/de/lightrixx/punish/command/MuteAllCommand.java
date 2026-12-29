@@ -135,7 +135,7 @@ public final class MuteAllCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         String vorlage = tooltipFuerVorlage("mute", vorschlag);
@@ -144,7 +144,9 @@ public final class MuteAllCommand extends PunishCommand {
 
     @Override
     public List<String> vervollstaendigen(BefehlsSender sender, String[] args) {
-
+        if (args == null || args.length == 0) {
+            return List.of();
+        }
         String letztes = args[args.length - 1];
         if (letztes != null && letztes.startsWith("--")) {
             return scopeVorschlaege(letztes);
@@ -152,29 +154,20 @@ public final class MuteAllCommand extends PunishCommand {
         if (letztes != null && letztes.startsWith("-")) {
             return silentVorschlag(sender, letztes);
         }
-        java.util.List<String> gemischt = new java.util.ArrayList<>(grundVorschlaege("mute"));
-        gemischt.addAll(scopeVorschlaege("--"));
-        gemischt.addAll(silentVorschlag(sender, ""));
         boolean bestaetigungAktiv = configManager.bestaetigungMuteAll();
         if (args.length == 1) {
             return filtere(dauerVorschlaegeOhnePermFuer("mute"), args[0]);
         }
-        if (bestaetigungAktiv) {
-            if (args.length == 2) {
-                return filtere(List.of(BESTAETIGUNGS_ARGUMENT), args[1]);
-            }
-            if (args.length == 3) {
-                return filtere(gemischt, args[args.length - 1]);
-            }
-            if (args.length > 3) {
-                return nurEnde(sender, args[args.length - 1]);
-            }
-        } else if (args.length == 2) {
-            return filtere(gemischt, args[args.length - 1]);
-        } else if (args.length > 2) {
-            return nurEnde(sender, args[args.length - 1]);
+        if (bestaetigungAktiv && args.length == 2) {
+            return filtere(List.of(BESTAETIGUNGS_ARGUMENT), letztes);
         }
-        return List.of();
+        if (args.length > (bestaetigungAktiv ? 3 : 2)) {
+            return nurEnde(sender, letztes);
+        }
+        java.util.List<String> gemischt = new java.util.ArrayList<>(grundVorschlaege("mute"));
+        gemischt.addAll(scopeVorschlaege("--"));
+        gemischt.addAll(silentVorschlag(sender, ""));
+        return filtere(gemischt, letztes);
     }
 
     private void sendeBestaetigung(BefehlsSender sender, String[] args, int kandidaten) {

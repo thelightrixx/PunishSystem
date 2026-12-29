@@ -52,7 +52,8 @@ public final class DirektServer implements AutoCloseable {
                     }
                 });
                 try {
-                    Socket socket = listener.accept();
+                    Socket socket = warteAufVerbindung();
+                    if (socket == null) { continue; }
                     if (!plaetze.tryAcquire()) { socket.close(); continue; }
                     sockets.add(socket);
                     anmeldeFristen.put(socket, System.nanoTime() + TimeUnit.SECONDS.toNanos(10));
@@ -81,7 +82,7 @@ public final class DirektServer implements AutoCloseable {
                         } finally {
                             if (verbindung != null) {
                                 verbindung.close();
-                                if (name != null && verbunden.remove(name, verbindung) && !geschlossen.get()) {
+                                if (verbunden.remove(name, verbindung) && !geschlossen.get()) {
                                     LOG.info("Direkttunnel zu '{}' getrennt; Plugin-Kanal bleibt verfügbar.", name);
                                 }
                             }
@@ -90,14 +91,20 @@ public final class DirektServer implements AutoCloseable {
                             plaetze.release();
                         }
                     });
-                } catch (SocketTimeoutException e) {
-                    // Die Annahmeschleife prüft auch ohne neue Verbindungen absolute Anmeldefristen.
-                    continue;
                 } catch (IOException e) {
                     if (!geschlossen.get()) { LOG.warn("Direkttunnel kann keine Verbindung annehmen.", e); }
                 }
             }
         });
+    }
+
+    private Socket warteAufVerbindung() throws IOException {
+        try {
+            return listener.accept();
+        } catch (SocketTimeoutException e) {
+            // Auch ohne neue Verbindung muss die Schleife die Anmeldefristen prüfen.
+            return null;
+        }
     }
 
     public int port() { return listener.getLocalPort(); }

@@ -8,6 +8,9 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.TabCompleter;
+import org.jetbrains.annotations.NotNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +20,7 @@ import java.util.function.Supplier;
 
 public final class BridgeDiagnosticsBefehl implements CommandExecutor, TabCompleter {
 
+    private static final Logger LOG = LoggerFactory.getLogger(BridgeDiagnosticsBefehl.class);
     private static final long SYNC_WARN_MILLIS = 10L * 60L * 1000L;
 
     public record ChatfilterInfo(boolean aktiv, String detail) {
@@ -46,7 +50,8 @@ public final class BridgeDiagnosticsBefehl implements CommandExecutor, TabComple
     }
 
     @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+    public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
+                             @NotNull String label, String @NotNull [] args) {
         if (!(sender instanceof ConsoleCommandSender) && !sender.hasPermission("punish.diagnostics")) {
             sender.sendMessage(prefixiert("<red>Dazu hast du keine Berechtigung."));
             return true;
@@ -126,10 +131,11 @@ public final class BridgeDiagnosticsBefehl implements CommandExecutor, TabComple
         List<Zeile> ergebnis = new ArrayList<>();
         String version = version();
         ergebnis.add(new Zeile("Version", !"unbekannt".equals(version), version));
-        String serverName = "unbekannt";
+        String serverName;
         try {
             serverName = config.serverName();
         } catch (Exception e) {
+            LOG.debug("Servername für Diagnose nicht lesbar.", e);
             serverName = "unbekannt";
         }
         boolean nameOk = serverName != null && !"unbekannt".equalsIgnoreCase(serverName)
@@ -141,18 +147,20 @@ public final class BridgeDiagnosticsBefehl implements CommandExecutor, TabComple
         ergebnis.add(pruefeTextSync());
         ergebnis.add(pruefeProxyVersion(version));
         ergebnis.add(new Zeile("Speicher", true, "RAM-Cache, Proxy ist Source of Truth"));
-        boolean failClosed = true;
+        boolean failClosed;
         try {
             failClosed = config.schutzFailClosed();
         } catch (Exception e) {
+            LOG.debug("Schutzmodus für Diagnose nicht lesbar.", e);
             failClosed = true;
         }
         ergebnis.add(new Zeile("Schutz fail-closed", failClosed,
                 failClosed ? "aktiv" : "fail-open (Legacy)"));
-        boolean neverSeen = false;
+        boolean neverSeen;
         try {
             neverSeen = config.offlineAllowNeverSeen();
         } catch (Exception e) {
+            LOG.debug("Offline-Auflösung für Diagnose nicht lesbar.", e);
             neverSeen = false;
         }
         ergebnis.add(new Zeile("Offline-Auflösung", !neverSeen,
@@ -222,7 +230,7 @@ public final class BridgeDiagnosticsBefehl implements CommandExecutor, TabComple
             long muteMax = config.muteMaxMinuten();
             long banMax = config.banMaxMinuten();
             long banMin = config.banMinMinuten();
-            boolean ok = timeoutMax > 0 && muteMax > 0 && banMax > 0 && banMin > 0 && banMin <= banMax;
+            boolean ok = timeoutMax > 0 && muteMax > 0 && banMin > 0 && banMin <= banMax;
             return new Zeile("Limits", ok, "timeout-max=" + timeoutMax + ", mute-max=" + muteMax
                     + ", ban-min=" + banMin + ", ban-max=" + banMax);
         } catch (Exception e) {
@@ -258,7 +266,8 @@ public final class BridgeDiagnosticsBefehl implements CommandExecutor, TabComple
     }
 
     @Override
-    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+    public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
+                                      @NotNull String alias, String @NotNull [] args) {
         return List.of();
     }
 }

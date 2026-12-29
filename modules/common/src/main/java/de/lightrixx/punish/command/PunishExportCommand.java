@@ -98,7 +98,7 @@ public final class PunishExportCommand extends PunishCommand {
 
             int anzahl = (history == null ? 0 : history.size())
                     + anzahlWerte(warns) + anzahlWerte(notes)
-                    + (reports == null ? 0 : reports.size());
+                    + reports.size();
             messageService.senden(sender, MessageKeys.PUNISH_EXPORT_ERFOLG, Map.of(
                     "pfad", ziel.getAbsolutePath(),
                     "eintraege", String.valueOf(anzahl)));

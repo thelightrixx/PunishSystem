@@ -52,12 +52,12 @@ public final class UnbanIpCommand extends PunishCommand {
         }
         boolean silent = silentAuswerten(sender, scope);
         String[] bereinigt = scope.bereinigteArgs();
-        if (bereinigt.length < 1) {
+        if (bereinigt.length == 0 || bereinigt[0] == null) {
             messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", ""));
             return;
         }
         String eingabe = bereinigt[0];
-        if (eingabe != null && eingabe.contains("/")) {
+        if (eingabe.contains("/")) {
             messageService.senden(sender, MessageKeys.IP_UNGUELTIG, Map.of("ip", eingabe));
             return;
         }
@@ -110,7 +110,7 @@ public final class UnbanIpCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        return kategorie != null && !kategorie.isBlank() ? kategorie : "Aktive IP-Sperre";
+        return !kategorie.isBlank() ? kategorie : "Aktive IP-Sperre";
     }
 
     @Override
@@ -139,10 +139,7 @@ public final class UnbanIpCommand extends PunishCommand {
                 if (bann == null || bann.ip() == null) {
                     continue;
                 }
-                Optional<CachedPlayer> ziel = zielAufloesenFuerTab(bann.ip());
-                if (ziel.isPresent()) {
-                    namen.add(ziel.get().name());
-                }
+                zielAufloesenFuerTab(bann.ip()).map(CachedPlayer::name).ifPresent(namen::add);
             }
             ips = new ArrayList<>(aktiveStrafNamen(25, filtere(ips, args[0])));
             ips.addAll(aktiveStrafNamen(25, filtere(namen, args[0])));

@@ -22,10 +22,10 @@ import java.util.concurrent.ConcurrentHashMap;
 /** SQL-Zugriffe auf Spieler und ihre IP-Historie, einschließlich der Prüfung vor einer Löschung. */
 final class SpielerMysql {
     private static final Logger LOG = LoggerFactory.getLogger(SpielerMysql.class);
-    private final MysqlVerbindung mysql;
+    private final SqlZugang mysql;
 
     SpielerMysql(MysqlVerbindung mysql) {
-        this.mysql = mysql;
+        this.mysql = mysql::verbindung;
     }
 
     Map<UUID, CachedPlayer> ladeSpieler() {

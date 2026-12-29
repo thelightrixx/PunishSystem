@@ -28,7 +28,7 @@ final class VerlaufsAuswahl {
         // Pro geordneter Liste genügt zunächst der jüngste Eintrag. Ein älterer Kopf
         // außerhalb der ersten „limit“ kann auch mit keinem Vorgänger zum Zug kommen.
         var ordnung = Comparator.comparing(Kopf::eintrag, AUFSTEIGEND);
-        var koepfe = new PriorityQueue<Kopf>(ordnung);
+        var koepfe = new PriorityQueue<>(ordnung);
         var unsortiert = neueAuswahl(limit);
         int anzahl = 0;
         boolean vollstaendig = true;
@@ -55,7 +55,7 @@ final class VerlaufsAuswahl {
             alle.sort(AUFSTEIGEND.reversed());
             return new Auswahl(List.copyOf(alle), anzahl);
         }
-        var kandidaten = new PriorityQueue<Kopf>(ordnung.reversed());
+        var kandidaten = new PriorityQueue<>(ordnung.reversed());
         kandidaten.addAll(koepfe);
         if (!unsortiert.isEmpty()) {
             var rest = umkehren(unsortiert).reversed();

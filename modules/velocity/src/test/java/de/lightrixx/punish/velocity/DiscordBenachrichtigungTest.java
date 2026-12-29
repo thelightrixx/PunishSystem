@@ -43,10 +43,10 @@ class DiscordBenachrichtigungTest {
 
     @Test
     void standardIstAusUndLeereEreignislisteSchaltetAlleMeldungenAb() {
-        assertFalse(DiscordBenachrichtigung.aktiv(Map.of(), "mute"));
-        assertTrue(DiscordBenachrichtigung.aktiv(Map.of("aktiv", true), "mute"));
-        assertFalse(DiscordBenachrichtigung.aktiv(Map.of("aktiv", true, "ereignisse", java.util.List.of()), "mute"));
-        assertFalse(DiscordBenachrichtigung.aktiv(Map.of("aktiv", true, "ereignisse", java.util.List.of("report")), "mute"));
+        assertFalse(DiscordBenachrichtigung.aktiv(Map.of(), "mute", ""));
+        assertTrue(DiscordBenachrichtigung.aktiv(Map.of("aktiv", true), "mute", ""));
+        assertFalse(DiscordBenachrichtigung.aktiv(Map.of("aktiv", true, "ereignisse", java.util.List.of()), "mute", ""));
+        assertFalse(DiscordBenachrichtigung.aktiv(Map.of("aktiv", true, "ereignisse", java.util.List.of("report")), "mute", ""));
         assertFalse(DiscordBenachrichtigung.aktiv(Map.of("aktiv", true,
                 "ausgeschlossene-typen", java.util.List.of("BAN_IP")), "ip", "BAN_IP"));
         assertTrue(DiscordBenachrichtigung.aktiv(Map.of("aktiv", true,

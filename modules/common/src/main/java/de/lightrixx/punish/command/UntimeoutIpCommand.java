@@ -45,12 +45,12 @@ public final class UntimeoutIpCommand extends PunishCommand {
         }
         boolean silent = silentAuswerten(sender, scope);
         String[] bereinigt = scope.bereinigteArgs();
-        if (bereinigt.length < 1) {
+        if (bereinigt.length == 0 || bereinigt[0] == null) {
             messageService.senden(sender, MessageKeys.SPIELER_NICHT_GEFUNDEN, Map.of("spieler", ""));
             return;
         }
         String eingabe = bereinigt[0];
-        if (eingabe != null && eingabe.contains("/")) {
+        if (eingabe.contains("/")) {
             messageService.senden(sender, MessageKeys.IP_UNGUELTIG, Map.of("ip", eingabe));
             return;
         }
@@ -102,7 +102,7 @@ public final class UntimeoutIpCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        return kategorie != null && !kategorie.isBlank() ? kategorie : "Aktiver IP-Timeout";
+        return !kategorie.isBlank() ? kategorie : "Aktiver IP-Timeout";
     }
 
     @Override

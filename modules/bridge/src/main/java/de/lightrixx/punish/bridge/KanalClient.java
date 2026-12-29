@@ -6,6 +6,7 @@ import de.lightrixx.punish.net.UpdateTransfer;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.PluginMessageListener;
+import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -664,8 +665,8 @@ public final class KanalClient implements PluginMessageListener {
     }
 
     @Override
-    public void onPluginMessageReceived(String kanal, Player spieler, byte[] nachricht) {
-        if (!Protokoll.KANAL.equals(kanal) || nachricht == null || nachricht.length == 0) {
+    public void onPluginMessageReceived(@NotNull String kanal, @NotNull Player spieler, byte @NotNull [] nachricht) {
+        if (!Protokoll.KANAL.equals(kanal) || nachricht.length == 0) {
             return;
         }
         var sitzung = pluginSitzung;
@@ -673,14 +674,14 @@ public final class KanalClient implements PluginMessageListener {
         var verbindung = direkt;
         if (verbindung != null && verbindung.istVerbunden()) { return; }
         long jetzt = System.currentTimeMillis();
-        if (spieler != null && (authBremse.gesperrt(spieler.getUniqueId(), jetzt) || authBremse.globalGesperrt(jetzt))) {
+        UUID traeger = spieler.getUniqueId();
+        if (authBremse.gesperrt(traeger, jetzt) || authBremse.globalGesperrt(jetzt)) {
             return;
         }
         try {
             var ergebnis = sitzung.empfangen(nachricht);
-            if (spieler != null) { authBremse.erfolg(spieler.getUniqueId()); }
+            authBremse.erfolg(traeger);
             if (ergebnis.antwort() != null) {
-                if (spieler == null) { return; }
                 spieler.sendPluginMessage(plugin, Protokoll.KANAL, ergebnis.antwort());
             }
             if (ergebnis.verbunden()) {
@@ -692,7 +693,7 @@ public final class KanalClient implements PluginMessageListener {
             }
             if (ergebnis.paket() != null) { verarbeiteSignierteNachricht(spieler, ergebnis.paket(), sitzung.bindung()); }
         } catch (java.io.IOException e) {
-            if (spieler != null) { authBremse.fehlschlag(spieler.getUniqueId(), jetzt); }
+            authBremse.fehlschlag(traeger, jetzt);
             LOG.debug("Ungültiger oder veralteter Proxy-Sitzungsrahmen verworfen.", e);
         }
     }
@@ -706,7 +707,7 @@ public final class KanalClient implements PluginMessageListener {
                 || authBremse.globalGesperrt(jetztMillis))) {
             return;
         }
-        byte[] klar = nachricht;
+        byte[] klar;
         byte[] schluessel = proxyZuBridgeSchluessel;
         if (schluessel == null) {
             long jetzt = System.currentTimeMillis();
@@ -1004,9 +1005,7 @@ public final class KanalClient implements PluginMessageListener {
             char c = wert.charAt(i);
             if (c == '\r' || c == '\n' || c == 0x1B) {
                 bereinigt.append(' ');
-            } else if (c < 0x20 || c == 0x7F) {
-                continue;
-            } else {
+            } else if (c >= 0x20 && c != 0x7F) {
                 bereinigt.append(c);
             }
         }

@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlayerCacheMojangTest {
@@ -14,7 +15,7 @@ class PlayerCacheMojangTest {
     void offlineUuidWirdAbgelehnt() {
         UUID offlineUuid = UUID.nameUUIDFromBytes(
                 ("OfflinePlayer:TestSpieler").getBytes(StandardCharsets.UTF_8));
-        assertTrue(offlineUuid.version() == 3);
+        assertEquals(3, offlineUuid.version());
         assertFalse(PlayerCache.istMojangProfil(offlineUuid, true, "TestSpieler"));
     }
 

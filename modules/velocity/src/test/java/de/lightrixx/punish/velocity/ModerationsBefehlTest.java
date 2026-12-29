@@ -17,7 +17,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.Mockito.*;
-import static org.mockito.ArgumentMatchers.*;
 
 class ModerationsBefehlTest {
     ModerationsDienst dienst;
@@ -25,9 +24,9 @@ class ModerationsBefehlTest {
     MuteService mute;
     ChatfilterStaffelService staffel;
     ModerationsBefehl befehl;
-    UUID uuid = UUID.randomUUID();
-    long zeit = System.currentTimeMillis() - 1000;
-    long ablauf = zeit + 60_000;
+    private final UUID uuid = UUID.randomUUID();
+    private final long zeit = System.currentTimeMillis() - 1000;
+    private final long ablauf = zeit + 60_000;
 
     @BeforeEach
     void vorbereiten() {
@@ -61,7 +60,7 @@ class ModerationsBefehlTest {
         befehl.ausfuehren(sender, new String[]{"korrektur", "1", "23"});
         var nachrichten = ArgumentCaptor.forClass(Component.class);
         verify(sender, atLeastOnce()).nachricht(nachrichten.capture());
-        return nachrichten.getAllValues().stream().filter(c -> c.clickEvent() != null).map(c -> c.clickEvent().value())
+        return nachrichten.getAllValues().stream().filter(c -> c.clickEvent() != null).map(KlickBefehl::aus)
                 .reduce((a, b) -> b).orElseThrow().split(" ")[2];
     }
 

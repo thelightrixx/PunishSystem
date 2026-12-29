@@ -38,8 +38,8 @@ public final class PunishUndoCommand extends PunishCommand {
             HistoryType.MUTE_ALL, HistoryType.TIMEOUT_ALL);
 
     private static final Comparator<HistoryEntry> NEUESTE_ZUERST =
-            Comparator.comparingLong((HistoryEntry eintrag) -> eintrag.zeitstempel()).reversed()
-                    .thenComparing(Comparator.comparingLong((HistoryEntry eintrag) -> eintrag.id()).reversed());
+            Comparator.comparingLong(HistoryEntry::zeitstempel).reversed()
+                    .thenComparing(Comparator.comparingLong(HistoryEntry::id).reversed());
 
     private final HistoryService historyService;
     private final WarnService warnService;
@@ -135,7 +135,7 @@ public final class PunishUndoCommand extends PunishCommand {
             LOG.warn("Verlauf für /punish-undo konnte nicht geladen werden.", e);
             return null;
         }
-        if (verlauf == null || verlauf.isEmpty()) {
+        if (verlauf.isEmpty()) {
             return null;
         }
         long jetzt = System.currentTimeMillis();
@@ -148,8 +148,7 @@ public final class PunishUndoCommand extends PunishCommand {
                         || (eintrag.ziel() != null
                         && eintrag.ziel().toLowerCase(Locale.ROOT).equals(zielFilter)))
                 .filter(eintrag -> STRAF_TYPEN.contains(eintrag.typ()))
-                .sorted(NEUESTE_ZUERST)
-                .findFirst()
+                .min(NEUESTE_ZUERST)
                 .orElse(null);
     }
 
@@ -225,6 +224,6 @@ public final class PunishUndoCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        return kategorie == null || kategorie.isBlank() ? "Spieler" : kategorie;
+        return kategorie.isBlank() ? "Spieler" : kategorie;
     }
 }

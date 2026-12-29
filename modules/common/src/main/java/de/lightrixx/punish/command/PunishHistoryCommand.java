@@ -31,14 +31,15 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 public final class PunishHistoryCommand extends PunishCommand {
 
     private static final int HISTORY_FETCH_LIMIT = 1000;
 
     private static final Comparator<HistoryEntry> NEUESTE_ZUERST =
-            Comparator.comparingLong((HistoryEntry entry) -> entry.zeitstempel()).reversed()
-                .thenComparing(Comparator.comparingLong((HistoryEntry entry) -> entry.id()).reversed());
+            Comparator.comparingLong(HistoryEntry::zeitstempel).reversed()
+                .thenComparing(Comparator.comparingLong(HistoryEntry::id).reversed());
 
     private final HistoryService historyService;
 
@@ -287,9 +288,6 @@ public final class PunishHistoryCommand extends PunishCommand {
             case BAN, BAN_EDIT, PERMABANN, AUTO_BANN ->
                     sender.hatRecht(Permissions.PUNISH_PARDON.node())
                             ? "/pardon " + ziel + scope : null;
-            case BAN_ALL, PARDON_ALL, KICK_ALL, IP_KICK, MUTE_ALL, UNMUTE_ALL, TIMEOUT_ALL,
-                    UNTIMEOUT_ALL ->
-                    null;
             case MUTE, MUTE_EDIT ->
                     sender.hatRecht(Permissions.PUNISH_UNMUTE.node()) ? "/unmute " + ziel + scope : null;
             case TIMEOUT, TIMEOUT_EDIT ->
@@ -305,7 +303,7 @@ public final class PunishHistoryCommand extends PunishCommand {
     @Override
     public String tooltipFuer(String vorschlag, String[] args) {
         String kategorie = kategorieTooltip(vorschlag);
-        if (kategorie != null && !kategorie.isBlank()) {
+        if (!kategorie.isBlank()) {
             return kategorie;
         }
         if (vorschlag != null) {
@@ -342,12 +340,11 @@ public final class PunishHistoryCommand extends PunishCommand {
             String rest = aktuell.substring(trenner + 1);
             return switch (schluessel) {
                 case "filter", "typ", "type" -> filtere(
-                        List.of("all", "bans", "mutes", "timeouts", "freezes", "verstoesse", "warns", "kicks", "ipbans",
+                        Stream.of("all", "bans", "mutes", "timeouts", "freezes", "verstoesse", "warns", "kicks", "ipbans",
                                         "ipmutes", "iptimeouts")
-                                .stream().map(w -> praefix + w).toList(), aktuell);
+                                .map(w -> praefix + w).toList(), aktuell);
                 case "player", "spieler", "target", "ziel", "p" ->
                         filtere(spielerKandidatenMitPraefix(sender, praefix, rest), aktuell);
-                case "page", "seite" -> List.of();
                 default -> List.of();
             };
         }
@@ -440,7 +437,7 @@ public final class PunishHistoryCommand extends PunishCommand {
         if (sender == null || sender.hatRecht(Permissions.PUNISH_HISTORY_SERVER.node())) {
             kombiniert.add("server");
         }
-        kombiniert.addAll(onlineTreffer(prefix, 30));
+        kombiniert.addAll(onlineTreffer(prefix));
         if (prefix != null && prefix.trim().length() >= 3) {
             kombiniert.addAll(offlineSpielerVorschlaege(prefix));
         }
@@ -454,7 +451,7 @@ public final class PunishHistoryCommand extends PunishCommand {
         if (!darfFremd) {
             return List.of();
         }
-        for (String name : onlineTreffer(rest, 30)) {
+        for (String name : onlineTreffer(rest)) {
             kombiniert.add(praefix + name);
         }
         if (rest != null && rest.trim().length() >= 3) {
@@ -465,7 +462,7 @@ public final class PunishHistoryCommand extends PunishCommand {
         return new ArrayList<>(kombiniert);
     }
 
-    private List<String> onlineTreffer(String prefix, int limit) {
+    private List<String> onlineTreffer(String prefix) {
         String vergleich = prefix == null ? "" : prefix.trim().toLowerCase(Locale.ROOT);
         List<String> treffer = new ArrayList<>();
         if (verzeichnis == null) {
@@ -486,7 +483,7 @@ public final class PunishHistoryCommand extends PunishCommand {
                 if (!treffer.contains(name)) {
                     treffer.add(name);
                 }
-                if (treffer.size() >= limit) {
+                if (treffer.size() >= 30) {
                     break;
                 }
             }

@@ -133,7 +133,7 @@ class UpdateVerteilungTest {
         verteilung = new UpdateVerteilung(proxy, LoggerFactory.getLogger(getClass()), (s, p) -> {
             pakete.add(p);
             if (p[0] == Protokoll.UPDATE_BLOCK) {
-                weiter.await(5, TimeUnit.SECONDS);
+                assertTrue(weiter.await(5, TimeUnit.SECONDS), "Freigabe des blockierten Updates fehlt");
             }
         });
         verteilung.legeAb("v4.7.0", new byte[]{1}, null);

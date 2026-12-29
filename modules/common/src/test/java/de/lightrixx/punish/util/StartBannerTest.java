@@ -16,7 +16,7 @@ class StartBannerTest {
         assertTrue(gesamt.contains("PunishSystem v4.0-beta+011126-1853"));
         assertTrue(gesamt.contains("by lightrixx"));
         assertTrue(gesamt.contains("Running on Velocity"));
-        assertTrue(zeilen.get(zeilen.size() - 1).isEmpty());
+        assertTrue(zeilen.getLast().isEmpty());
         for (String zeile : zeilen) {
             if (zeile.isEmpty()) {
                 continue;

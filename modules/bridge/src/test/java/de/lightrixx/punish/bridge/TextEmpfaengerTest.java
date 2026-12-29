@@ -25,7 +25,6 @@ class TextEmpfaengerTest {
     File datenOrdner;
 
     private JavaPlugin plugin;
-    private ChatfilterKonfiguration cfConfig;
     private TextEmpfaenger empfaenger;
     private final AtomicReference<Boolean> quittung = new AtomicReference<>();
     private final AtomicReference<String> quittungsHash = new AtomicReference<>();
@@ -35,7 +34,7 @@ class TextEmpfaengerTest {
     void aufsetzen() {
         plugin = Mockito.mock(JavaPlugin.class);
         when(plugin.getDataFolder()).thenReturn(datenOrdner);
-        cfConfig = new ChatfilterKonfiguration(plugin);
+        var cfConfig = new ChatfilterKonfiguration(plugin);
         empfaenger = new TextEmpfaenger(plugin, cfConfig, new TextEmpfaenger.Rueckmeldung() {
             @Override
             public void quittung(String paketHash, boolean erfolg) {
@@ -55,14 +54,13 @@ class TextEmpfaengerTest {
         return java.util.HexFormat.of().formatHex(digest.digest(daten));
     }
 
-    private Map<String, byte[]> sendeRunde(Map<String, byte[]> dateien) throws Exception {
+    private void sendeRunde(Map<String, byte[]> dateien) throws Exception {
         for (var eintrag : dateien.entrySet()) {
             String name = eintrag.getKey();
             byte[] daten = eintrag.getValue();
             empfaenger.empfangeMeta(new Protokoll.TextMeta(name, daten.length, sha256(daten), 8192, 1));
             empfaenger.empfangeBlock(new Protokoll.TextBlock(name, 0, daten));
         }
-        return dateien;
     }
 
     @Test
@@ -77,6 +75,7 @@ class TextEmpfaengerTest {
         sendeRunde(dateien);
         empfaenger.empfangeFertig(new Protokoll.TextFertig(Protokoll.textPaketHash(dateien)));
         assertEquals(Boolean.TRUE, quittung.get());
+        assertEquals(Protokoll.textPaketHash(dateien), quittungsHash.get());
         assertTrue(neuGeladen.get());
         assertEquals(Protokoll.textPaketHash(dateien), empfaenger.paketHash());
         for (String name : new String[]{"general.yml", "messages.yml", "screens.yml", "broadcasts.yml", "gui.yml"}) {
@@ -130,20 +129,30 @@ class TextEmpfaengerTest {
     @Test
     void overlay_proxyGewinntServernameBleibtLokal() throws Exception {
         File config = new File(datenOrdner, "config");
-        config.mkdirs();
-        Files.writeString(new File(config, "general.yml").toPath(),
-                "prefix: \"lokal\"\nnetzwerk:\n  server-name: \"lobby\"\n"
-                        + "backend-update:\n  auto-download: false\n  github-repository: lokal/updates\n  intervall-minuten: 17\n",
-                StandardCharsets.UTF_8);
+        Files.createDirectories(config.toPath());
+        Files.writeString(new File(config, "general.yml").toPath(), """
+                prefix: "lokal"
+                netzwerk:
+                  server-name: "lobby"
+                backend-update:
+                  auto-download: false
+                  github-repository: lokal/updates
+                  intervall-minuten: 17
+                """, StandardCharsets.UTF_8);
         for (String name : new String[]{"messages.yml", "screens.yml", "broadcasts.yml", "gui.yml"}) {
             Files.writeString(new File(config, name).toPath(), "x: 1\n", StandardCharsets.UTF_8);
         }
         File sync = new File(datenOrdner, "config-sync");
-        sync.mkdirs();
-        Files.writeString(new File(sync, "general.yml").toPath(),
-                "prefix: \"proxy\"\nnetzwerk:\n  server-liste: []\n"
-                        + "backend-update:\n  auto-download: true\n  github-repository: proxy/fremd\n  intervall-minuten: 1\n",
-                StandardCharsets.UTF_8);
+        Files.createDirectories(sync.toPath());
+        Files.writeString(new File(sync, "general.yml").toPath(), """
+                prefix: "proxy"
+                netzwerk:
+                  server-liste: []
+                backend-update:
+                  auto-download: true
+                  github-repository: proxy/fremd
+                  intervall-minuten: 1
+                """, StandardCharsets.UTF_8);
         BridgeKonfiguration konfiguration = new BridgeKonfiguration(plugin);
         konfiguration.laden();
         assertEquals("proxy", konfiguration.praefix());

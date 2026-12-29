@@ -188,18 +188,14 @@ public final class VelocityReloadBefehl extends PunishCommand {
                         try {
                             idle = io.warteAufIdle(10L, java.util.concurrent.TimeUnit.SECONDS);
                         } catch (Exception e) {
+                            LOG.warn("Warten auf die Schreib-Queue vor dem Reload fehlgeschlagen.", e);
                             idle = false;
                         }
                         if (!idle) {
                             LOG.error("Reload abgebrochen: Schreib-Queue nicht leer ({} ausstehend) – "
                                     + "später erneut versuchen, sonst droht Memory/File-Divergenz.",
                                     io.anzahlAusstehend());
-                            try {
-                                taskScheduler.aufgabe(() -> messageService.senden(sender,
-                                        MessageKeys.RELOAD_FEHLER));
-                            } catch (IllegalStateException ignored) {
-                                LOG.debug("Reload-Fehlermeldung nach Shutdown verworfen.");
-                            }
+                            meldeFehler(sender, null);
                             return;
                         }
                     }
@@ -208,13 +204,7 @@ public final class VelocityReloadBefehl extends PunishCommand {
                     if (ladefehler != null && !ladefehler.isBlank()) {
                         LOG.error("Reload abgebrochen: Config-Dateien unlesbar/leer ({}). "
                                 + "Die bisherige Konfiguration bleibt aktiv.", ladefehler);
-                        final String detail = ladefehler;
-                        try {
-                            taskScheduler.aufgabe(() -> messageService.senden(sender,
-                                    MessageKeys.RELOAD_TEILWEISE, Map.of("detail", detail)));
-                        } catch (IllegalStateException ignored) {
-                            LOG.debug("Reload-Fehlermeldung nach Shutdown verworfen.");
-                        }
+                        meldeFehler(sender, ladefehler);
                         return;
                     }
                     generation = konfiguration.generation();
@@ -333,11 +323,7 @@ public final class VelocityReloadBefehl extends PunishCommand {
                     geladen.set(true);
                 } catch (Exception e) {
                     LOG.error("Beim Neuladen ist ein Fehler aufgetreten.", e);
-                    try {
-                        taskScheduler.aufgabe(() -> messageService.senden(sender, MessageKeys.RELOAD_FEHLER));
-                    } catch (IllegalStateException ignored) {
-                        LOG.debug("Reload-Fehlermeldung nach Shutdown verworfen.");
-                    }
+                    meldeFehler(sender, null);
                     return;
                 } finally {
                     if (!geladen.get()) {
@@ -433,6 +419,20 @@ public final class VelocityReloadBefehl extends PunishCommand {
             laeuft.set(false);
             LOG.warn("Reload abgewiesen: Scheduler geschlossen.", e);
             messageService.senden(sender, MessageKeys.RELOAD_FEHLER);
+        }
+    }
+
+    private void meldeFehler(BefehlsSender sender, String detail) {
+        try {
+            taskScheduler.aufgabe(() -> {
+                if (detail == null) {
+                    messageService.senden(sender, MessageKeys.RELOAD_FEHLER);
+                } else {
+                    messageService.senden(sender, MessageKeys.RELOAD_TEILWEISE, Map.of("detail", detail));
+                }
+            });
+        } catch (IllegalStateException e) {
+            LOG.debug("Reload-Fehlermeldung nach Shutdown verworfen.", e);
         }
     }
 

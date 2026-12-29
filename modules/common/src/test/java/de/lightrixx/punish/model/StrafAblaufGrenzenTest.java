@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -94,8 +95,8 @@ class StrafAblaufGrenzenTest {
     @DisplayName("Grund- und Zeitgrenzen der Konstruktoren sind exakt")
     void konstruktorGrenzen() {
         String max = "x".repeat(1024);
-        assertTrue(new BanRecord(UUID_A, "Spieler", max, "Mod", 1L, null, false).grund().length() == 1024);
-        assertTrue(new MuteRecord(UUID_A, "Spieler", max, "Mod", 1L, 2L).grund().length() == 1024);
+        assertEquals(1024, new BanRecord(UUID_A, "Spieler", max, "Mod", 1L, null, false).grund().length());
+        assertEquals(1024, new MuteRecord(UUID_A, "Spieler", max, "Mod", 1L, 2L).grund().length());
         assertThrows(IllegalArgumentException.class,
                 () -> new BanRecord(UUID_A, "Spieler", max + "x", "Mod", 1L, null, false));
         assertThrows(IllegalArgumentException.class,

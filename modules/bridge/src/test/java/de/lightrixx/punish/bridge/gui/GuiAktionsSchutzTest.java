@@ -22,7 +22,6 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class GuiAktionsSchutzTest {
@@ -146,7 +145,9 @@ class GuiAktionsSchutzTest {
                 slot = 0;
             }
 
-            manager.klick(spieler, (GuiMenues.GuiHolder) inventar.getHolder(), slot);
+            var holder = assertInstanceOf(GuiMenues.GuiHolder.class, inventar.getHolder());
+            assertSame(inventar, holder.getInventory());
+            manager.klick(spieler, holder, slot);
 
             if (menue == GuiMenues.Menue.DOSSIER) {
                 if (aktion.equals("reports")) {
@@ -155,12 +156,11 @@ class GuiAktionsSchutzTest {
                     verify(manager).oeffneReportInfo(spieler, 42L);
                 }
             }
-        var holder = (GuiMenues.GuiHolder) inventar.getHolder();
-        if (mitAktion) {
-            org.junit.jupiter.api.Assertions.assertEquals(aktion, holder.aktionen().get(slot));
-        }
-        verify(kanal, never()).sendeBefehl(any(), anyString());
-        verify(kanal, never()).frageGuiAn(any(), anyLong());
+            if (mitAktion) {
+                assertEquals(aktion, holder.aktionen().get(slot));
+            }
+            verify(kanal, never()).sendeBefehl(any(), anyString());
+            verify(kanal, never()).frageGuiAn(any(), anyLong());
             verify(kanal, never()).sendeBefehl(eq(uuid), startsWith("ban Opfer"));
         } finally {
             manager.sitzungSchliessen(uuid);

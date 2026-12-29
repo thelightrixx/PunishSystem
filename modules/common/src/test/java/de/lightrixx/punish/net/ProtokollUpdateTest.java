@@ -3,6 +3,7 @@ package de.lightrixx.punish.net;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProtokollUpdateTest {
 
@@ -36,6 +37,6 @@ class ProtokollUpdateTest {
         Protokoll.UpdateQuittung quittung = new Protokoll.UpdateQuittung("bridge", "v4.0-beta+011126-1854", true);
         Protokoll.UpdateQuittung quittungGelesen =
                 Protokoll.leseUpdateQuittung(Protokoll.paket(Protokoll.updateQuittung(quittung)).nutzdaten());
-        assertEquals(true, quittungGelesen.erfolg());
+        assertTrue(quittungGelesen.erfolg());
     }
 }

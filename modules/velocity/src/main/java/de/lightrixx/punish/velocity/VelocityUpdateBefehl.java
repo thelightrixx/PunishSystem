@@ -103,7 +103,6 @@ public final class VelocityUpdateBefehl extends PunishCommand {
                 ? "check" : args[0].trim().toLowerCase(Locale.ROOT);
         String argument = args != null && args.length > 1 && args[1] != null ? args[1].trim() : "";
         switch (aktion) {
-            case "check" -> pruefeAsync(sender);
             case "status" -> {
                 try {
                     taskScheduler.aufgabeAsync(() -> sendeStatus(sender));
@@ -166,8 +165,8 @@ public final class VelocityUpdateBefehl extends PunishCommand {
                     try {
                         taskScheduler.aufgabe(() -> messageService.senden(sender, MessageKeys.UPDATE_FEHLER,
                                 Map.of("detail", kurz(e))));
-                    } catch (Exception ignored) {
-                        LOG.debug("Update-Fehlermeldung verworfen.", ignored);
+                    } catch (Exception planungsfehler) {
+                        LOG.debug("Update-Fehlermeldung verworfen.", planungsfehler);
                     }
                 } finally {
                     laeuft.set(false);
@@ -185,8 +184,7 @@ public final class VelocityUpdateBefehl extends PunishCommand {
             return Map.of("Brückenkanal", "unbekannt");
         }
         try {
-            Map<String, String> versionen = kanal.bridgeVersionen();
-            return versionen == null ? Map.of("Serverliste", "unbekannt") : versionen;
+            return kanal.bridgeVersionen();
         } catch (Exception e) {
             LOG.debug("Bridge-Versionen konnten nicht gelesen werden.", e);
             return Map.of("Serverliste", "unbekannt");
@@ -302,8 +300,8 @@ public final class VelocityUpdateBefehl extends PunishCommand {
                         try {
                             taskScheduler.aufgabe(() -> messageService.senden(sender, MessageKeys.UPDATE_PUSH_LAUFEND,
                                     Map.of("version", info.version())));
-                        } catch (Exception ignored) {
-                            LOG.debug("Push-Startmeldung verworfen.", ignored);
+                        } catch (Exception planungsfehler) {
+                            LOG.debug("Push-Startmeldung verworfen.", planungsfehler);
                         }
                         if (kanal != null) {
                             verteilung.pushAnAlle(kanal);
@@ -319,8 +317,8 @@ public final class VelocityUpdateBefehl extends PunishCommand {
                     try {
                         taskScheduler.aufgabe(() -> messageService.senden(sender, MessageKeys.UPDATE_FEHLER,
                                 Map.of("detail", kurz(e))));
-                    } catch (Exception ignored) {
-                        LOG.debug("Update-Fehlermeldung verworfen.", ignored);
+                    } catch (Exception planungsfehler) {
+                        LOG.debug("Update-Fehlermeldung verworfen.", planungsfehler);
                     }
                 } finally {
                     laeuft.set(false);

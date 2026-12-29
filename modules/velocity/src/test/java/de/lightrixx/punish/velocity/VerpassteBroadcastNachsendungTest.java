@@ -177,7 +177,7 @@ class VerpassteBroadcastNachsendungTest {
             return null;
         }).when(zweite).sendMessage(any(Component.class));
         doAnswer(a -> {
-            erste.sendMessage(a.<Component>getArgument(1));
+            erste.sendMessage(a.getArgument(1));
             return null;
         }).when(verzeichnis).mitteilen(eq(id), any(Component.class));
 

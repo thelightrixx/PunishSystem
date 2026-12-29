@@ -12,6 +12,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class VelocityKonfigurationSetupTest {
 
@@ -32,8 +33,14 @@ class VelocityKonfigurationSetupTest {
 
     @Test
     void inlineNetzwerkWirdStrukturellUndWiederholbarErgaenzt() {
-        String alt = "# 🎄\nnetzwerk:\n  bridge-secrets: {lobby: alt}\n  direkt: {aktiv: false}\n"
-                + "eigene:\n  bridge-secrets: {fremd: bleibt}\n";
+        String alt = """
+            # 🎄
+            netzwerk:
+              bridge-secrets: {lobby: alt}
+              direkt: {aktiv: false}
+            eigene:
+              bridge-secrets: {fremd: bleibt}
+            """;
         var werte = Map.of("lobby", "alt", "survival", "neu");
         String text = VelocityKonfiguration.ersetzeBridgeSecrets(alt, werte);
         String erneut = VelocityKonfiguration.ersetzeBridgeSecrets(text, werte);
@@ -117,13 +124,14 @@ class VelocityKonfigurationSetupTest {
         Files.writeString(datei, alt);
         dateien.sicherstellen();
         String neu = Files.readString(datei);
-        assertEquals("beibehalten", ((Map<?, ?>) KonfigurationsDateien.safeYaml().load(neu)).get("eigene-option"));
+        Map<String, Object> ergebnis = KonfigurationsDateien.safeYaml().load(neu);
+        assertEquals("beibehalten", ergebnis.get("eigene-option"));
         assertTrue(neu.contains("# Mein eigener Abschnitt"));
         try (var in = getClass().getResourceAsStream("/config/" + name)) {
             String vorlage = new String(java.util.Objects.requireNonNull(in).readAllBytes(),
                     java.nio.charset.StandardCharsets.UTF_8);
-            var standards = (Map<?, ?>) KonfigurationsDateien.safeYaml().load(vorlage);
-            assertTrue(((Map<?, ?>) KonfigurationsDateien.safeYaml().load(neu)).keySet().containsAll(standards.keySet()));
+            Map<String, Object> standards = KonfigurationsDateien.safeYaml().load(vorlage);
+            assertTrue(ergebnis.keySet().containsAll(standards.keySet()));
             assertTrue(neu.contains(vorlage.lines().filter(zeile -> zeile.startsWith("#")).findFirst().orElseThrow()));
         }
         assertEquals(alt, Files.readString(datei.resolveSibling(name + ".vor-config-update.bak")));
@@ -169,7 +177,7 @@ class VelocityKonfigurationSetupTest {
         var werte = (Map<?, ?>) KonfigurationsDateien.safeYaml().load(neu);
         var eigene = (Map<?, ?>) werte.get("eigene-option");
         assertTrue(eigene.containsKey("leer"));
-        assertEquals(null, eigene.get("leer"));
+        assertNull(eigene.get("leer"));
         assertEquals(0, eigene.get("zahl"));
         assertEquals("Erste Zeile mit Umlauten: Äöß\nZweite Zeile\n", eigene.get("text"));
         assertEquals("lokaler-wert", ((Map<?, ?>) ((Map<?, ?>) werte.get("netzwerk")).get("bridge-secrets")).get("lobby"));
@@ -209,12 +217,14 @@ class VelocityKonfigurationSetupTest {
 
     @Test
     void ersetztLeerenBlockUndBehaeltKommentar() {
-        String alt = "netzwerk:\n"
-                + "  server-name: \"\"\n"
-                + "  bridge-secrets: {}\n"
-                + "\n"
-                + "# --- Zeit\n"
-                + "anzeige-zone: UTC\n";
+        String alt = """
+            netzwerk:
+              server-name: ""
+              bridge-secrets: {}
+
+            # --- Zeit
+            anzeige-zone: UTC
+            """;
 
         String neu = VelocityKonfiguration.ersetzeBridgeSecrets(alt, Map.of("lobby", "abc"));
 
@@ -257,8 +267,11 @@ class VelocityKonfigurationSetupTest {
                 com.velocitypowered.api.proxy.ProxyServer.class), ordner);
         config.sicherstellen();
         java.nio.file.Files.writeString(ordner.toPath().resolve("config/messages.yml"),
-                "messages:\n  update-erfolgreich-neustart: 'Nur neustarten'\n"
-                        + "  update-bereitgestellt: 'JARs manuell austauschen'\n");
+                """
+                messages:
+                  update-erfolgreich-neustart: 'Nur neustarten'
+                  update-bereitgestellt: 'JARs manuell austauschen'
+                """);
         config.laden();
         org.junit.jupiter.api.Assertions.assertEquals("Nur neustarten", config.nachricht(
                 de.lightrixx.punish.core.MessageKeys.UPDATE_ERFOLGREICH_NEUSTART));

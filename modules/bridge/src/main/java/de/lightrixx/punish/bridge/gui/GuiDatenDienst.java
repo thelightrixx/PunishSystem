@@ -84,7 +84,7 @@ public final class GuiDatenDienst {
             throw new IllegalStateException("Die Proxy-Version bestätigt keine GUI-Sitzung.");
         }
         return antwort.eintraege().stream().filter(z -> "RECHT".equals(z.typ()))
-                .map(zeile -> zeile.titel()).collect(java.util.stream.Collectors.toUnmodifiableSet());
+                .map(Protokoll.GuiZeile::titel).collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     static void setzeRechte(UUID uuid, java.util.Set<String> rechte) {

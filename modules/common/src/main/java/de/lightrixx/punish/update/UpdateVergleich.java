@@ -37,7 +37,7 @@ public final class UpdateVergleich {
         if (cmp != 0) {
             return cmp;
         }
-        cmp = Integer.compare(patchAus(aktuell.basis()), patchAus(entfernt.basis()));
+        cmp = Integer.compare(aktuell.patch(), entfernt.patch());
         if (cmp != 0) {
             return cmp;
         }
@@ -57,11 +57,6 @@ public final class UpdateVergleich {
             return 1;
         }
         return ba.compareTo(bb);
-    }
-
-    private static int patchAus(String basis) {
-        String[] teile = basis.split("-", 2)[0].split("\\.");
-        return teile.length == 3 ? Integer.parseInt(teile[2]) : 0;
     }
 
     private static String normiere(String wert) {

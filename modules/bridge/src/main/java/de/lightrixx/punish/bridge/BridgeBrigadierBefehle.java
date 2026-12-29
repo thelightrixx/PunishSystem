@@ -185,7 +185,7 @@ public final class BridgeBrigadierBefehle {
         }
         List<String> teile = new ArrayList<>();
         for (String token : rest.trim().split("\\s+")) {
-            if (token != null && ! token.isEmpty()) {
+            if (!token.isEmpty()) {
                 teile.add(token);
             }
         }

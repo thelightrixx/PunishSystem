@@ -129,9 +129,8 @@ final class BrueckenBefehle {
                     "punish.verstoss", "punish.verstoss.edit", "punish.warn", "punish.note",
                     "punish.ban", "punish.mute", "punish.timeout",
                     "punish.banip", "punish.muteip", "punish.timeoutip");
-            case "punish-status", "psstatus" -> List.of("punish.status",
+            case "punish-status", "psstatus", "pscheck" -> List.of("punish.status",
                     "punish.own", "punish.status.server");
-            case "pscheck" -> List.of("punish.status", "punish.own", "punish.status.server");
             case "punish-history", "pshistory" -> List.of("punish.history",
                     "punish.own", "punish.history.server");
             default -> List.of();
@@ -290,9 +289,7 @@ final class BrueckenBefehle {
             char c = wert.charAt(i);
             if (c == '\r' || c == '\n' || c == 0x1B) {
                 bereinigt.append(' ');
-            } else if (c < 0x20 || c == 0x7F) {
-                continue;
-            } else {
+            } else if (c >= 0x20 && c != 0x7F) {
                 bereinigt.append(c);
             }
         }

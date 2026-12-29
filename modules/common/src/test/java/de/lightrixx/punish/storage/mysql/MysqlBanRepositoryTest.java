@@ -337,6 +337,7 @@ class MysqlBanRepositoryTest {
         assertTrue(repository.entbannen(uuid, ServerScope.global()).isPresent());
         assertTrue(io.warteAufIdle(5, TimeUnit.SECONDS));
         assertEquals(List.of("bannen", "entbannen"), reihenfolge);
+        verify(loeschen).close();
         assertEquals(2, versuche.get());
         assertEquals(1, io.anzahlFehler());
         assertTrue(repository.finden(uuid, ServerScope.global()).isEmpty());

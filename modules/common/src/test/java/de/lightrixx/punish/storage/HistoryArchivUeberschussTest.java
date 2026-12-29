@@ -43,7 +43,6 @@ class HistoryArchivUeberschussTest {
     private static final int MAX_EINTRAEGE = 1000;
 
     private IoExecutor io;
-    private MysqlVerbindung mysql;
     private Connection verbindung;
     private PreparedStatement archivEinfuegen;
     private PreparedStatement archivLoeschen;
@@ -54,7 +53,7 @@ class HistoryArchivUeberschussTest {
     @BeforeEach
     void setup() throws Exception {
         io = new IoExecutor();
-        mysql = mock(MysqlVerbindung.class);
+        var mysql = mock(MysqlVerbindung.class);
         verbindung = mock(Connection.class);
         archivEinfuegen = mock(PreparedStatement.class);
         archivLoeschen = mock(PreparedStatement.class);
@@ -158,7 +157,7 @@ class HistoryArchivUeberschussTest {
         assertThrows(IllegalStateException.class, repository::archivEintraege);
     }
 
-    private void assertBestand(UUID ziel, int erwartet) throws Exception {
+    private void assertBestand(UUID ziel, int erwartet) {
         assertTrue(io.warteAufIdle(5, TimeUnit.SECONDS), "IO-Queue sollte leer sein.");
         List<HistoryEntry> bestand = repository.finden(ziel, 5000);
         assertEquals(erwartet, bestand.size());

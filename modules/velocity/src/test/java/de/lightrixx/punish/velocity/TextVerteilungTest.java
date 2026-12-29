@@ -3,6 +3,8 @@ package de.lightrixx.punish.velocity;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.proxy.server.ServerInfo;
+import de.lightrixx.punish.net.Protokoll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,6 +17,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.when;
@@ -22,8 +26,13 @@ import static org.mockito.Mockito.when;
 class TextVerteilungTest {
     @Test
     void discordWebhookBleibtAufDemProxyUndBeobachtungswertWirdVerteilt() {
-        String roh = "discord:\n  aktiv: true\n  webhook-url: 'nur-ein-testwert'\n"
-                + "chatfilter:\n  beobachten: true\n";
+        String roh = """
+            discord:
+              aktiv: true
+              webhook-url: 'nur-ein-testwert'
+            chatfilter:
+              beobachten: true
+            """;
         String bereinigt = new String(TextVerteilung.bereinigeGeneral(
                 roh.getBytes(java.nio.charset.StandardCharsets.UTF_8)).orElseThrow(), java.nio.charset.StandardCharsets.UTF_8);
         assertFalse(bereinigt.contains("discord"));
@@ -32,7 +41,7 @@ class TextVerteilungTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "nur Text", "- liste"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "nur Text", "- liste", "netzwerk:\n  - bridge-secrets: {}\n"})
     void generalOhneMappingWirdNichtVerteilt(String yaml) {
         assertTrue(TextVerteilung.bereinigeGeneral(yaml.getBytes(StandardCharsets.UTF_8)).isEmpty());
     }
@@ -55,29 +64,51 @@ class TextVerteilungTest {
 
     private ProxyServer proxy;
     private List<byte[]> gesendet;
+    private final CountDownLatch fertig = new CountDownLatch(1);
     private TextVerteilung verteilung;
+
+    @AfterEach
+    void schliessen() {
+        if (verteilung != null) {
+            verteilung.schliessen();
+        }
+    }
 
     @BeforeEach
     void aufsetzen() throws Exception {
         proxy = Mockito.mock(ProxyServer.class);
         gesendet = new java.util.concurrent.CopyOnWriteArrayList<>();
         File config = new File(datenOrdner, "config");
-        config.mkdirs();
+        Files.createDirectories(config.toPath());
         Files.writeString(new File(config, "general.yml").toPath(),
-                "prefix: \"x\"\nnetzwerk:\n  server-name: \"lobby\"\n  server-liste: []\n"
-                        + "  tunnel-secret: \"NetzwerkGeheimnis123!\"\n"
-                        + "  bridge-secrets:\n    lobby: \"LobbyGeheimnis123!\"\n"
-                        + "speicher:\n  typ: \"mysql\"\n  mysql:\n    passwort: \"geheim\"\n",
+                """
+                prefix: "x"
+                netzwerk:
+                  server-name: "lobby"
+                  server-liste: []
+                  tunnel-secret: "NetzwerkGeheimnis123!"
+                  bridge-secrets:
+                    lobby: "LobbyGeheimnis123!"
+                speicher:
+                  typ: "mysql"
+                  mysql:
+                    passwort: "geheim"
+                """,
                 StandardCharsets.UTF_8);
         for (String name : List.of("messages.yml", "screens.yml", "broadcasts.yml")) {
             Files.writeString(new File(config, name).toPath(), "a: b\n", StandardCharsets.UTF_8);
         }
         File chatfilter = new File(datenOrdner, "chatfilter");
-        chatfilter.mkdirs();
+        Files.createDirectories(chatfilter.toPath());
         Files.writeString(new File(chatfilter, "wortliste.txt").toPath(), "# kopf\nwortA\n",
                 StandardCharsets.UTF_8);
         verteilung = new TextVerteilung(proxy, LoggerFactory.getLogger("test"),
-                datenOrdner, (ziel, paket) -> gesendet.add(paket));
+                datenOrdner, (ziel, paket) -> {
+                    gesendet.add(paket);
+                    if (Protokoll.paket(paket).typ() == Protokoll.TEXT_FERTIG) {
+                        fertig.countDown();
+                    }
+                });
     }
 
     @Test
@@ -92,18 +123,14 @@ class TextVerteilungTest {
         when(server.getServerInfo()).thenReturn(
                 new ServerInfo("lobby", new InetSocketAddress("127.0.0.1", 25566)));
         verteilung.standEmpfangen(server, "");
-        long ablauf = System.currentTimeMillis() + 5000L;
-        while (gesendet.isEmpty() && System.currentTimeMillis() < ablauf) {
-            Thread.sleep(25L);
-        }
-        assertFalse(gesendet.isEmpty(), "Text-Sync muss nach abweichendem Stand senden");
+        assertTrue(fertig.await(5, TimeUnit.SECONDS), "Text-Sync muss das vollständige Paket senden");
         StringBuilder general = new StringBuilder();
         for (byte[] paket : gesendet) {
-            var rahmen = de.lightrixx.punish.net.Protokoll.paket(paket);
-            if (rahmen.typ() != de.lightrixx.punish.net.Protokoll.TEXT_BLOCK) {
+            var rahmen = Protokoll.paket(paket);
+            if (rahmen.typ() != Protokoll.TEXT_BLOCK) {
                 continue;
             }
-            var block = de.lightrixx.punish.net.Protokoll.leseTextBlock(rahmen.nutzdaten());
+            var block = Protokoll.leseTextBlock(rahmen.nutzdaten());
             if ("general.yml".equals(block.dateiname())) {
                 general.append(new String(block.daten(), StandardCharsets.UTF_8));
             }
@@ -125,8 +152,7 @@ class TextVerteilungTest {
 
     @Test
     void gleichzeitigesEntfernenBehaeltJedeAenderung() throws Exception {
-        // Nur Buchstaben: wortEntfernen vergleicht den normalisierten Suchbegriff
-        // mit den Zeilen, Ziffern würden dabei verschwinden.
+        // Unterschiedliche Buchstaben verhindern Kollisionen durch die Leetspeak-Normalisierung.
         var woerter = java.util.stream.IntStream.range(0, 24)
                 .mapToObj(i -> "wort" + (char) ('a' + i)).toList();
         Path wortliste = new File(new File(datenOrdner, "chatfilter"), "wortliste.txt").toPath();
@@ -134,18 +160,20 @@ class TextVerteilungTest {
         var bereit = new java.util.concurrent.CountDownLatch(8);
         var start = new java.util.concurrent.CountDownLatch(1);
         try (var pool = java.util.concurrent.Executors.newFixedThreadPool(8)) {
-            var auftraege = new java.util.ArrayList<java.util.concurrent.Future<Boolean>>();
+            var auftraege = new java.util.ArrayList<java.util.concurrent.Future<TextVerteilung.WortAenderung>>();
             for (String wort : woerter) {
                 auftraege.add(pool.submit(() -> {
                     bereit.countDown();
                     assertTrue(start.await(5, java.util.concurrent.TimeUnit.SECONDS));
-                    return verteilung.wortEntfernen(wort);
+                    return verteilung.bearbeiteWort(wort, false);
                 }));
             }
             assertTrue(bereit.await(5, java.util.concurrent.TimeUnit.SECONDS));
             start.countDown();
             for (var auftrag : auftraege) {
-                assertTrue(auftrag.get(10, java.util.concurrent.TimeUnit.SECONDS));
+                var ergebnis = auftrag.get(10, java.util.concurrent.TimeUnit.SECONDS);
+                assertEquals(TextVerteilung.WortStatus.GESPEICHERT, ergebnis.status());
+                assertEquals(1, ergebnis.anzahl());
             }
         }
 
@@ -167,8 +195,16 @@ class TextVerteilungTest {
 
     @Test
     void bereinigeGeneral_entferntSpeicherUndServername() {
-        String roh = "prefix: \"x\"\nnetzwerk:\n  server-name: \"lobby\"\n  server-liste: []\n"
-                + "speicher:\n  typ: \"mysql\"\n  mysql:\n    passwort: \"geheim\"\n";
+        String roh = """
+            prefix: "x"
+            netzwerk:
+              server-name: "lobby"
+              server-liste: []
+            speicher:
+              typ: "mysql"
+              mysql:
+                passwort: "geheim"
+            """;
         String bereinigt = new String(TextVerteilung.bereinigeGeneral(
                 roh.getBytes(StandardCharsets.UTF_8)).orElseThrow(), StandardCharsets.UTF_8);
         assertFalse(bereinigt.contains("geheim"));
@@ -180,10 +216,16 @@ class TextVerteilungTest {
 
     @Test
     void bereinigeGeneral_entferntTunnelSecretUndBridgeSecrets() {
-        String roh = "prefix: \"x\"\nnetzwerk:\n  server-name: \"lobby\"\n"
-                + "  tunnel-secret: \"NetzwerkGeheimnis123!\"\n"
-                + "  bridge-secrets:\n    lobby: \"LobbyGeheimnis123!\"\n"
-                + "    survival: \"SurvivalGeheimnis123!\"\n  server-liste: []\n";
+        String roh = """
+            prefix: "x"
+            netzwerk:
+              server-name: "lobby"
+              tunnel-secret: "NetzwerkGeheimnis123!"
+              bridge-secrets:
+                lobby: "LobbyGeheimnis123!"
+                survival: "SurvivalGeheimnis123!"
+              server-liste: []
+            """;
         String bereinigt = new String(TextVerteilung.bereinigeGeneral(
                 roh.getBytes(StandardCharsets.UTF_8)).orElseThrow(), StandardCharsets.UTF_8);
         assertFalse(bereinigt.contains("NetzwerkGeheimnis123!"));
@@ -228,7 +270,7 @@ class TextVerteilungTest {
     @Test
     void uebergrosseWortlisteWirdNichtGeschrieben() throws Exception {
         Path datei = datenOrdner.toPath().resolve("chatfilter/wortliste.txt");
-        int limit = de.lightrixx.punish.net.Protokoll.MAX_TEXT_DATEI_BYTES;
+        int limit = Protokoll.MAX_TEXT_DATEI_BYTES;
         Files.writeString(datei, "#" + "x".repeat(limit - 8) + "\n");
         verteilung.laden();
         assertTrue(verteilung.wortHinzufuegen("worta"));
@@ -273,7 +315,7 @@ class TextVerteilungTest {
                 new ServerInfo("lobby", new InetSocketAddress("127.0.0.1", 25566)));
         verteilung.laden();
         verteilung.standEmpfangen(server, verteilung.paketHash());
-        Thread.sleep(300L);
+        assertFalse(fertig.await(300, TimeUnit.MILLISECONDS));
         assertTrue(gesendet.isEmpty());
     }
 
@@ -284,10 +326,6 @@ class TextVerteilungTest {
                 new ServerInfo("lobby", new InetSocketAddress("127.0.0.1", 25566)));
         verteilung.laden();
         verteilung.standEmpfangen(server, "");
-        long ablauf = System.currentTimeMillis() + 5000L;
-        while (gesendet.isEmpty() && System.currentTimeMillis() < ablauf) {
-            Thread.sleep(50L);
-        }
-        assertFalse(gesendet.isEmpty());
+        assertTrue(fertig.await(5, TimeUnit.SECONDS));
     }
 }

@@ -87,6 +87,7 @@ class BridgeStartTest {
         doReturn(server).when(bridge).getServer();
         doReturn(ordner.toFile()).when(bridge).getDataFolder();
         try (var datei = getClass().getResourceAsStream("/plugin.yml")) {
+            assertNotNull(datei, "plugin.yml fehlt");
             var beschreibung = new PluginDescriptionFile(datei);
             doReturn(beschreibung).when(bridge).getDescription();
             doReturn(beschreibung).when(bridge).getPluginMeta();
@@ -107,6 +108,10 @@ class BridgeStartTest {
              var kanaele = mockConstruction(KanalClient.class)) {
             bridge.onEnable();
             verify(manager, never()).disablePlugin(bridge);
+            verify(einstellungen.constructed().getFirst()).laden();
+            verify(chat.constructed().getFirst()).laden();
+            verify(auftraege.constructed().getFirst()).intervallAsync(any(), eq(2400L), eq(2400L));
+            assertEquals(1, io.constructed().size());
             verify(manager).registerEvents(isA(BridgeEnforcementListener.class), eq(bridge));
             verify(kanaele.constructed().getFirst()).sendeHello("lobby");
             assertFalse(befehle.isEmpty());
@@ -134,6 +139,7 @@ class BridgeStartTest {
                      doThrow(new IllegalStateException()).when(cfg).laden());
              var kanaele = mockConstruction(KanalClient.class)) {
             bridge.onEnable();
+            verify(einstellungen.constructed().getFirst()).laden();
             verify(manager).disablePlugin(bridge);
             assertTrue(kanaele.constructed().isEmpty());
         }

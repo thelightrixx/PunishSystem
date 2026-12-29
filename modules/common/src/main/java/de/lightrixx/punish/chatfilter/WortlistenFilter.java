@@ -79,7 +79,7 @@ public final class WortlistenFilter {
         StringBuilder sb = new StringBuilder(text.length());
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
-            if (sb.length() > 0 && sb.charAt(sb.length() - 1) == c) {
+            if (!sb.isEmpty() && sb.charAt(sb.length() - 1) == c) {
                 continue;
             }
             sb.append(c);

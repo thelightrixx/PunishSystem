@@ -27,15 +27,14 @@ public final class DirektClient implements AutoCloseable {
                     socket = neu;
                     if (geschlossen.get()) { return; }
                     neu.connect(new InetSocketAddress(host, port), 5000);
-                    var kanal = new DirektVerbindung(neu, sitzungen.get());
-                    verbindung = kanal;
-                    try {
+                    try (var kanal = new DirektVerbindung(neu, sitzungen.get())) {
+                        verbindung = kanal;
                         kanal.laufen(null, true, () -> {
                             warnungGemeldet.set(false);
                             LOG.info("Direkttunnel zum Proxy verbunden.");
                             anmeldung.run();
                         }, empfang);
-                    } finally { kanal.close(); }
+                    }
                     pause = 1;
                 } catch (IOException | RuntimeException e) {
                     if (!geschlossen.get()) {

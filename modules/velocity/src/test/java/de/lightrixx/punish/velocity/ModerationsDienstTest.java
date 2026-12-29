@@ -29,8 +29,8 @@ class ModerationsDienstTest {
     IoExecutor io;
     VelocityKonfiguration config;
     ModerationsDienst dienst;
-    UUID uuid = UUID.randomUUID();
-    AtomicLong jetzt = new AtomicLong(2_000_000_000_000L);
+    private final UUID uuid = UUID.randomUUID();
+    private final AtomicLong jetzt = new AtomicLong(2_000_000_000_000L);
 
     @BeforeEach
     void vorbereiten() {

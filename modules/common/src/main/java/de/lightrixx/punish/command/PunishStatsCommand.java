@@ -5,7 +5,6 @@ import de.lightrixx.punish.core.Konfiguration;
 import de.lightrixx.punish.core.MessageKeys;
 import de.lightrixx.punish.core.Permissions;
 import de.lightrixx.punish.core.SpielerVerzeichnis;
-import de.lightrixx.punish.model.HistoryEntry;
 import de.lightrixx.punish.model.HistoryType;
 import de.lightrixx.punish.model.ParseResult;
 import de.lightrixx.punish.model.ReportRecord;
@@ -202,8 +201,8 @@ public final class PunishStatsCommand extends PunishCommand {
             return null;
         }
         try {
-            return timeParser.parsen(zeitraum) instanceof ParseResult.Geltzeit geltzeit
-                    ? geltzeit.millis() : null;
+            return timeParser.parsen(zeitraum) instanceof ParseResult.Geltzeit(long millis)
+                    ? millis : null;
         } catch (Exception e) {
             return null;
         }

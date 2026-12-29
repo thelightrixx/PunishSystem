@@ -16,7 +16,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class PunishUndoSicherheitTest {
@@ -127,14 +126,7 @@ class PunishUndoSicherheitTest {
         when(planer.aufgabeAsync(any())).thenAnswer(inv -> { async.set(inv.getArgument(0)); return mock(GeplanteAufgabe.class); });
         when(planer.aufgabe(any())).thenAnswer(inv -> { danach.set(inv.getArgument(0)); return mock(GeplanteAufgabe.class); });
         var geloescht = new AtomicInteger();
-        var ziel = new CachedPlayer(uuid, "NeuerName", "192.0.2.1", zeit);
-        PunishCommand loeschen = new PunishCommand(nachrichten, config, schutz, cache, planer, spieler) {
-            @Override protected String recht() { return "punish.warn"; }
-            @Override public List<String> vervollstaendigen(BefehlsSender s, String[] a) { return List.of(); }
-            @Override public void ausfuehren(BefehlsSender s, String[] a) {
-                mitSchutz(s, a, ziel, ProtectionService.IgnoreTyp.WARN, geloescht::incrementAndGet);
-            }
-        };
+        var loeschen = warnLoeschbefehl(planer, zeit, geloescht);
         befehl(Map.of("warn", loeschen)).ausfuehren(sender, new String[0]);
         assertNotNull(async.get());
         history.hinzufuegen(HistoryType.WARN_REMOVE, "AndereMod", uuid, "AlterName", "Grund", null,
@@ -143,5 +135,16 @@ class PunishUndoSicherheitTest {
         assertNotNull(danach.get());
         danach.get().run();
         assertEquals(0, geloescht.get());
+    }
+
+    private PunishCommand warnLoeschbefehl(AuftragsPlaner planer, long zeit, AtomicInteger geloescht) {
+        var ziel = new CachedPlayer(uuid, "NeuerName", "192.0.2.1", zeit);
+        return new PunishCommand(nachrichten, config, schutz, cache, planer, spieler) {
+            @Override protected String recht() { return "punish.warn"; }
+            @Override public List<String> vervollstaendigen(BefehlsSender s, String[] a) { return List.of(); }
+            @Override public void ausfuehren(BefehlsSender s, String[] a) {
+                mitSchutz(s, a, ziel, ProtectionService.IgnoreTyp.WARN, geloescht::incrementAndGet);
+            }
+        };
     }
 }
