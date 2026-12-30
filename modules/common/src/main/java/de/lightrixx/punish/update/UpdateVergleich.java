@@ -45,6 +45,10 @@ public final class UpdateVergleich {
         if (cmp != 0) {
             return cmp;
         }
+        cmp = Integer.compare(aktuell.betaNummer(), entfernt.betaNummer());
+        if (cmp != 0) {
+            return cmp;
+        }
         BuildNumber ba = aktuell.build();
         BuildNumber bb = entfernt.build();
         if (ba == null && bb == null) {

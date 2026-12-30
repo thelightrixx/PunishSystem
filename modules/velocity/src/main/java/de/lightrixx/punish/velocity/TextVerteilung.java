@@ -96,6 +96,19 @@ public final class TextVerteilung {
                 if (!(safeYaml().load(utf8(daten)) instanceof Map)) {
                     throw new IOException(name + " muss eine YAML-Zuordnung enthalten.");
                 }
+                // Im bestehenden GUI-Paket transportieren, damit die Dateiliste kompatibel bleibt.
+                Path dialoge = configOrdner.toPath().resolve("dialogs.yml");
+                if (name.equals("gui.yml") && Files.exists(dialoge)) {
+                    Object wurzel = safeYaml().load(utf8(leseDatei(dialoge, false)));
+                    if (!(wurzel instanceof Map<?, ?> map) || !(map.get("dialoge") instanceof Map<?, ?> abschnitt)) {
+                        throw new IOException("dialogs.yml braucht den Abschnitt dialoge.");
+                    }
+                    var gemeinsam = new LinkedHashMap<>((Map<?, ?>) safeYaml().load(utf8(daten)));
+                    Map<Object, Object> paketDaten = new LinkedHashMap<>(gemeinsam);
+                    paketDaten.put("dialoge", abschnitt);
+                    daten = safeYaml().dump(paketDaten).getBytes(StandardCharsets.UTF_8);
+                    pruefeGroesse(name, daten, false);
+                }
                 neu.put(name, daten);
             }
             byte[] woerter = leseDatei(wortliste, true);

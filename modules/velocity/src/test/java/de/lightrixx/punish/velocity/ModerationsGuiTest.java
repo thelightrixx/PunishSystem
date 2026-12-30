@@ -63,6 +63,35 @@ class ModerationsGuiTest {
         return gui.beantworte(new Protokoll.GuiAnfrage(7L, absender, typ, name, bindung, 1, befehl), () -> true);
     }
 
+    @Test
+    void zentraleBindetFallnotizenAnRechteUndTransport() {
+        gui.mitBefehlen(befehle);
+        rechte.addAll(Set.of("punish.fall", "punish.fall.bearbeiten"));
+        assertTrue(gebunden(Protokoll.GUI_RECHTE, "", "").erfolg());
+        var fall = new ModerationsDienst.Fall(3, ziel, "Spieler", "Chat", 1, false, "", 0, 0, List.of());
+        when(moderation.fall(3L)).thenReturn(fall);
+        var a = new Protokoll.GuiAnfrage(7L, absender, Protokoll.GUI_ZENTRALE, "NOTIZ", bindung, 1, "3 Prüfen");
+        assertFalse(gui.beantworte(a, () -> true, new Object()).erfolg());
+        rechte.remove("punish.fall.bearbeiten");
+        assertFalse(gui.beantworte(a, () -> true).erfolg());
+        verifyNoInteractions(moderation);
+        rechte.add("punish.fall.bearbeiten");
+        assertTrue(gui.beantworte(a, () -> true).erfolg());
+        verify(moderation).eintrag(3L, "Team", "NOTIZ", 0L, "Prüfen");
+    }
+
+    @Test
+    void akteZeigtNurBerechtigteDaten() {
+        gui.mitBefehlen(befehle);
+        assertTrue(gebunden(Protokoll.GUI_RECHTE, "", "").erfolg());
+        var akte = gebunden(Protokoll.GUI_ZENTRALE, "Spieler", "Spieler");
+        assertTrue(akte.erfolg());
+        assertEquals(1, akte.eintraege().size());
+        assertEquals("Spieler", akte.eintraege().getFirst().titel());
+        assertFalse(gebunden(Protokoll.GUI_ZENTRALE, "Strafen", "Banns").erfolg());
+        verifyNoInteractions(banns, mutes, warnungen, verstoesse);
+    }
+
     private de.lightrixx.punish.command.PunishCommand registriere(String name, String erfolg) {
         var befehl = mock(de.lightrixx.punish.command.PunishCommand.class);
         when(befehl.sichtbarFuer(any())).thenReturn(true);

@@ -65,7 +65,7 @@ import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-@Plugin(id = "punishsystem", name = "PunishSystemVelocity", version = "v4.7.2",
+@Plugin(id = "punishsystem", name = "PunishSystemVelocity", version = "v4.8.0-beta.1",
         description = "Zentrales Bestrafungssystem mit Server-Scopes (by lightrixx).",
         authors = {"lightrixx"})
 public final class PunishVelocity {
@@ -321,6 +321,13 @@ public final class PunishVelocity {
                 ipMuteRepository, ipTimeoutRepository, verstossRepository, warnRepository,
                 historyService, reportService, protectionService);
         guiDienst.mitBefehlen(guiBefehle);
+        try {
+            var profile = new DialogProfile(datenUnterOrdner.toPath());
+            guiDienst.mitDialogen(profile, noteRepository);
+            broadcastService.liveFilter(profile::anzeigen);
+        } catch (IllegalStateException fehler) {
+            logger.error("Dialogprofile nicht lesbar. Bitte data/dialoge.properties prüfen.", fehler);
+        }
         guiDienst.mitModeration(moderationsDienst);
         try {
             guiDienst.setFreezeRepository(freezeRepository);

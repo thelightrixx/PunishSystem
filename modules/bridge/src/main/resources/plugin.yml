@@ -12,7 +12,7 @@ softdepend: [PlaceholderAPI, Essentials, VentureChat]
 commands:
   punish-gui:
     description: Öffnet die PunishGUI (Command-Builder, Daten live vom Proxy).
-    usage: /punish-gui [Spieler]
+    usage: /punish-gui [Spieler|--dialog]
     aliases: [psgui]
     permission: punish.gui
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."
@@ -60,8 +60,8 @@ commands:
     aliases: [pssearch]
     permission: punish.search
   punish:
-    description: Führt eine Straf-Vorlage aus (wird an den Proxy weitergeleitet).
-    usage: /punish <Spieler> <Vorlage> [Text]
+    description: Öffnet die Moderationszentrale, eine Spielerakte oder führt eine Vorlage aus.
+    usage: /punish [Spieler [Vorlage [Text]]]
     aliases: [ps]
     permission: punish.templates
     permission-message: "§8[§cPunishSystem§8] §cDazu hast du keine Berechtigung."

@@ -76,8 +76,10 @@ record BridgeBefehle(JavaPlugin plugin, KanalClient kanal, BridgeKonfiguration c
         for (String name : List.of("report", "reports")) {
             registriere(eintraege, new ReportWeiterleitung(kanal, name, "punish." + name), true, false);
         }
+        GuiManager gui = registriereGui(eintraege);
         for (Weiterleitung ziel : WEITERLEITUNGEN) {
             var tunnel = new BridgeBefehlWeiterleitung(kanal, ziel.name(), ziel.recht(), ziel.mitScope(), config);
+            if ("punish".equals(ziel.name())) { tunnel.zentrale = gui; }
             tunnel.mitStrafCaches(bans, mutes, timeouts, ipMutes);
             tunnel.mitFreezeCache(freezes);
             tunnel.mitSpielerCache(spieler);
@@ -88,7 +90,6 @@ record BridgeBefehle(JavaPlugin plugin, KanalClient kanal, BridgeKonfiguration c
         } catch (RuntimeException e) {
             LOG.warn("Diagnose-Befehl konnte nicht registriert werden.", e);
         }
-        GuiManager gui = registriereGui(eintraege);
         try {
             registriereBrigadier(eintraege);
         } catch (RuntimeException | LinkageError e) {

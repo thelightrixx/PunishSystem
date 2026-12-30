@@ -91,6 +91,7 @@ final class KonfigurationsDateien {
         sichereRessource(R_MESSAGES, messagesDatei);
         sichereRessource(R_SCREENS, screensDatei);
         sichereRessource(R_BROADCASTS, broadcastsDatei);
+        sichereRessource("/config/dialogs.yml", new File(configOrdner, "dialogs.yml"));
         sichereRessource("/config/gui.yml", new File(configOrdner, "gui.yml"));
     }
 

@@ -682,7 +682,7 @@ details>div{padding:14px 18px 2px}
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
   </button>
   <button class="brand" id="brand" aria-label="Zur Startseite des Handbuchs"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="var(--accent)"/><g fill="white" transform="translate(16 12) rotate(45)"><rect x="-7" y="-4.75" width="2.5" height="9.5" rx="1"/><rect x="4.5" y="-4.75" width="2.5" height="9.5" rx="1"/><path d="M-3.5-3.5h7v7h-2L2 12a2 2 0 0 1-4 0l.5-8.5h-2Z"/></g></svg>PunishSystem <small>Handbuch</small></button>
-  <span class="ver">v4.7.2</span>
+  <span class="ver">v4.8.0-beta.1</span>
   <div class="grow"></div>
   <button class="search-btn" id="searchBtn" aria-label="Handbuch durchsuchen">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -716,7 +716,7 @@ details>div{padding:14px 18px 2px}
     <figcaption>Beispiel für einen Mute mit --survival. Mit --global gilt er auf beiden Servern.</figcaption>
   </figure>
 </div>
-<p class="doc-meta">Handbuchstand · <time datetime="2026-12-29">29.12.2026</time> · <a href="#/changelog/v4-7-2">v4.7.2</a> · Velocity und Paper/Purpur</p>
+<p class="doc-meta">Handbuchstand · <time datetime="2026-12-30">30.12.2026</time> · <a href="#/changelog/v4-8-0-beta-1">v4.8.0-beta.1</a> · Velocity und Paper/Purpur</p>
 <h2 data-anchor="was-moechtest-du-tun">Im Team</h2>
 <div class="cards">
   <a class="card" href="#/reports"><b>Meldung bearbeiten</b><span>Lies den Report und ändere den Bearbeitungsstand.</span></a>
@@ -812,6 +812,17 @@ details>div{padding:14px 18px 2px}
 
 <section class="page" data-id="gui" data-group="Moderation" data-title="Menü und Spielerakte">
   <h1>Menü und Spielerakte</h1>
+  <h2 data-anchor="zentrale">Moderationszentrale testen</h2>
+  <p>Mit <code>punish.gui</code> öffnet <code>/punish</code> oder <code>/ps</code> die Zentrale und <code>/ps &lt;Spieler&gt;</code> die Spielerakte. Jede Aktion braucht weiterhin ihr eigenes Recht. Wer nur <code>punish.templates</code> hat, sieht ohne Argumente weiter die Vorlagenliste. Die Konsole behält die bisherige Bedienung.</p>
+  <p>Nutze Paper oder Purpur ab 1.21.8 bzw. 26.1 und einen passenden Java-Client. Bei älteren unterstützten Backends und vom Proxy erkannten Clients vor 1.21.6 öffnet sich das Inventarmenü. Nutze bei Problemen mit Protokollübersetzern <code>/punish-gui</code>. Mit <code>/punish-gui --dialog</code> umgehst du die persönliche Startseite „Klassisch“.</p>
+  <ol>
+    <li>Öffne unter „Reports“ einen Eintrag und übernimm ihn. Prüfe in der Spielerakte aktive Strafen, Verlauf und Fälle. Über „Zurück“ gelangst du wieder zur Meldung.</li>
+    <li>Wähle „Neue Aktion“, gib den Grund an, wähle Einheit und Dauer und kontrolliere den Geltungsbereich. Nach einem Einheitenwechsel zeigt die Vorschau zuerst den angepassten Regler. Eine freie Dauer hat Vorrang.</li>
+    <li>Prüfe die Zusammenfassung. Bei einer Zeitüberschreitung erst den aktuellen Stand prüfen, bevor du die Aktion wiederholst. Schließe den Report anschließend separat ab.</li>
+  </ol>
+  <p>Unter „Einstellungen“ legst du Startseite, Einträge pro Seite, Ton, Befehlsvorschau, Live-Teamnachrichten, Zeiteinheit und Geltungsbereich fest. „Standard laden“ übernimmt die Vorgaben ins Formular. Erst „Speichern“ schreibt das Profil am Proxy nach <code>data/dialoge.properties</code>. Nimm die Datei in Sicherungen auf. Die Meldungsfilter gelten für Live-Broadcasts. Nachgesendete Meldungen bleiben davon unabhängig.</p>
+  <p>In <code>config/dialogs.yml</code> steuerst du Startmenü, sichtbare Bereiche, Texte, Zeitvorgaben und Fristen. Bei aktivem Text-Sync liefert der Proxy den Abschnitt <code>dialoge</code> im Paket von <code>gui.yml</code> mit. <code>dialoge.modus: klassisch</code> öffnet das Inventarmenü. Ausgeblendete Bereiche ersetzen keine Rechteprüfung.</p>
+  <h2 data-anchor="klassisch">Klassisches Menü</h2>
   <p class="lead">In der PunishGUI wählst du Spieler, Strafart, Grund und Dauer per Menü. Die Bridge baut daraus einen Befehl und sendet ihn an den Proxy. Rechte, Schutz, Limits und Scopes prüft der Proxy wie bei einem getippten Befehl.</p>
 
   <article data-anchor="punish-gui" class="cmd-card" data-cmd="/punish-gui" data-alias="/psgui" data-perm="punish.gui" data-scope="nein">
@@ -1750,6 +1761,10 @@ details>div{padding:14px 18px 2px}
   <p class="lead">Vorlagen fassen Befehl, Grund und Dauer für wiederkehrende Fälle zusammen. Undo und Auswertungen helfen, Aktionen nachzuvollziehen und Fehler zu korrigieren.</p>
 
   <h2 data-anchor="vorlagen-ausfuehren">Vorlagen ausführen</h2>
+  <article data-anchor="punish-vorlagen" class="cmd-card" data-cmd="/punish-vorlagen" data-perm="punish.templates" data-scope="nein">
+    <p class="desc">Listet deine Vorlagen auf dem Proxy auf.</p>
+    <pre data-lang="cmd">/punish-vorlagen</pre>
+  </article>
   <article data-anchor="punish" class="cmd-card" data-cmd="/punish" data-alias="/ps" data-perm="punish.templates" data-scope="ja">
     <p class="desc">Führt eine Vorlage aus <code>vorschlaege.vorlagen</code> der <a href="#/config-general">general.yml</a> aus. Die Vorlage bestimmt Befehl, Grund und Dauer; zusätzlicher Text wird an den Grund angehängt.</p>
     <pre data-lang="cmd">/punish &lt;Spieler&gt; &lt;Vorlage&gt; [Text] [--Scope] [-s]</pre>
@@ -2067,29 +2082,30 @@ details>div{padding:14px 18px 2px}
   <p>Die Backends müssen bereits in der <code>velocity.toml</code> des Proxys registriert sein. Notiere dir ihre Namen: Jeder Name identifiziert später das passende Backend und sein Secret. Ein Backend ist ein Minecraft-Server hinter Velocity, etwa <code>lobby</code> oder <code>survival</code>.</p>
 
   <h2 data-anchor="schritt-1-jars-einspielen">Schritt 1: JARs einspielen</h2>
-  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.2">Release v4.7.2</a> herunter. Es enthält die drei JARs und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden JARs jeweils in deren <code>plugins/</code>-Ordner:</p>
+  <p><strong>Beta für Testnetze.</strong> <a href="https://github.com/thelightrixx/PunishSystem/releases/latest">Stabilen Release öffnen</a></p>
+  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.8.0-beta.1">Release v4.8.0-beta.1</a> herunter. Es enthält die drei JARs und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden JARs jeweils in deren <code>plugins/</code>-Ordner:</p>
   <div class="tbl"><table>
     <thead><tr><th scope="col">JAR</th><th scope="col">Ziel</th><th scope="col">Server</th></tr></thead>
     <tbody>
-      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.7.2/PunishSystem-v4.7.2-velocity.jar"><code>PunishSystem-v4.7.2-velocity.jar</code></a></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
-      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.7.2/PunishSystem-v4.7.2-bridge.jar"><code>PunishSystem-v4.7.2-bridge.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
-      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.7.2/PunishSystem-v4.7.2-bridge-1.21.jar"><code>PunishSystem-v4.7.2-bridge-1.21.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
+      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.8.0-beta.1/PunishSystem-v4.8.0-beta.1-velocity.jar"><code>PunishSystem-v4.8.0-beta.1-velocity.jar</code></a></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
+      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.8.0-beta.1/PunishSystem-v4.8.0-beta.1-bridge.jar"><code>PunishSystem-v4.8.0-beta.1-bridge.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
+      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.8.0-beta.1/PunishSystem-v4.8.0-beta.1-bridge-1.21.jar"><code>PunishSystem-v4.8.0-beta.1-bridge-1.21.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
     </tbody>
   </table></div>
   <p>Installiere auf jedem Backend <strong>genau eine</strong> der beiden Bridge-Varianten. Alle verwendeten JARs müssen aus demselben Release stammen.</p>
 
 
   <h2 data-anchor="download-pruefen">Downloads mit SHA-256 prüfen</h2>
-<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.7.2/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
-<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.7.2-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
+<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.8.0-beta.1/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
+<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.8.0-beta.1-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
 <h3 data-anchor="windows-powershell">Windows PowerShell</h3>
-<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.7.2-velocity.jar
+<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.8.0-beta.1-velocity.jar
 Get-Content -LiteralPath .\SHA256SUMS.txt</pre>
 <h3 data-anchor="linux">Linux</h3>
-<pre data-lang="shell">sha256sum PunishSystem-v4.7.2-velocity.jar
+<pre data-lang="shell">sha256sum PunishSystem-v4.8.0-beta.1-velocity.jar
 cat SHA256SUMS.txt</pre>
 <h3 data-anchor="macos">macOS</h3>
-<pre data-lang="shell">shasum -a 256 PunishSystem-v4.7.2-velocity.jar
+<pre data-lang="shell">shasum -a 256 PunishSystem-v4.8.0-beta.1-velocity.jar
 cat SHA256SUMS.txt</pre>
 <p>Installiere die Datei erst, wenn ihr Hash genau übereinstimmt. Prüfsummen erkennen abweichende Dateien; die Liste muss aus derselben vertrauenswürdigen Release-Quelle stammen.</p>
 <h2 data-anchor="schritt-2-einmal-starten-und-konfiguration-anlegen">Schritt 2: Erster Start</h2>
@@ -4211,7 +4227,7 @@ Verstöße: %punish_verstoss_punkte%</pre>
   </ul>
 
   <h2 data-anchor="start-hook-fuer-linux-und-pelican-einrichten">Start-Hook für Linux und Pelican einrichten</h2>
-  <p>Wenn du von einer Version vor <code>v4.2.0</code> kommst, aktualisiere alle drei Module einmalig manuell auf <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.2">v4.7.2</a> und starte neu. Der bisherige Updater kann den neuen Ablauf noch nicht ausführen. Beim Start erzeugt der Proxy <code>plugins/update-pending/apply-update.sh</code>.</p>
+  <p>Wenn du von einer Version vor <code>v4.2.0</code> kommst, aktualisiere alle drei Module einmalig manuell auf den <a href="https://github.com/thelightrixx/PunishSystem/releases/latest">aktuellen stabilen Release</a> und starte neu. Der bisherige Updater kann den neuen Ablauf noch nicht ausführen. Beim Start erzeugt der Proxy <code>plugins/update-pending/apply-update.sh</code>.</p>
   <p>Der Hook aktualisiert das PunishSystem-Plugin auf dem Velocity-Proxy vor dem Java-Start. Die Velocity-Serversoftware selbst wird dadurch nicht aktualisiert. In einem Netzwerk wird der Hook nur beim Velocity-Proxy eingerichtet; die Backends übernehmen ihre Bridge-Updates über den konfigurierten Server-Update-Ordner.</p>
   <ol class="steps">
     <li><strong>Skript auf dem Proxy prüfen</strong>
@@ -4348,6 +4364,15 @@ Verstöße: %punish_verstoss_punkte%</pre>
 <section class="page" id="changelogVersions" data-id="changelog" data-group="Betrieb" data-title="Changelog">
   <h1>Changelog</h1>
 <div class="command-tools" role="search" aria-label="Versionen filtern"><label for="changelogFilter">Versionen filtern</label><div class="command-filter-row"><input id="changelogFilter" type="search" placeholder="Version, Stichwort oder Kategorie" autocomplete="off" spellcheck="false" aria-controls="changelogVersions" aria-describedby="changelogFilterHint"><button type="button" id="changelogReset">Zurücksetzen</button></div><p id="changelogFilterHint">Mehrere Begriffe grenzen die Treffer ein.</p><p id="changelogCount" role="status"></p></div><p id="changelogEmpty" class="empty" hidden>Keine passenden Treffer. Filter zurücksetzen.</p>
+<h2 class="cl-entry" data-anchor="v4-8-0-beta-1" data-cats="bedienung netzwerk update"><span class="cl-ver">v4.8.0-beta.1</span> <span class="cl-title">Moderationszentrale mit Minecraft-Dialogen testen</span></h2>
+<p><time datetime="2026-12-30">30.12.2026</time> · Beta · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.8.0-beta.1" target="_blank" rel="noopener">Release und Downloads</a></p>
+<ul class="cl-highlights">
+  <li>Mit <code>/punish</code> oder <code>/ps</code> öffnet das Team die neue Moderationszentrale. Übernimm einen Report, prüfe die Spielerakte und bereite eine Strafe mit Grund, Dauerregler und Geltungsbereich vor. Erst die Bestätigung führt die Aktion aus.</li>
+  <li>Mit <code>/punish &lt;Spieler&gt;</code> kommst du direkt zur Akte. Die bisherige Vorlagenliste öffnet <code>/punish-vorlagen</code>. Befehle mit Spieler und Vorlage bleiben unverändert.</li>
+  <li>Die Zentrale zeigt auch Fälle, Chatfilter-Treffer, aktive Strafen, Statistiken und Diagnosen. Persönliche Einstellungen gelten auf allen Bridges des Proxys. Katalogbestätigung, Filterkorrekturen, Update-Meldungen und Reload nutzen weiter den Chat.</li>
+</ul>
+<p><strong>Vorabversion für Testnetze.</strong> Nutze für die Dialoge Paper oder Purpur ab 1.21.8 oder 26.1 mit passendem Java-Client. Ältere unterstützte Server verwenden das Inventarmenü. Die Dialoge wurden noch nicht im laufenden Spiel geprüft. Teste mit Testkonten, denn bestätigte Strafen sind wirksam.</p>
+<p><strong>Update von v4.7.2</strong> Stoppe Proxy und Backends. Sichere JARs, Plugin- und Update-Ordner sowie die Datenbank. Installiere diese Beta auf dem Proxy und pro Backend die passende Bridge. Prüfe nach dem Neustart <code>/punish-diagnostics</code>, <code>/punish-update status</code> und die Menüs mit einem eingeschränkten Teamrang. Für weitere Betas wähle am Testproxy <code>update.channel: Beta</code> in <code>general.yml</code>. Der Standardkanal <code>Release</code> bleibt stabil.</p>
 <h2 class="cl-entry" data-anchor="v4-7-2" data-cats="netzwerk stabilitaet sicherheit speicher chatfilter"><span class="cl-ver">v4.7.2</span> <span class="cl-title">Fehlerbehebungsupdate für Chatfilter, Bridge-Menüs und Datenspeicherung</span></h2>
 <p><time datetime="2026-12-29">29.12.2026</time> · Stabile Version · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.2" target="_blank" rel="noopener">Release und Downloads</a></p>
 <ul class="cl-highlights">

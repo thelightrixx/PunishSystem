@@ -32,6 +32,48 @@ public final class GuiBefehle {
         befehle.put(name, befehl);
     }
 
+    /** Ausschließlich synchrone Leseoperationen. Freitext wird nie als Befehlszeile ausgeführt. */
+    java.util.List<Protokoll.GuiZeile> auskunft(Player spieler, String ansicht, String wert) {
+        String name = switch (ansicht) {
+            case "Statistiken" -> "punish-stats";
+            case "Systemdiagnose" -> "punish-diagnostics";
+            case "Serverversionen" -> "punish-version";
+            case "Zweitaccounts" -> "alts";
+            default -> throw new IllegalArgumentException("Unbekannte Ansicht.");
+        };
+        String[] args = switch (name) {
+            case "punish-stats" -> {
+                if (!wert.matches("(7d|30d|all)( meine)?")) { throw new IllegalArgumentException("Zeitraum"); }
+                yield wert.endsWith(" meine") ? new String[]{wert.split(" ")[0], spieler.getUsername()}
+                        : new String[]{wert};
+            }
+            case "alts" -> {
+                if (!wert.matches("[A-Za-z0-9_.]{1,16}")) { throw new IllegalArgumentException("Spieler"); }
+                yield new String[]{wert};
+            }
+            default -> new String[0];
+        };
+        var original = new VelocitySender(spieler);
+        var befehl = befehle.get(name);
+        if (befehl == null || !befehl.sichtbarFuer(original) || !befehl.hatRecht(original, args)) {
+            throw new IllegalArgumentException("Keine Berechtigung.");
+        }
+        var zeilen = new java.util.ArrayList<Protokoll.GuiZeile>();
+        befehl.ausfuehren(new BefehlsSender() {
+            @Override public void nachricht(Component nachricht) {
+                String text = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+                        .plainText().serialize(nachricht);
+                if (!text.isBlank()) { zeilen.add(new Protokoll.GuiZeile("AUSKUNFT", text, "", "", "")); }
+            }
+            @Override public boolean hatRecht(String knoten) { return original.hatRecht(knoten); }
+            @Override public boolean istSpieler() { return true; }
+            @Override public UUID spielerUuid() { return original.spielerUuid(); }
+            @Override public String name() { return original.name(); }
+            @Override public String abstandsSchluessel() { return "dialog:" + spielerUuid(); }
+        }, args);
+        return zeilen;
+    }
+
     static boolean aufhebung(String zeile) {
         return zeile.matches("(?:unmute|pardon|untimeout|unfreeze) [A-Za-z0-9_.]{1,16} --[^ ]+(?: -s)?")
                 || zeile.matches("verstoss remove [A-Za-z0-9_.]{1,16} [1-9][0-9]*");

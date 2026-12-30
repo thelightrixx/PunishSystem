@@ -97,10 +97,10 @@ public final class BroadcastService {
                 ? ablegenFuerOffline(typ, ersetzt) : null;
 
         if (verzeichnis.darfDirektAusfuehren()) {
-            sendenAnTeam(nachricht, ereignis);
+            sendenAnTeam(typ, nachricht, ereignis);
         } else {
             try {
-                taskScheduler.aufgabe(() -> sendenAnTeam(nachricht, ereignis));
+                taskScheduler.aufgabe(() -> sendenAnTeam(typ, nachricht, ereignis));
             } catch (IllegalStateException e) {
                 LOG.debug("Broadcast konnte nicht eingeplant werden; Plugin wird deaktiviert.");
             }
@@ -146,7 +146,13 @@ public final class BroadcastService {
         return bereinigt.toString();
     }
 
-    private void sendenAnTeam(Component nachricht, VerpassteNachricht ereignis) {
+    private volatile java.util.function.BiPredicate<UUID, String> liveFilter = (id, typ) -> true;
+
+    public void liveFilter(java.util.function.BiPredicate<UUID, String> filter) {
+        liveFilter = Objects.requireNonNull(filter);
+    }
+
+    private void sendenAnTeam(String typ, Component nachricht, VerpassteNachricht ereignis) {
         if (!aktiv.getAsBoolean()) {
             return;
         }
@@ -158,7 +164,7 @@ public final class BroadcastService {
             }
             // Ein gestörter Empfänger darf die Zustellung an das übrige Team nicht verhindern.
             try {
-                if (verzeichnis.hatRecht(spieler.uuid(), Permissions.BROADCAST_RECEIVE_ALL.node())) {
+                if (liveFilter.test(spieler.uuid(), typ) && verzeichnis.hatRecht(spieler.uuid(), Permissions.BROADCAST_RECEIVE_ALL.node())) {
                     boolean mitLeerzeile = ChatAbstand.brauchtFuehrendeLeerzeile(spieler);
                     if (ereignis != null && zustellung != null) {
                         if (!zustellung.sende(spieler.uuid(), ereignis, nachricht, mitLeerzeile)) {

@@ -36,6 +36,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
 
     private final KanalClient kanal;
     private final String zielBefehl;
+    de.lightrixx.punish.bridge.gui.GuiManager zentrale;
     private final String permission;
     private final boolean mitScopeVorschlag;
     private final BridgeKonfiguration config;
@@ -84,6 +85,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         if (sender == null) {
             return false;
         }
+        if (zentrale != null && sender instanceof Player) { return true; }
         if (permission.isBlank()) {
             return true;
         }
@@ -122,6 +124,11 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
 
     @Override
     public void fuehreAus(CommandSender sender, String[] args) {
+        if (zentrale != null && sender instanceof Player spieler && (args == null || args.length == 0
+                || args.length == 1 && args[0].matches("[A-Za-z0-9_.]{1,16}"))) {
+            zentrale.zentrale(spieler, args == null || args.length == 0 ? "" : args[0], false);
+            return;
+        }
         boolean filter = "chatfilter".equalsIgnoreCase(zielBefehl);
         boolean sync = filter && args != null && args.length > 0 && "sync".equalsIgnoreCase(args[0]);
         if (!darfSehen(sender) || filter && (sync
@@ -173,7 +180,8 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
 
     @Override
     public List<String> vorschlaege(CommandSender sender, String[] args) {
-        if (!darfSehen(sender)) {
+        if (!darfSehen(sender) || zentrale != null && !hat(sender, permission)
+                && (!hat(sender, "punish.gui") || args != null && args.length > 1)) {
             return List.of();
         }
         if ("chatfilter".equalsIgnoreCase(zielBefehl)) {

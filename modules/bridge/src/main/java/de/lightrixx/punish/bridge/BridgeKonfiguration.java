@@ -91,6 +91,7 @@ public final class BridgeKonfiguration implements Konfiguration {
         sichereRessource(R_SCREENS, screensDatei);
         sichereRessource(R_BROADCASTS, broadcastsDatei);
         sichereRessource(R_GUI, guiDatei);
+        sichereRessource("config/dialogs.yml", new File(configOrdner, "dialogs.yml"));
     }
 
     private void sichereRessource(String resourcePfad, File ziel) {
@@ -145,6 +146,7 @@ public final class BridgeKonfiguration implements Konfiguration {
         merge(zusammen, ladeGeprueft(screensDatei));
         merge(zusammen, ladeGeprueft(broadcastsDatei));
         merge(zusammen, ladeGeprueft(guiDatei));
+        merge(zusammen, ladeGeprueft(new File(configOrdner, "dialogs.yml")));
         mergeFallbackAusJar(zusammen);
         mergeProxyCacheFallsVorhanden(zusammen);
         this.konfiguration = zusammen;
@@ -1151,6 +1153,18 @@ public final class BridgeKonfiguration implements Konfiguration {
             return ServerScope.unbekannt();
         }
         return ServerScope.server(eigener);
+    }
+
+    public String dialogText(String pfad, String standard) {
+        return konfiguration.getString("dialoge." + pfad, standard);
+    }
+
+    public boolean dialogOption(String pfad) {
+        return konfiguration.getBoolean("dialoge." + pfad, true);
+    }
+
+    public int dialogZahl(String pfad, int standard, int min, int max) {
+        return Math.clamp(konfiguration.getInt("dialoge." + pfad, standard), min, max);
     }
 
     public String guiTitel() {

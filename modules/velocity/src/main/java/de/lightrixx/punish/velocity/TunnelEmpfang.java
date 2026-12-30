@@ -413,7 +413,7 @@ final class TunnelEmpfang {
         }
         String norm = typ.trim().toUpperCase(Locale.ROOT);
         if (Protokoll.GUI_KATALOG.equals(norm) || Protokoll.GUI_RECHTE.equals(norm)
-                || Protokoll.GUI_AKTION.equals(norm)) {
+                || Protokoll.GUI_ZENTRALE.equals(norm) || Protokoll.GUI_AKTION.equals(norm)) {
             return hatRecht(absender, "punish.gui");
         }
         boolean selbst = istSelbst(absender, ziel);

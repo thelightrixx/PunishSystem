@@ -629,9 +629,17 @@ public final class VelocityBefehle {
         return PluginVersion.leseAktuell();
     }
 
+    private static boolean zentrale(String name, CommandSource quelle) {
+        return "punish".equals(name) && quelle instanceof com.velocitypowered.api.proxy.Player spieler
+                && VelocitySender.hatRecht(spieler, "punish.gui");
+    }
+
     private static void registrar(CommandManager manager, PunishVelocity plugin, ProxyServer proxy,
                                    MessageService messageService, String name,
                                    List<String> aliase, PunishCommand befehl) {
+        if (name.equals("punish")) {
+            registrar(manager, plugin, proxy, messageService, "punish-vorlagen", List.of(), befehl);
+        }
         plugin.guiBefehle().registriere(name, befehl);
         boolean ueberschreiben = befehl.uebernimmtFremdeBefehle();
         List<String> fremdeAliase = ueberschreibAliase(name);
@@ -642,7 +650,7 @@ public final class VelocityBefehle {
                 .literalArgumentBuilder(name)
                 .requires(quelle -> {
                     try {
-                        return befehl.sichtbarFuer(new VelocitySender(quelle));
+                        return befehl.sichtbarFuer(new VelocitySender(quelle)) || zentrale(name, quelle);
                     } catch (Exception e) {
                         return false;
                     }
@@ -730,7 +738,11 @@ public final class VelocityBefehle {
                             } catch (Exception e) {
                                 rest = "";
                             }
-                            String[] args = zuArgs(sender, rest == null ? "" : rest, befehl);
+                            if (zentrale(name, ctx.getSource()) && rest.trim().matches("[A-Za-z0-9_.]{1,16}")) {
+                                return BrigadierCommand.FORWARD;
+                            }
+                            String[] args = name.equals("punish-vorlagen") ? new String[0]
+                                    : zuArgs(sender, rest == null ? "" : rest, befehl);
                             if (!befehl.hatRecht(sender, args)) {
                                 messageService.senden(sender, MessageKeys.KEIN_RECHT);
                                 return 0;
@@ -747,6 +759,7 @@ public final class VelocityBefehle {
                         }));
 
         knoten.executes(ctx -> {
+            if (zentrale(name, ctx.getSource())) { return BrigadierCommand.FORWARD; }
             BefehlsSender sender = new VelocitySender(ctx.getSource());
             if (!befehl.sichtbarFuer(sender)) {
                 messageService.senden(sender, MessageKeys.KEIN_RECHT);

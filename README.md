@@ -1,11 +1,11 @@
 <img align="right" src="docs/logo.svg" width="72" height="72" alt="">
 
-# PunishSystem v4.7.2
+# PunishSystem v4.8.0-beta.1
 
 [![Build](https://github.com/thelightrixx/PunishSystem/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/thelightrixx/PunishSystem/actions/workflows/build.yml)
 [![Lizenz MIT](https://img.shields.io/badge/Lizenz-MIT-cb2d3e)](LICENSE)
 
-**[Download](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.7.2) · [Handbuch](https://thelightrixx.github.io/PunishSystem/) · [Changelog](https://thelightrixx.github.io/PunishSystem/#/changelog)**
+**[Download](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.8.0-beta.1) · [Handbuch](https://thelightrixx.github.io/PunishSystem/) · [Changelog](https://thelightrixx.github.io/PunishSystem/#/changelog)**
 
 Mit PunishSystem verwaltest du Bans, Mutes und Timeouts für einzelne Minecraft-Server oder dein gesamtes Velocity-Netzwerk. Dein Team kann Reports, Notizen und Beweise zu einem Fall bündeln und bei wiederholten Verstößen Strafvorlagen nutzen.
 
@@ -23,6 +23,8 @@ Mit PunishSystem verwaltest du Bans, Mutes und Timeouts für einzelne Minecraft-
 
 ## Benutzen
 
+Mit `punish.gui` öffnet `/punish` die [Moderationszentrale](https://thelightrixx.github.io/PunishSystem/#/gui), `/ps <Spieler>` die Spielerakte. Auf Paper/Purpur ab 1.21.8 und 26.1 mit passendem Java-Client kannst du Reports bearbeiten, Fallnotizen schreiben und Strafdauer und Geltungsbereich im Dialog festlegen. `/punish-gui` öffnet das klassische Menü. Die Vorlagenliste erreichst du mit `/punish-vorlagen`.
+
 Mit `/punish <Spieler> <Vorlage> [Text]` oder kurz `/ps <Spieler> <Vorlage> [Text]` wendest du eine Strafvorlage an. Der [Schnellstart](https://thelightrixx.github.io/PunishSystem/#/schnellstart) zeigt, wie du die Spielerakte prüfst, den Geltungsbereich wählst und eine Strafe wieder aufhebst.
 
 ## Betrieb und Updates
@@ -31,7 +33,7 @@ Mit `/punish <Spieler> <Vorlage> [Text]` oder kurz `/ps <Spieler> <Vorlage> [Tex
 Lies vor dem Update den Changelog. Sichere die JARs, die Plugin- und Update-Ordner und gegebenenfalls die Datenbank.
 <!-- /SHARED:readme-update-note -->
 
-**Update auf v4.7.2** Prüfe bei Problemen mit der Textverteilung, ob `netzwerk` in `general.yml` eine YAML-Zuordnung ist. Der Servername jeder Bridge muss mit dem Eintrag in Velocity übereinstimmen. Sonst lehnt der Proxy die Anmeldung ab. Aktualisiere Proxy und Bridges gemeinsam. Prüfe mit `/punish-update status` die laufenden Versionen und mit `/punish-diagnostics` den Speicher und die Verbindungen, bevor du den Zugang öffnest.
+**Beta testen** Diese Vorabversion ist für ein Testnetz gedacht. [Stabilen Release herunterladen](https://github.com/thelightrixx/PunishSystem/releases/latest). Sichere auch die Datenbank und ersetze Proxy und Bridges gemeinsam. Prüfe danach mit `/punish-diagnostics` und `/punish-update status` die Verbindungen und Versionen. Für weitere Betas setze am Testproxy `update.channel` in `general.yml` auf `Beta`. Die Vorgabe bleibt `Release`.
 
 [Update-Anleitung](https://thelightrixx.github.io/PunishSystem/#/betrieb) · [Sicherungen](https://thelightrixx.github.io/PunishSystem/#/speicher) · [Direkttunnel](https://thelightrixx.github.io/PunishSystem/#/config-general/direkttunnel)
 

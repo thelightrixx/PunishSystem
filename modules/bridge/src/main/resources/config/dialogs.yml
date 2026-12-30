@@ -1,0 +1,26 @@
+# Netzwerkweite Vorgaben für die Moderationszentrale
+# Bei deaktivierten Dialogen bleibt das Inventarmenü verfügbar.
+dialoge:
+  aktiviert: true
+  modus: automatisch # automatisch oder klassisch
+  navigation:
+    spielerakte-beibehalten: true
+    eintraege-pro-seite: 10
+  hauptmenue:
+    titel: "<red>PunishSystem"
+    untertitel: "<gray>Moderationszentrale"
+    bereiche:
+      spielersuche: true
+      reports: true
+      faelle: true
+      strafen: true
+      chatfilter: true
+      statistiken: true
+      einstellungen: true
+      administration: true
+  strafen:
+    standard-zeiteinheit: "Minuten"
+    freie-zeiteingabe: true
+  sitzung:
+    timeout-sekunden: 300
+    bestaetigung-sekunden: 60

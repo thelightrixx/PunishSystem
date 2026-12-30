@@ -55,6 +55,8 @@ public final class PunishHelpCommand extends PunishCommand {
                     Permissions.PUNISH_BAN.node(), Permissions.PUNISH_MUTE.node(), Permissions.PUNISH_TIMEOUT.node(),
                     Permissions.PUNISH_BANIP.node(), Permissions.PUNISH_MUTEIP.node(), Permissions.PUNISH_TIMEOUTIP.node()),
             new Eintrag("warn (warnung)", "<Spieler> <Grund> | add|delete|list", Permissions.PUNISH_WARN.node()),
+            new Eintrag("punish", "[Spieler]", Permissions.PUNISH_GUI.node()),
+            new Eintrag("punish-vorlagen", "", Permissions.PUNISH_TEMPLATES.node()),
             new Eintrag("punish", "<Spieler> <Vorlage> [Text]", Permissions.PUNISH_TEMPLATES.node()),
             new Eintrag("punish-undo (psundo)", "[Spieler]", Permissions.PUNISH_UNDO.node()),
             new Eintrag("punish-stats (psstats)", "[7d|30d|all] [Staff]", Permissions.PUNISH_STATS.node()),

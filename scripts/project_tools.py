@@ -22,7 +22,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
-VERSION = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\Z")
+VERSION = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-beta\.[1-9]\d*)?\Z")
 SOURCE_MANIFEST = ".source-manifest.json"
 
 
@@ -76,7 +76,7 @@ def config(root: Path = ROOT) -> dict:
 def version(root: Path = ROOT) -> str:
     value = ET.parse(root / "pom.xml").findtext("m:version", namespaces=NS)
     if value is None or VERSION.fullmatch(value) is None:
-        raise ValueError("pom.xml muss eine stabile Version im Format vMajor.Minor.Patch enthalten.")
+        raise ValueError("pom.xml muss eine Version im Format vMajor.Minor.Patch mit optionalem -beta.N enthalten.")
     return value
 
 

@@ -204,6 +204,7 @@ public final class Protokoll {
     /** GUI_RECHTE verhandelt die Version im Filter. Danach trägt er die Sitzungs-ID.
      * Bei AKTION enthält extra die Zeile und ziel die einmalige Revision bzw. Punktzahl. */
     public static final String GUI_VERSION = "GUI-2";
+    public static final String GUI_ZENTRALE = "ZENTRALE";
     public static final String GUI_AKTION = "AKTION";
     public static final String GUI_VORSCHAU = "VORSCHAU";
     public static final int MAX_GUI_BEFEHL = 500;

@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 public final class PluginVersion {
 
     private static final Pattern BASIS_MUSTER =
-            Pattern.compile("^[vV]?\\d+\\.\\d+(\\.\\d+)?(-alpha|-beta|-preview|-rc)?(-SNAPSHOT)?$",
+            Pattern.compile("^[vV]?\\d+\\.\\d+(\\.\\d+)?(-alpha|-beta(?:\\.[1-9]\\d*)?|-preview|-rc)?(-SNAPSHOT)?$",
                     Pattern.CASE_INSENSITIVE);
 
     private final String basis;
@@ -25,6 +25,7 @@ public final class PluginVersion {
         minor = Integer.parseInt(teile[1]);
         patch = teile.length == 3 ? Integer.parseInt(teile[2]) : 0;
         this.build = build;
+        betaNummer();
     }
 
     public static PluginVersion parse(String eingabe) {
@@ -115,7 +116,12 @@ public final class PluginVersion {
 
     public boolean istBeta() {
         String klein = basis.toLowerCase(Locale.ROOT);
-        return klein.endsWith("-alpha") || klein.endsWith("-beta");
+        return klein.endsWith("-alpha") || klein.endsWith("-beta") || klein.contains("-beta.");
+    }
+
+    public int betaNummer() {
+        int start = basis.toLowerCase(Locale.ROOT).indexOf("-beta.");
+        return start < 0 ? 0 : Integer.parseInt(basis.substring(start + 6).split("-", 2)[0]);
     }
 
     public boolean istReleaseCandidate() {

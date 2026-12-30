@@ -143,6 +143,7 @@ public final class GuiBrueckenDienst {
         }
         try {
             return switch (anfrage.typ()) {
+                case Protokoll.GUI_ZENTRALE -> zentrale(anfrage, gebunden, transport);
                 case Protokoll.GUI_AKTION -> aktion(anfrage, gebunden, transport);
                 case Protokoll.GUI_STATUS -> status(anfrage);
                 case Protokoll.GUI_HISTORY -> history(anfrage);
@@ -166,6 +167,169 @@ public final class GuiBrueckenDienst {
         }
     }
 
+    private DialogProfile profile;
+    private de.lightrixx.punish.storage.NoteRepository notizen;
+
+    void mitDialogen(DialogProfile profile, de.lightrixx.punish.storage.NoteRepository notizen) {
+        this.profile = profile;
+        this.notizen = notizen;
+    }
+
+    private static boolean reportPasst(ReportRecord report, Protokoll.GuiAnfrage anfrage, ProxyServer proxy) {
+        if (anfrage.extra().startsWith("ziel=")) {
+            return report.zielName().equalsIgnoreCase(anfrage.extra().substring(5));
+        }
+        return switch (anfrage.extra()) {
+            case "meine" -> report.status().name().equals("ANGENOMMEN")
+                    && proxy.getPlayer(anfrage.absenderUuid()).map(Player::getUsername)
+                            .filter(report.bearbeiter()::equalsIgnoreCase).isPresent();
+            case "bearbeitung" -> report.status().name().equals("ANGENOMMEN");
+            case "abgeschlossen" -> !report.istOffen();
+            default -> true;
+        };
+    }
+
+    private Protokoll.GuiAntwort zentrale(Protokoll.GuiAnfrage a, BooleanSupplier gebunden, Object transport) {
+        var sitzung = sitzung(a);
+        var spieler = proxy.getPlayer(a.absenderUuid()).orElse(null);
+        if (sitzung == null || spieler == null || transport == null || sitzung.transport().get() != transport
+                || !gebunden.getAsBoolean() || !VelocitySender.hatRecht(spieler, "punish.gui")) {
+            return fehler(a, "Sitzung abgelaufen. Bitte erneut öffnen.");
+        }
+        var liste = new ArrayList<Protokoll.GuiZeile>();
+        var id = a.absenderUuid();
+        String extra = a.extra();
+        String titel = a.ziel();
+        String recht = switch (titel) {
+            case "Fälle", "Fall" -> "punish.fall";
+            case "Erstellen", "NOTIZ", "BEWEIS" -> "punish.fall.bearbeiten";
+            case "Prüfungen" -> "punish.chatfilter.pruefung";
+            case "Strafen" -> "punish.status";
+            case "Notizen" -> "punish.note";
+            default -> "punish.gui";
+        };
+        if (!VelocitySender.hatRecht(spieler, recht)) { return fehler(a, "Keine Berechtigung."); }
+        switch (titel) {
+            case "Statistiken", "Systemdiagnose", "Serverversionen", "Zweitaccounts" ->
+                    liste.addAll(befehle.auskunft(spieler, titel, extra));
+            case "Start" -> {
+                // Java-Clients vor 1.21.6 verstehen keine Dialogpakete.
+                if (spieler.getProtocolVersion().getProtocol() < 771) { return fehler(a, "Klassisch"); }
+                if (profile != null) {
+                    liste.add(new Protokoll.GuiZeile("PROFIL", profile.profil(id).kodiert(), "", "",
+                            profile.vorhanden(id) ? "gespeichert" : ""));
+                }
+                if (VelocitySender.hatRecht(spieler, "punish.reports")) {
+                    liste.add(new Protokoll.GuiZeile("REPORTS", String.valueOf(reportService.offene().size()), "", "", ""));
+                }
+                if (moderation != null && VelocitySender.hatRecht(spieler, "punish.chatfilter.pruefung")) {
+                    long offen = moderation.pruefungen(null).stream()
+                            .filter(p -> p.status() == ModerationsDienst.PruefStatus.OFFEN).count();
+                    liste.add(new Protokoll.GuiZeile("FILTER", String.valueOf(offen), "", "", ""));
+                }
+            }
+            case "Speichern" -> {
+                if (profile == null) { return fehler(a, "Profilspeicher nicht verfügbar."); }
+                profile.speichern(id, de.lightrixx.punish.net.DialogProfil.lesen(extra));
+                titel = "Einstellungen gespeichert.";
+            }
+            case "Spieler", "Notizen" -> {
+                var ziel = loeseZiel(extra);
+                if (ziel.isEmpty()) { return fehler(a, "Spieler nicht gefunden."); }
+                var z = ziel.get();
+                if (titel.equals("Notizen")) {
+                    for (var n : notizen.finden(z.uuid())) {
+                        liste.add(new Protokoll.GuiZeile("NOTIZ", "#" + n.nummer() + " · " + n.ausfuehrer(),
+                                formatZeitpunkt(n.erstelltAm()) + "\n" + n.text(), "", z.name()));
+                    }
+                } else {
+                    liste.add(new Protokoll.GuiZeile("NAME", z.name(), "", "", ""));
+                    if (VelocitySender.hatRecht(spieler, "punish.status")) {
+                        schutzHinweis(liste, z.uuid(), z.name());
+                        long jetzt = System.currentTimeMillis();
+                        var auswahl = new Auswahl(a, z);
+                        auswahl.strafen(new ArrayList<>(), jetzt);
+                        int aktiv = auswahl.banns + auswahl.mutes + auswahl.timeouts + auswahl.freezes;
+                        long warns = warnRepository.finden(z.uuid()).stream()
+                                .filter(w -> w.istAktiv(jetzt, Math.max(0L, config.warnAblaufMillis()))).count();
+                        int punkte = verstossRepository.finden(z.uuid()).stream().filter(e -> aktiv(e, jetzt))
+                                .mapToInt(e -> config.verstossStufenPunkte(e.stufe())).sum();
+                        liste.add(new Protokoll.GuiZeile("INFO", aktiv + " aktive Strafen",
+                                warns + " Warnungen · " + punkte + " Punkte", "", ""));
+                        if (VelocitySender.hatRecht(spieler, "punish.reports")) {
+                            long offen = reportService.offene().stream().filter(r -> z.uuid().equals(r.zielUuid())).count();
+                            liste.add(new Protokoll.GuiZeile("INFO", "Offene Reports", Long.toString(offen), "", ""));
+                        }
+                        if (z.zuletztGesehen() > 0) {
+                            liste.add(new Protokoll.GuiZeile("INFO", "Zuletzt gesehen",
+                                    formatZeitpunkt(z.zuletztGesehen()), "", ""));
+                        }
+                        titel = proxy.getPlayer(z.uuid()).flatMap(Player::getCurrentServer)
+                                .map(s -> "Online · " + s.getServerInfo().getName()).orElse("Offline");
+                    }
+                }
+            }
+            case "Erstellen", "NOTIZ", "BEWEIS" -> {
+                if (!VelocitySender.hatRecht(spieler, "punish.fall")) { return fehler(a, "Keine Berechtigung."); }
+                String[] teile = extra.split(" ", 2);
+                if (teile.length != 2 || teile[1].isBlank()) { return fehler(a, "Eingabe fehlt."); }
+                if (titel.equals("Erstellen")) {
+                    var z = loeseZiel(teile[0]);
+                    if (z.isEmpty()) { return fehler(a, "Spieler nicht gefunden."); }
+                    var f = moderation.erstellen(z.get().uuid(), z.get().name(), teile[1], spieler.getUsername());
+                    titel = "Fall #" + f.id() + " erstellt.";
+                } else {
+                    if (moderation.fall(Long.parseLong(teile[0])).geschlossen()) {
+                        return fehler(a, "Den Fall zuerst wieder öffnen.");
+                    }
+                    moderation.eintrag(Long.parseLong(teile[0]), spieler.getUsername(), titel, 0,
+                            titel.equals("BEWEIS") ? ModerationsDienst.beweisLink(teile[1]) : teile[1]);
+                    titel = "Eintrag gespeichert.";
+                }
+            }
+            case "Fälle", "Fall" -> {
+                var faelle = titel.equals("Fall") ? List.of(moderation.fall(Long.parseLong(extra))) : moderation.faelle(null);
+                for (var f : faelle) {
+                    if (!titel.equals("Fall") && f.geschlossen() != extra.equals("geschlossen")) { continue; }
+                    liste.add(new Protokoll.GuiZeile("FALL", "#" + f.id() + " · " + f.name(),
+                            f.titel(), "gui:fall:" + f.id(), f.name()));
+                }
+            }
+            case "Prüfungen" -> {
+                for (var p : moderation.pruefungen(null)) {
+                    if (!extra.equals("alle") && !p.status().name().equals(extra)) { continue; }
+                    String inhalt = config instanceof VelocityKonfiguration cfg && cfg.chatfilterKlartextUbertragen()
+                            && !p.text().isBlank() ? p.text() : "Hash: " + p.hash();
+                    liste.add(new Protokoll.GuiZeile("PRUEFUNG", "#" + p.id() + " · " + p.name(),
+                            p.status() + " · " + p.quelle() + " · " + p.score() + "\n" + inhalt,
+                            "chatfilter-pruefung info " + p.id(), p.name()));
+                }
+            }
+            case "Strafen" -> {
+                long jetzt = System.currentTimeMillis();
+                switch (extra) {
+                    case "Banns" -> banRepository.alle().stream().filter(r -> r.istAktiv(jetzt))
+                            .forEach(r -> liste.add(new Protokoll.GuiZeile("STRAFE", r.spielerName(),
+                                    r.grund() + " · " + r.scope().anzeige(), "", r.spielerName())));
+                    case "Mutes" -> muteRepository.alle().stream().filter(r -> r.istAktiv(jetzt))
+                            .forEach(r -> liste.add(new Protokoll.GuiZeile("STRAFE", r.spielerName(),
+                                    r.grund() + " · " + r.scope().anzeige(), "", r.spielerName())));
+                    case "Timeouts" -> timeoutRepository.alle().stream().filter(r -> r.istAktiv(jetzt))
+                            .forEach(r -> liste.add(new Protokoll.GuiZeile("STRAFE", r.spielerName(),
+                                    r.grund() + " · " + r.scope().anzeige(), "", r.spielerName())));
+                    case "Freezes" -> freezeRepository.alle().stream().filter(r -> r.istAktiv(jetzt))
+                            .forEach(r -> liste.add(new Protokoll.GuiZeile("STRAFE", r.spielerName(),
+                                    r.grund() + " · " + r.scope().anzeige(), "", r.spielerName())));
+                    default -> { return fehler(a, "Unbekannte Strafart."); }
+                }
+                liste.sort(java.util.Comparator.comparing(Protokoll.GuiZeile::titel));
+                titel = extra;
+            }
+            default -> { return fehler(a, "Unbekannte Ansicht."); }
+        }
+        return paginieren(a, liste, titel);
+    }
+
     private Protokoll.GuiAntwort rechte(Protokoll.GuiAnfrage anfrage, Object transport) {
         var spieler = anfrage.absenderUuid() == null ? Optional.<com.velocitypowered.api.proxy.Player>empty()
                 : proxy.getPlayer(anfrage.absenderUuid());
@@ -186,7 +350,9 @@ public final class GuiBrueckenDienst {
                 "punish.kick", "punish.timeout", "punish.freeze", "punish.warn", "punish.verstoss",
                 "punish.note", "punish.unmute", "punish.pardon", "punish.untimeout", "punish.unfreeze",
                 "punish.allow-silent-syntax", "punish.alts", "punish.status", "punish.history", "punish.reports",
-                "punish.fall", "punish.fall.bearbeiten", "punish.katalog", "punish.chatfilter.pruefung")) {
+                "punish.fall", "punish.fall.bearbeiten", "punish.katalog", "punish.chatfilter.pruefung",
+                "punish.stats", "punish.version", "punish.diagnostics", "punish.reload", "punish.update",
+                "punish.templates", "punish.chatfilter.pruefung.bearbeiten")) {
             if (VelocitySender.hatRecht(spieler.get(), knoten)) {
                 zeilen.add(new Protokoll.GuiZeile("RECHT", knoten, "", "", ""));
             }
@@ -532,7 +698,7 @@ public final class GuiBrueckenDienst {
             return new Protokoll.GuiAntwort(anfrage.requestId(), false,
                     "Report-Service fehlt.", 1, 1, 0, List.of());
         }
-        boolean nurOffen = !"alle".equalsIgnoreCase(anfrage.extra())
+        boolean nurOffen = !"abgeschlossen".equals(anfrage.extra()) && !"alle".equalsIgnoreCase(anfrage.extra())
                 && !"all".equalsIgnoreCase(anfrage.extra())
                 && !"all".equalsIgnoreCase(anfrage.filter());
         List<ReportRecord> liste;
@@ -547,6 +713,7 @@ public final class GuiBrueckenDienst {
             if (report == null) {
                 continue;
             }
+            if (!reportPasst(report, anfrage, proxy)) { continue; }
             zeilen.add(new Protokoll.GuiZeile("REPORT",
                     "#" + report.id() + " " + report.zielName() + " (" + report.status().name() + ")",
                     "Grund: " + report.grund() + "\nVon: " + report.reporterName()

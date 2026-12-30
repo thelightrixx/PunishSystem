@@ -75,7 +75,10 @@ class ProjectToolsTest(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 fragments(text)
 
-    def test_versions_are_stable_and_have_a_lowercase_v(self):
+    def test_versions_allow_numbered_betas_and_have_a_lowercase_v(self):
+        self.assertIsNotNone(VERSION.fullmatch("v4.8.0-beta.10"))
+        self.assertIsNone(VERSION.fullmatch("v4.8.0-beta.0"))
+        self.assertIsNone(VERSION.fullmatch("v4.8.0-beta.01"))
         for invalid in ("1.2.3", "V1.2.3", "v01.2.3", "v1.2.3-beta", "v1.2", "v1.2.3+build"):
             self.assertIsNone(VERSION.fullmatch(invalid))
         self.assertIsNotNone(VERSION.fullmatch("v0.9.0"))

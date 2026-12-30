@@ -59,6 +59,7 @@ public final class GuiManager {
         daten.invalideKatalog();
         GuiMenues.setTitelPrefix(config.guiTitel());
         rechteAnfragen.clear();
+        bindungen.clear();
         for (UUID uuid : List.copyOf(sitzungen.keySet())) {
             sitzungSchliessen(uuid);
             Player online = Bukkit.getPlayer(uuid);
@@ -107,6 +108,30 @@ public final class GuiManager {
 
     public boolean darfOeffnen(Player spieler) {
         return GuiDatenDienst.hatRecht(spieler, "punish.gui");
+    }
+
+    public void zentrale(Player spieler, String ziel, boolean erzwingen) {
+        pruefeRechteUndOeffne(spieler, () -> {
+            Runnable klassisch = () -> {
+                if (ziel.isBlank()) { starteNeu(spieler, null); }
+                else { oeffneDossier(spieler, ziel, 1); }
+            };
+            if (!config.dialogOption("aktiviert") || "klassisch".equalsIgnoreCase(config.dialogText("modus", "automatisch"))
+                    || !DialogWerte.unterstuetzt(Bukkit.getMinecraftVersion())) {
+                klassisch.run();
+                return;
+            }
+            var id = spieler.getUniqueId();
+            var bindung = bindungen.get(id);
+            try {
+                new DialogZentrale(plugin, spieler, kanal, daten, config, bindung,
+                        () -> bindung.equals(bindungen.get(id)) && Bukkit.getPlayer(id) == spieler,
+                        klassisch).start(ziel, erzwingen);
+            } catch (LinkageError e) {
+                org.slf4j.LoggerFactory.getLogger(GuiManager.class).warn("Dialog-API fehlt, öffne Inventar.", e);
+                klassisch.run();
+            }
+        });
     }
 
     public void pruefeRechteUndOeffne(Player spieler, Runnable oeffnen) {

@@ -85,6 +85,10 @@ public final class PunishGuiCommand implements CommandExecutor, TabCompleter,
         if (!(sender instanceof Player spieler)) {
             return;
         }
+        if (!dossierModus && args != null && args.length == 1 && "--dialog".equals(args[0])) {
+            manager.zentrale(spieler, "", true);
+            return;
+        }
         String startZiel = args != null && args.length >= 1 && args[0] != null && !args[0].isBlank()
                 ? args[0].trim() : null;
         if (dossierModus) {
@@ -92,7 +96,7 @@ public final class PunishGuiCommand implements CommandExecutor, TabCompleter,
                 spieler.sendMessage(prefixHinweis("Verwendung: /punish-dossier <Spieler>"));
                 return;
             }
-            manager.pruefeRechteUndOeffne(spieler, () -> manager.oeffneDossier(spieler, startZiel, 1));
+            manager.zentrale(spieler, startZiel, false);
             return;
         }
         manager.pruefeRechteUndOeffne(spieler, () -> manager.starteNeu(spieler, startZiel));
