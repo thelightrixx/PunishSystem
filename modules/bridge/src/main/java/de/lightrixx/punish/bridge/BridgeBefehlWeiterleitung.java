@@ -85,7 +85,9 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         if (sender == null) {
             return false;
         }
-        if (zentrale != null && sender instanceof Player) { return true; }
+        if (zentrale != null && sender instanceof Player && hat(sender, "punish.gui")) {
+            return true;
+        }
         if (permission.isBlank()) {
             return true;
         }
@@ -109,7 +111,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
                     "punish.verstoss.edit", "punish.warn", "punish.note", "punish.ban",
                     "punish.mute", "punish.timeout", "punish.banip", "punish.muteip",
                     "punish.timeoutip");
-            case "punish-status", "psstatus", "pscheck" -> List.of("punish.own", "punish.status.server");
+            case "punish-status", "psstatus" -> List.of("punish.own", "punish.status.server");
             case "punish-history", "pshistory" -> List.of("punish.own", "punish.history.server");
             default -> List.of();
         };
@@ -124,14 +126,16 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
 
     @Override
     public void fuehreAus(CommandSender sender, String[] args) {
-        if (zentrale != null && sender instanceof Player spieler && (args == null || args.length == 0
+        if (zentrale != null && sender instanceof Player spieler && hat(sender, "punish.gui")
+                && (args == null || args.length == 0
                 || args.length == 1 && args[0].matches("[A-Za-z0-9_.]{1,16}"))) {
             zentrale.zentrale(spieler, args == null || args.length == 0 ? "" : args[0], false);
             return;
         }
         boolean filter = "chatfilter".equalsIgnoreCase(zielBefehl);
         boolean sync = filter && args != null && args.length > 0 && "sync".equalsIgnoreCase(args[0]);
-        if (!darfSehen(sender) || filter && (sync
+        boolean erlaubt = zentrale == null ? darfSehen(sender) : hat(sender, permission);
+        if (!erlaubt || filter && (sync
                 ? args.length != 1 || !hat(sender, "punish.chatfilter.sync") : !hat(sender, "punish.chatfilter"))) {
             LOG.warn("Lokale Ablehnung /{} von {} ohne Recht {} (Proxy-Re-Check bleibt).",
                     zielBefehl, nameFuerLog(sender), permission);
@@ -180,9 +184,14 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
 
     @Override
     public List<String> vorschlaege(CommandSender sender, String[] args) {
-        if (!darfSehen(sender) || zentrale != null && !hat(sender, permission)
-                && (!hat(sender, "punish.gui") || args != null && args.length > 1)) {
+        if (!darfSehen(sender)) {
             return List.of();
+        }
+        if (zentrale != null && !hat(sender, permission)) {
+            if (args != null && args.length > 1) {
+                return List.of();
+            }
+            return ziele.namen(sender, args == null || args.length == 0 ? "" : args[0]);
         }
         if ("chatfilter".equalsIgnoreCase(zielBefehl)) {
             return chatfilter(sender, args);
@@ -944,7 +953,7 @@ public final class BridgeBefehlWeiterleitung implements CommandExecutor, TabComp
         return befehl;
     }
 
-    static boolean hat(CommandSender sender, String permission) {
+    public static boolean hat(CommandSender sender, String permission) {
         if (sender == null || permission == null || permission.isBlank()) {
             return false;
         }

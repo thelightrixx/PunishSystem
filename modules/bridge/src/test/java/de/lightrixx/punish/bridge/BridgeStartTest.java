@@ -7,6 +7,8 @@ import de.lightrixx.punish.storage.IoExecutor;
 import org.bukkit.Server;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.PluginCommandYamlParser;
+import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.PluginManager;
@@ -17,7 +19,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -115,6 +119,9 @@ class BridgeStartTest {
             verify(manager).registerEvents(isA(BridgeEnforcementListener.class), eq(bridge));
             verify(kanaele.constructed().getFirst()).sendeHello("lobby");
             assertFalse(befehle.isEmpty());
+            var listener = ArgumentCaptor.forClass(BridgeBefehle.class);
+            verify(manager).registerEvents(listener.capture(), eq(bridge));
+            pruefeBefehlsliste(listener.getValue(), befehle);
             for (var befehl : befehle.values()) {
                 String name = befehl.getName();
                 var ausfuehrung = befehl.getExecutor();
@@ -128,6 +135,40 @@ class BridgeStartTest {
                 }
             }
         }
+    }
+
+    private void pruefeBefehlsliste(BridgeBefehle listener, java.util.Map<String, PluginCommand> befehle) {
+        var spieler = mock(Player.class);
+        when(spieler.hasPermission("punish.own")).thenReturn(true);
+        var namen = new ArrayList<String>();
+        for (var befehl : befehle.values()) {
+            var labels = new ArrayList<>(befehl.getAliases());
+            labels.add(befehl.getName());
+            for (String label : labels) {
+                for (String name : List.of(label, "punishsystembridge:" + label)) {
+                    when(server.getPluginCommand(name)).thenReturn(befehl);
+                    namen.add(name);
+                }
+            }
+        }
+        var fremd = mock(PluginCommand.class);
+        when(fremd.getPlugin()).thenReturn(plugin);
+        when(fremd.getExecutor()).thenReturn(befehle.get("punish").getExecutor());
+        when(server.getPluginCommand("fremd:ps")).thenReturn(fremd);
+        namen.addAll(List.of("fremd:ps", "minecraft:help"));
+        var sichtbar = new ArrayList<>(namen);
+        listener.filtereBukkitBefehle(new PlayerCommandSendEvent(spieler, sichtbar));
+        assertTrue(sichtbar.containsAll(List.of("punish-status", "punish-history", "fremd:ps", "minecraft:help")));
+        for (String name : List.of("punish", "ps", "punish-gui", "psgui", "punish-dossier", "psdossier",
+                "pscheck", "punish-diagnostics", "psdiagnostics", "ban")) {
+            assertFalse(sichtbar.contains(name), name);
+            assertFalse(sichtbar.contains("punishsystembridge:" + name), name);
+        }
+        when(spieler.hasPermission("punish.gui")).thenReturn(true);
+        when(spieler.hasPermission("punish.diagnostics")).thenReturn(true);
+        listener.filtereBukkitBefehle(new PlayerCommandSendEvent(spieler, namen));
+        assertTrue(namen.containsAll(List.of("ps", "psgui", "psdossier", "psdiagnostics")));
+        assertFalse(namen.contains("ban"));
     }
 
     @Test

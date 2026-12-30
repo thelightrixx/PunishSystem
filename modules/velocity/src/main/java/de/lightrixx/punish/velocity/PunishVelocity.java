@@ -65,7 +65,7 @@ import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-@Plugin(id = "punishsystem", name = "PunishSystemVelocity", version = "v4.8.0-beta.1",
+@Plugin(id = "punishsystem", name = "PunishSystemVelocity", version = "v4.8.0-beta.2",
         description = "Zentrales Bestrafungssystem mit Server-Scopes (by lightrixx).",
         authors = {"lightrixx"})
 public final class PunishVelocity {

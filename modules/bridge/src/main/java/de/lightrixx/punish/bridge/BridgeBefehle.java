@@ -9,6 +9,9 @@ import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabCompleter;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,7 +22,7 @@ import java.util.List;
 /** Bukkit und Brigadier müssen dieselben Weiterleitungen und Rechte verwenden. */
 record BridgeBefehle(JavaPlugin plugin, KanalClient kanal, BridgeKonfiguration config,
                      BanCache bans, MuteCache mutes, TimeoutCache timeouts, IpMuteCache ipMutes,
-                     FreezeCache freezes, PlayerCache spieler) {
+                     FreezeCache freezes, PlayerCache spieler) implements Listener {
 
     private static final Logger LOG = LoggerFactory.getLogger(BridgeBefehle.class);
 
@@ -95,7 +98,26 @@ record BridgeBefehle(JavaPlugin plugin, KanalClient kanal, BridgeKonfiguration c
         } catch (RuntimeException | LinkageError e) {
             LOG.debug("Brigadier-TAB übersprungen (Legacy-TAB bleibt aktiv).", e);
         }
+        plugin.getServer().getPluginManager().registerEvents(this, plugin);
         return gui;
+    }
+
+    @EventHandler
+    public void filtereBukkitBefehle(PlayerCommandSendEvent event) {
+        // Bukkit behält bei der Registrierung auch eigene Namen und Aliase ohne Brigadier-Prüfung.
+        var server = plugin.getServer();
+        var sender = event.getPlayer();
+        event.getCommands().removeIf(name -> {
+            PluginCommand befehl = server.getPluginCommand(name);
+            if (befehl == null || befehl.getPlugin() != plugin) {
+                return false;
+            }
+            if (befehl.getExecutor() instanceof TunnelVorschlag tunnel) {
+                return !tunnel.darfSehen(sender);
+            }
+            return befehl.getExecutor() instanceof BridgeDiagnosticsBefehl
+                    && !sender.hasPermission("punish.diagnostics");
+        });
     }
 
     private GuiManager registriereGui(List<BridgeBrigadierBefehle.Eintrag> eintraege) {

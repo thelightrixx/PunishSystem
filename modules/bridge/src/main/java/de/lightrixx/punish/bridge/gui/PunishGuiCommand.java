@@ -1,5 +1,6 @@
 package de.lightrixx.punish.bridge.gui;
 
+import de.lightrixx.punish.bridge.BridgeBefehlWeiterleitung;
 import de.lightrixx.punish.bridge.SpielerVorschlaege;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -40,7 +41,7 @@ public final class PunishGuiCommand implements CommandExecutor, TabCompleter,
 
     @Override
     public boolean darfSehen(CommandSender sender) {
-        return sender instanceof Player;
+        return sender instanceof Player && BridgeBefehlWeiterleitung.hat(sender, recht());
     }
 
     @Override
@@ -85,6 +86,10 @@ public final class PunishGuiCommand implements CommandExecutor, TabCompleter,
         if (!(sender instanceof Player spieler)) {
             return;
         }
+        if (!darfSehen(sender)) {
+            sendeAbweisung(sender);
+            return;
+        }
         if (!dossierModus && args != null && args.length == 1 && "--dialog".equals(args[0])) {
             manager.zentrale(spieler, "", true);
             return;
@@ -96,7 +101,7 @@ public final class PunishGuiCommand implements CommandExecutor, TabCompleter,
                 spieler.sendMessage(prefixHinweis("Verwendung: /punish-dossier <Spieler>"));
                 return;
             }
-            manager.zentrale(spieler, startZiel, false);
+            manager.spielerakte(spieler, startZiel);
             return;
         }
         manager.pruefeRechteUndOeffne(spieler, () -> manager.starteNeu(spieler, startZiel));
@@ -105,18 +110,12 @@ public final class PunishGuiCommand implements CommandExecutor, TabCompleter,
     @Override
     public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
                                       @NotNull String alias, String @NotNull [] args) {
-        if (!(sender instanceof Player spieler) || !manager.darfOeffnen(spieler)) {
-            return List.of();
-        }
         return vorschlaege(sender, args);
     }
 
     @Override
     public List<String> vorschlaege(CommandSender sender, String[] args) {
-        if (!(sender instanceof Player spieler)) {
-            return List.of();
-        }
-        if (args == null || args.length > 1) {
+        if (!(sender instanceof Player spieler) || !darfSehen(sender) || args == null || args.length > 1) {
             return List.of();
         }
         String prefix = args.length == 0 ? "" : args[0];

@@ -111,6 +111,14 @@ public final class GuiManager {
     }
 
     public void zentrale(Player spieler, String ziel, boolean erzwingen) {
+        oeffneDialog(spieler, ziel, erzwingen, false);
+    }
+
+    public void spielerakte(Player spieler, String ziel) {
+        oeffneDialog(spieler, ziel, false, true);
+    }
+
+    private void oeffneDialog(Player spieler, String ziel, boolean erzwingen, boolean akte) {
         pruefeRechteUndOeffne(spieler, () -> {
             Runnable klassisch = () -> {
                 if (ziel.isBlank()) { starteNeu(spieler, null); }
@@ -126,7 +134,7 @@ public final class GuiManager {
             try {
                 new DialogZentrale(plugin, spieler, kanal, daten, config, bindung,
                         () -> bindung.equals(bindungen.get(id)) && Bukkit.getPlayer(id) == spieler,
-                        klassisch).start(ziel, erzwingen);
+                        klassisch).start(ziel, erzwingen, akte);
             } catch (LinkageError e) {
                 org.slf4j.LoggerFactory.getLogger(GuiManager.class).warn("Dialog-API fehlt, öffne Inventar.", e);
                 klassisch.run();

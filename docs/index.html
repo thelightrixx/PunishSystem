@@ -682,7 +682,7 @@ details>div{padding:14px 18px 2px}
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
   </button>
   <button class="brand" id="brand" aria-label="Zur Startseite des Handbuchs"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="var(--accent)"/><g fill="white" transform="translate(16 12) rotate(45)"><rect x="-7" y="-4.75" width="2.5" height="9.5" rx="1"/><rect x="4.5" y="-4.75" width="2.5" height="9.5" rx="1"/><path d="M-3.5-3.5h7v7h-2L2 12a2 2 0 0 1-4 0l.5-8.5h-2Z"/></g></svg>PunishSystem <small>Handbuch</small></button>
-  <span class="ver">v4.8.0-beta.1</span>
+  <span class="ver">v4.8.0-beta.2</span>
   <div class="grow"></div>
   <button class="search-btn" id="searchBtn" aria-label="Handbuch durchsuchen">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -716,7 +716,7 @@ details>div{padding:14px 18px 2px}
     <figcaption>Beispiel für einen Mute mit --survival. Mit --global gilt er auf beiden Servern.</figcaption>
   </figure>
 </div>
-<p class="doc-meta">Handbuchstand · <time datetime="2026-12-30">30.12.2026</time> · <a href="#/changelog/v4-8-0-beta-1">v4.8.0-beta.1</a> · Velocity und Paper/Purpur</p>
+<p class="doc-meta">Handbuchstand · <time datetime="2026-12-30">30.12.2026</time> · <a href="#/changelog/v4-8-0-beta-2">v4.8.0-beta.2</a> · Velocity und Paper/Purpur</p>
 <h2 data-anchor="was-moechtest-du-tun">Im Team</h2>
 <div class="cards">
   <a class="card" href="#/reports"><b>Meldung bearbeiten</b><span>Lies den Report und ändere den Bearbeitungsstand.</span></a>
@@ -812,14 +812,16 @@ details>div{padding:14px 18px 2px}
 
 <section class="page" data-id="gui" data-group="Moderation" data-title="Menü und Spielerakte">
   <h1>Menü und Spielerakte</h1>
-  <h2 data-anchor="zentrale">Moderationszentrale testen</h2>
-  <p>Mit <code>punish.gui</code> öffnet <code>/punish</code> oder <code>/ps</code> die Zentrale und <code>/ps &lt;Spieler&gt;</code> die Spielerakte. Jede Aktion braucht weiterhin ihr eigenes Recht. Wer nur <code>punish.templates</code> hat, sieht ohne Argumente weiter die Vorlagenliste. Die Konsole behält die bisherige Bedienung.</p>
+  <h2 data-anchor="zentrale">Befehlsbaukasten verwenden</h2>
+  <p>Mit <code>punish.gui</code> öffnet <code>/punish</code> oder <code>/ps</code> den Baukasten. <code>/punish Alex</code> und <code>/ps Alex</code> tragen den Namen ein. <code>/punish-dossier Alex</code> öffnet die Spielerakte. Jede Aktion braucht weiterhin ihr eigenes Recht. Wer nur <code>punish.templates</code> hat, sieht ohne Argumente weiter die Vorlagenliste. Die Konsole behält die bisherige Bedienung.</p>
   <p>Nutze Paper oder Purpur ab 1.21.8 bzw. 26.1 und einen passenden Java-Client. Bei älteren unterstützten Backends und vom Proxy erkannten Clients vor 1.21.6 öffnet sich das Inventarmenü. Nutze bei Problemen mit Protokollübersetzern <code>/punish-gui</code>. Mit <code>/punish-gui --dialog</code> umgehst du die persönliche Startseite „Klassisch“.</p>
   <ol>
-    <li>Öffne unter „Reports“ einen Eintrag und übernimm ihn. Prüfe in der Spielerakte aktive Strafen, Verlauf und Fälle. Über „Zurück“ gelangst du wieder zur Meldung.</li>
-    <li>Wähle „Neue Aktion“, gib den Grund an, wähle Einheit und Dauer und kontrolliere den Geltungsbereich. Nach einem Einheitenwechsel zeigt die Vorschau zuerst den angepassten Regler. Eine freie Dauer hat Vorrang.</li>
-    <li>Prüfe die Zusammenfassung. Bei einer Zeitüberschreitung erst den aktuellen Stand prüfen, bevor du die Aktion wiederholst. Schließe den Report anschließend separat ab.</li>
+    <li>Gib den Spielernamen ein und wähle „Warnen“, „Kicken“, „Stummschalten“ oder „Bannen“. Das Menü zeigt nur erlaubte Aktionen. Unter „Weitere Aktionen …“ findest du zum Beispiel den dauerhaften Bann und Notizen.</li>
+    <li>Für einen Mute trägst du den Grund ein, stellst die Dauer per Regler und Einheit ein und wählst unter „Gilt für“ einen Server oder „Global“. „Gründe &amp; Vorlagen“ kann Grund und Dauer vorgeben.</li>
+    <li>Unter „Erweitert …“ kannst du mit dem passenden Recht die stille Ausführung wählen oder eine freie Dauer wie <code>1h30m</code> eintragen. Leere die freie Dauer und wähle „Übernehmen“, um zum Regler zurückzukehren.</li>
+    <li>Kontrolliere die Vorschau. „Befehl anzeigen“ zeigt die genaue Zeile, „Bearbeiten“ führt zum ausgefüllten Formular zurück. Erst der Aktionsknopf in der Vorschau führt die Strafe aus. Bei einer Zeitüberschreitung zuerst die Spielerakte prüfen.</li>
   </ol>
+  <p>Zum Aufheben öffnest du „Spielerakte“ und wählst unter „Strafen, Warns &amp; Punkte“ die konkrete Strafe aus. Unter „Werkzeuge“ findest du Reports, Fälle, aktive Strafen, Chatfilter, Statistiken, Einstellungen, Administration und das klassische Menü. Ein Report bleibt nach einer Strafe offen, bis du ihn abschließt.</p>
   <p>Unter „Einstellungen“ legst du Startseite, Einträge pro Seite, Ton, Befehlsvorschau, Live-Teamnachrichten, Zeiteinheit und Geltungsbereich fest. „Standard laden“ übernimmt die Vorgaben ins Formular. Erst „Speichern“ schreibt das Profil am Proxy nach <code>data/dialoge.properties</code>. Nimm die Datei in Sicherungen auf. Die Meldungsfilter gelten für Live-Broadcasts. Nachgesendete Meldungen bleiben davon unabhängig.</p>
   <p>In <code>config/dialogs.yml</code> steuerst du Startmenü, sichtbare Bereiche, Texte, Zeitvorgaben und Fristen. Bei aktivem Text-Sync liefert der Proxy den Abschnitt <code>dialoge</code> im Paket von <code>gui.yml</code> mit. <code>dialoge.modus: klassisch</code> öffnet das Inventarmenü. Ausgeblendete Bereiche ersetzen keine Rechteprüfung.</p>
   <h2 data-anchor="klassisch">Klassisches Menü</h2>
@@ -1260,6 +1262,7 @@ details>div{padding:14px 18px 2px}
 <section class="page" data-id="befehle" data-group="Nachschlagen" data-title="Befehle">
   <h1>Befehle</h1>
 <p class="lead">Syntax, Rechte und Aliase aller Befehle. Ein Klick auf einen Namen in der Tabelle öffnet die vollständige Beschreibung.</p>
+<p>Mit <code>punish.gui</code> öffnest du den <a href="#/gui/zentrale">Baukasten</a> über <code>/punish [Spieler]</code> oder <code>/ps [Spieler]</code>. Die Vorlagenliste öffnet <code>/punish-vorlagen</code> mit <code>punish.templates</code>.</p>
 <p>Der Vorlagenbefehl <code>/punish &lt;Spieler&gt; &lt;Vorlage&gt; [Text]</code> ist auch als <code>/ps &lt;Spieler&gt; &lt;Vorlage&gt; [Text]</code> erreichbar. Das gilt auf Velocity und beiden Paper-Bridges. Vorlagenrechte, Zielrechte, Argumente und TAB-Vorschläge gelten für beide Aufrufe.</p>
 <!-- SHARED:command-syntax -->
 <h2 data-anchor="lesehilfe-zur-syntax">So liest du die Befehle</h2>
@@ -2021,7 +2024,7 @@ details>div{padding:14px 18px 2px}
       <tr><td><code>punish.report</code></td><td><code>/report</code> (für alle Spieler vorgesehen)</td></tr>
       <tr><td><code>punish.reports</code></td><td><code>/reports</code></td></tr>
       <tr><td><code>punish.search</code></td><td><code>/punish-search</code></td></tr>
-      <tr><td><code>punish.gui</code></td><td><code>/punish-gui</code> und <code>/punish-dossier</code> (PunishGUI)</td></tr>
+      <tr><td><code>punish.gui</code></td><td>Baukasten mit <code>/punish</code> oder <code>/ps</code>, <code>/punish-gui</code> und <code>/punish-dossier</code> (PunishGUI)</td></tr>
       <tr><td><code>punish.undo</code>, <code>punish.stats</code>, <code>punish.export</code></td><td><code>/punish-undo</code> (Gegenrecht der Aktion nötig), <code>/punish-stats</code>, <code>/punish-export</code></td></tr>
       <tr><td><code>punish.chatfilter</code></td><td><code>/chatfilter</code> mit <code>on</code>, <code>off</code>, <code>ai_on</code>, <code>ai_off</code>, <code>add</code>, <code>remove</code>, <code>list</code> und <code>test</code></td></tr>
       <tr><td><code>punish.chatfilter.sync</code></td><td><code>/chatfilter sync</code>; für diesen Unterbefehl genügt dieses Recht allein</td></tr>
@@ -2083,29 +2086,29 @@ details>div{padding:14px 18px 2px}
 
   <h2 data-anchor="schritt-1-jars-einspielen">Schritt 1: JARs einspielen</h2>
   <p><strong>Beta für Testnetze.</strong> <a href="https://github.com/thelightrixx/PunishSystem/releases/latest">Stabilen Release öffnen</a></p>
-  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.8.0-beta.1">Release v4.8.0-beta.1</a> herunter. Es enthält die drei JARs und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden JARs jeweils in deren <code>plugins/</code>-Ordner:</p>
+  <p>Lade das <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.8.0-beta.2">Release v4.8.0-beta.2</a> herunter. Es enthält die drei JARs und <code>SHA256SUMS.txt</code>. Stoppe Proxy und Backends und lege die passenden JARs jeweils in deren <code>plugins/</code>-Ordner:</p>
   <div class="tbl"><table>
     <thead><tr><th scope="col">JAR</th><th scope="col">Ziel</th><th scope="col">Server</th></tr></thead>
     <tbody>
-      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.8.0-beta.1/PunishSystem-v4.8.0-beta.1-velocity.jar"><code>PunishSystem-v4.8.0-beta.1-velocity.jar</code></a></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
-      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.8.0-beta.1/PunishSystem-v4.8.0-beta.1-bridge.jar"><code>PunishSystem-v4.8.0-beta.1-bridge.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
-      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.8.0-beta.1/PunishSystem-v4.8.0-beta.1-bridge-1.21.jar"><code>PunishSystem-v4.8.0-beta.1-bridge-1.21.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
+      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.8.0-beta.2/PunishSystem-v4.8.0-beta.2-velocity.jar"><code>PunishSystem-v4.8.0-beta.2-velocity.jar</code></a></td><td>Velocity-Proxy</td><td>einmal auf dem Proxy</td></tr>
+      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.8.0-beta.2/PunishSystem-v4.8.0-beta.2-bridge.jar"><code>PunishSystem-v4.8.0-beta.2-bridge.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 26.1 oder neuer</td></tr>
+      <tr><td><a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.8.0-beta.2/PunishSystem-v4.8.0-beta.2-bridge-1.21.jar"><code>PunishSystem-v4.8.0-beta.2-bridge-1.21.jar</code></a></td><td>Paper/Purpur-Backend</td><td>Minecraft 1.21.x</td></tr>
     </tbody>
   </table></div>
   <p>Installiere auf jedem Backend <strong>genau eine</strong> der beiden Bridge-Varianten. Alle verwendeten JARs müssen aus demselben Release stammen.</p>
 
 
   <h2 data-anchor="download-pruefen">Downloads mit SHA-256 prüfen</h2>
-<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.8.0-beta.1/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
-<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.8.0-beta.1-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
+<p>Lade die gewählte JAR und <a href="https://github.com/thelightrixx/PunishSystem/releases/download/v4.8.0-beta.2/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a> aus demselben Release in einen eigenen Downloadordner. Die Liste enthält alle Plattform-JARs und das Quellarchiv. Prüfe den Eintrag des genauen Dateinamens, den du installieren willst.</p>
+<p>Führe im Downloadordner den Befehl für dein Betriebssystem aus. Die Beispiele verwenden <code>PunishSystem-v4.8.0-beta.2-velocity.jar</code>; ersetze den Dateinamen durch die gewählte Plattformvariante. Vergleiche den vollständigen ausgegebenen Hash mit dem zugehörigen Eintrag in <code>SHA256SUMS.txt</code>.</p>
 <h3 data-anchor="windows-powershell">Windows PowerShell</h3>
-<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.8.0-beta.1-velocity.jar
+<pre data-lang="powershell">Get-FileHash -Algorithm SHA256 -LiteralPath .\PunishSystem-v4.8.0-beta.2-velocity.jar
 Get-Content -LiteralPath .\SHA256SUMS.txt</pre>
 <h3 data-anchor="linux">Linux</h3>
-<pre data-lang="shell">sha256sum PunishSystem-v4.8.0-beta.1-velocity.jar
+<pre data-lang="shell">sha256sum PunishSystem-v4.8.0-beta.2-velocity.jar
 cat SHA256SUMS.txt</pre>
 <h3 data-anchor="macos">macOS</h3>
-<pre data-lang="shell">shasum -a 256 PunishSystem-v4.8.0-beta.1-velocity.jar
+<pre data-lang="shell">shasum -a 256 PunishSystem-v4.8.0-beta.2-velocity.jar
 cat SHA256SUMS.txt</pre>
 <p>Installiere die Datei erst, wenn ihr Hash genau übereinstimmt. Prüfsummen erkennen abweichende Dateien; die Liste muss aus derselben vertrauenswürdigen Release-Quelle stammen.</p>
 <h2 data-anchor="schritt-2-einmal-starten-und-konfiguration-anlegen">Schritt 2: Erster Start</h2>
@@ -4364,6 +4367,15 @@ Verstöße: %punish_verstoss_punkte%</pre>
 <section class="page" id="changelogVersions" data-id="changelog" data-group="Betrieb" data-title="Changelog">
   <h1>Changelog</h1>
 <div class="command-tools" role="search" aria-label="Versionen filtern"><label for="changelogFilter">Versionen filtern</label><div class="command-filter-row"><input id="changelogFilter" type="search" placeholder="Version, Stichwort oder Kategorie" autocomplete="off" spellcheck="false" aria-controls="changelogVersions" aria-describedby="changelogFilterHint"><button type="button" id="changelogReset">Zurücksetzen</button></div><p id="changelogFilterHint">Mehrere Begriffe grenzen die Treffer ein.</p><p id="changelogCount" role="status"></p></div><p id="changelogEmpty" class="empty" hidden>Keine passenden Treffer. Filter zurücksetzen.</p>
+<h2 class="cl-entry" data-anchor="v4-8-0-beta-2" data-cats="bedienung sicherheit update"><span class="cl-ver">v4.8.0-beta.2</span> <span class="cl-title">Befehlsbaukasten für die Moderation und TAB-Vorschläge nach Rechten</span></h2>
+<p><time datetime="2026-12-30">30.12.2026</time> · Beta · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.8.0-beta.2" target="_blank" rel="noopener">Release und Downloads</a></p>
+<ul class="cl-highlights">
+  <li>Mit <code>/punish</code> wählst du Spieler und Aktion auf einer Seite. <code>/ps Alex</code> füllt den Namen aus. Die Akte erreichst du über „Spielerakte“ oder <code>/punish-dossier Alex</code>. Reports und Fälle liegen unter „Werkzeuge“.</li>
+  <li>Grund, Dauerregler, Einheit und Server stehen bei zeitlichen Strafen im Formular. „Erweitert …“ enthält freie Dauer und stille Ausführung. In der Klartextvorschau kannst du den Befehl einblenden und den Entwurf vor der Bestätigung bearbeiten.</li>
+  <li>Die Bridge zeigte Spielern ohne passende Rechte unter anderem Menübefehle und <code>/pscheck</code> per TAB an. Sie filtert jetzt auch Aliase und Spielervorschläge. Die eigene Status- und Verlaufsabfrage bleibt mit <code>punish.own</code> verfügbar.</li>
+</ul>
+<p><strong>Vorabversion für Testnetze.</strong> Nutze für die Dialoge Paper oder Purpur ab 1.21.8 bzw. 26.1 und einen passenden Java-Client. Ältere unterstützte Server verwenden das Inventarmenü. Bestätigte Strafen sind wirksam.</p>
+<p><strong>Update von v4.8.0-beta.1 oder v4.7.2</strong> Stoppe Proxy und Backends. Sichere JARs, Plugin- und Update-Ordner sowie die Datenbank. Ersetze die Proxy-JAR und pro Backend die passende Bridge. Prüfe Rechte auf beiden Seiten, <code>/punish-diagnostics</code> und die TAB-Vorschläge mit einem normalen Spieler. Gespeicherte Startseiten und Einstellungen zur Befehlsvorschau bleiben erhalten. Für weitere Betas verwende am Testproxy <code>update.channel: Beta</code>. Der stabile Kanal bleibt <code>Release</code>.</p>
 <h2 class="cl-entry" data-anchor="v4-8-0-beta-1" data-cats="bedienung netzwerk update"><span class="cl-ver">v4.8.0-beta.1</span> <span class="cl-title">Moderationszentrale mit Minecraft-Dialogen testen</span></h2>
 <p><time datetime="2026-12-30">30.12.2026</time> · Beta · <a href="https://github.com/thelightrixx/PunishSystem/releases/tag/v4.8.0-beta.1" target="_blank" rel="noopener">Release und Downloads</a></p>
 <ul class="cl-highlights">

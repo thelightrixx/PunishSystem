@@ -7,7 +7,7 @@ public record DialogProfil(String start, String einheit, int zeilen, boolean ton
                            boolean reports, boolean strafen, boolean filter, String bereich) {
     public static final List<String> START = List.of("Zentrale", "Reports", "Fälle", "Klassisch");
     public static final List<String> EINHEITEN = List.of("Sekunden", "Minuten", "Stunden", "Tage", "Wochen");
-    public static final DialogProfil STANDARD = new DialogProfil("Zentrale", "Minuten", 10, true, true,
+    public static final DialogProfil STANDARD = new DialogProfil("Zentrale", "Minuten", 10, true, false,
             true, true, true, "Global");
 
     public DialogProfil {

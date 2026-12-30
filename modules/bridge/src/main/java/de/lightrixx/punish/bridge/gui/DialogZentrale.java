@@ -7,12 +7,14 @@ import de.lightrixx.punish.net.DialogProfil;
 import de.lightrixx.punish.net.Protokoll.GuiAntwort;
 import de.lightrixx.punish.net.Protokoll.GuiZeile;
 import de.lightrixx.punish.util.MiniMessageUtil;
+import io.papermc.paper.dialog.DialogResponseView;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import static de.lightrixx.punish.net.Protokoll.*;
 
@@ -37,14 +39,14 @@ final class DialogZentrale extends DialogAnsicht {
         return new DialogProfil("Zentrale", DialogProfil.EINHEITEN.stream()
                 .filter(einheit::equalsIgnoreCase).findFirst().orElse("Minuten"),
                 config.dialogZahl("navigation.eintraege-pro-seite", 10, 3, 15),
-                true, true, true, true, true, "Global");
+                true, false, true, true, true, "Global");
     }
 
     private boolean aktiv(String bereich) {
         return config.dialogOption("hauptmenue.bereiche." + bereich);
     }
 
-    void start(String ziel, boolean direkt) {
+    void start(String ziel, boolean direkt, boolean dossier) {
         frage(GUI_ZENTRALE, "Start", "", 1, klassisch, a -> {
             if (!a.erfolg()) { klassisch.run(); return; }
             for (var z : a.eintraege()) {
@@ -56,7 +58,8 @@ final class DialogZentrale extends DialogAnsicht {
                 }
             }
             if (!direkt && profil.start().equals("Klassisch")) { klassisch.run(); }
-            else if (!ziel.isBlank()) { akte(ziel, this::haupt); }
+            else if (dossier) { akte(ziel, this::haupt); }
+            else if (!ziel.isBlank()) { suche = ziel; menue(); }
             else if (!direkt && profil.start().equals("Reports") && darf("reports") && aktiv("reports")) { reports(); }
             else if (!direkt && profil.start().equals("Fälle") && darf("fall") && aktiv("faelle")) { faelle(); }
             else { menue(); }
@@ -64,7 +67,7 @@ final class DialogZentrale extends DialogAnsicht {
     }
 
     @Override void haupt() {
-        start("", true);
+        start("", true, false);
     }
 
     private void menue() {
@@ -73,8 +76,50 @@ final class DialogZentrale extends DialogAnsicht {
         s.info(mm.deserialize(config.dialogText("hauptmenue.untertitel", "<gray>Moderationszentrale")));
         if (aktiv("spielersuche")) {
             s.text("name", "Spielername", suche, 16);
-            s.eingabe("Spielerakte öffnen", r -> akte(text(r, "name"), this::menue));
+            for (var art : DialogEntwurf.HAUPTAKTIONEN) {
+                if (erlaubt(art)) {
+                    s.eingabe(DialogEntwurf.label(art), r -> mitZiel(text(r, "name"),
+                            ziel -> formular(ziel, art, this::menue)));
+                }
+            }
+            s.eingabe("Spielerakte", r -> akte(text(r, "name"), this::menue));
+            if (weitereAktionen() || darf("katalog")) {
+                s.eingabe("Weitere Aktionen …", r -> mitZiel(text(r, "name"),
+                        ziel -> aktionen(ziel, this::menue, true)));
+            }
         }
+        s.eingabe("Werkzeuge", r -> {
+            if (aktiv("spielersuche") && config.dialogOption("navigation.spielerakte-beibehalten")) {
+                suche = text(r, "name");
+            }
+            werkzeuge();
+        });
+        s.zeigen();
+    }
+
+    private void mitZiel(String name, Consumer<String> weiter) {
+        if (!name.matches("[A-Za-z0-9_.]{1,16}")) {
+            fehler("Bitte einen Spielernamen eingeben.", this::menue);
+            return;
+        }
+        if (config.dialogOption("navigation.spielerakte-beibehalten")) { suche = name; }
+        frage(GUI_ZENTRALE, "Spieler", name, 1, this::menue, a -> {
+            String ziel = a.eintraege().getFirst().titel();
+            for (var z : a.eintraege()) {
+                if (z.typ().equals("INFO") && !z.meta().isBlank()) {
+                    var seite = new Seite(z.titel() + " · " + ziel, this::menue).info(z.details());
+                    seite.knopf("Spielerakte", () -> akte(ziel, this::menue));
+                    seite.knopf("Weiter", () -> weiter.accept(ziel));
+                    seite.zeigen();
+                    return;
+                }
+            }
+            weiter.accept(ziel);
+        });
+    }
+
+    private void werkzeuge() {
+        var s = new Seite("Werkzeuge", this::menue);
         if (aktiv("reports") && darf("reports")) { s.knopf("Reports" + reports, this::reports); }
         if (aktiv("faelle") && darf("fall")) { s.knopf("Fälle", this::faelle); }
         if (aktiv("strafen") && darf("status")) { s.knopf("Aktive Strafen", this::strafen); }
@@ -100,7 +145,7 @@ final class DialogZentrale extends DialogAnsicht {
                 if (z.typ().equals("INFO")) { s.info(z.titel() + " · " + z.details()); }
             }
             if (java.util.Arrays.stream(GuiSitzung.Aktion.values()).anyMatch(this::erlaubt)) {
-                s.knopf("Neue Aktion", () -> aktionen(ziel, hier));
+                s.knopf("Neue Aktion", () -> aktionen(ziel, hier, false));
             }
             if (darf("status")) { s.knopf("Strafen, Warns & Punkte", () -> liste(GUI_STATUS, ziel, "", hier)); }
             if (darf("history")) { s.knopf("Verlauf", () -> liste(GUI_HISTORY, ziel, "", hier)); }
@@ -116,7 +161,7 @@ final class DialogZentrale extends DialogAnsicht {
     }
 
     private void reports() {
-        var s = new Seite("Reports", this::haupt);
+        var s = new Seite("Reports", this::werkzeuge);
         s.knopf("Offen", () -> liste(GUI_REPORTS, "", "", this::reports));
         s.knopf("Meine Reports", () -> liste(GUI_REPORTS, "", "meine", this::reports));
         s.knopf("In Bearbeitung", () -> liste(GUI_REPORTS, "", "bearbeitung", this::reports));
@@ -125,7 +170,7 @@ final class DialogZentrale extends DialogAnsicht {
     }
 
     private void faelle() {
-        var s = new Seite("Moderationsfälle", this::haupt);
+        var s = new Seite("Moderationsfälle", this::werkzeuge);
         s.text("id", "Fallnummer", "", 18);
         s.eingabe("Suchen", r -> {
             String id = text(r, "id");
@@ -159,7 +204,7 @@ final class DialogZentrale extends DialogAnsicht {
     }
 
     private void strafen() {
-        var s = new Seite("Aktive Strafen", this::haupt);
+        var s = new Seite("Aktive Strafen", this::werkzeuge);
         for (String art : List.of("Banns", "Mutes", "Timeouts", "Freezes")) {
             s.knopf(art, () -> liste(GUI_ZENTRALE, "Strafen", art, this::strafen));
         }
@@ -167,7 +212,7 @@ final class DialogZentrale extends DialogAnsicht {
     }
 
     private void filter() {
-        var s = new Seite("Chatfilter", this::haupt);
+        var s = new Seite("Chatfilter", this::werkzeuge);
         s.knopf("Offene Prüfungen", () -> liste(GUI_ZENTRALE, "Prüfungen", "OFFEN", this::filter));
         s.knopf("Alle Treffer", () -> liste(GUI_ZENTRALE, "Prüfungen", "alle", this::filter));
         s.knopf("Fehlalarme", () -> liste(GUI_ZENTRALE, "Prüfungen", "FEHLALARM", this::filter));
@@ -195,7 +240,7 @@ final class DialogZentrale extends DialogAnsicht {
                 if (darf("fall")) { s.knopf("Fälle", () -> liste(GUI_FAELLE, name, "", hier)); }
                 if (darf("note")) { s.knopf("Notiz", () -> formular(name, GuiSitzung.Aktion.NOTE, hier)); }
                 if (java.util.Arrays.stream(GuiSitzung.Aktion.values()).anyMatch(this::erlaubt)) {
-                    s.knopf("Neue Aktion", () -> aktionen(name, hier));
+                    s.knopf("Neue Aktion", () -> aktionen(name, hier, false));
                 }
             } else if (typ.equals(GUI_FALL)) {
                 s.info(ziel);
@@ -265,28 +310,23 @@ final class DialogZentrale extends DialogAnsicht {
         return !art.entstrafe() && GuiDatenDienst.hatRecht(spieler, art.permission());
     }
 
-    private void aktionen(String name, Runnable vorher) {
-        var s = new Seite("Neue Aktion · " + name, vorher);
+    private boolean weitereAktionen() {
+        return java.util.Arrays.stream(GuiSitzung.Aktion.values())
+                .anyMatch(art -> erlaubt(art) && !DialogEntwurf.HAUPTAKTIONEN.contains(art));
+    }
+
+    private void aktionen(String name, Runnable vorher, boolean weitere) {
+        var s = new Seite((weitere ? "Weitere Aktionen · " : "Neue Aktion · ") + name, vorher);
         for (var art : GuiSitzung.Aktion.values()) {
-            if (!erlaubt(art)) { continue; }
-            String label = switch (art) {
-                case NOTE -> "Notiz";
-                case WARN -> "Verwarnung";
-                case VERSTOSS -> "Verstoß";
-                case PERMABANN -> "Permanenter Bann";
-                case BAN -> "Bann";
-                default -> art.name().charAt(0) + art.befehl().substring(1);
-            };
-            s.knopf(label, () -> formular(name, art, vorher));
+            if (!erlaubt(art) || weitere && DialogEntwurf.HAUPTAKTIONEN.contains(art)) { continue; }
+            s.knopf(DialogEntwurf.label(art), () -> formular(name, art, () -> aktionen(name, vorher, weitere)));
         }
         if (darf("katalog")) { s.knopf("Strafkatalog", () -> liste(GUI_STRAFKATALOG, name, "", vorher)); }
         s.zeigen();
     }
 
     private void formular(String name, GuiSitzung.Aktion art, Runnable vorher) {
-        var entwurf = new GuiSitzung();
-        entwurf.ziel(name);
-        entwurf.aktion(art);
+        var d = new DialogEntwurf(name, art, profil.einheit());
         var id = spieler.getUniqueId();
         laden(() -> daten.ladeKatalog(id, art.befehl()), k -> {
             if (profil.bereich().equals("Aktueller Server") && art.brauchtScope()) {
@@ -294,82 +334,61 @@ final class DialogZentrale extends DialogAnsicht {
                     fehler("Aktueller Server nicht im Katalog. Bitte Geltungsbereich prüfen.", vorher);
                     return;
                 }
-                entwurf.scope(ServerScope.server(config.serverName()).alsFlag());
+                d.eingabe.scope(ServerScope.server(config.serverName()).alsFlag());
             }
-            bearbeiten(entwurf, k, profil.einheit(), 1, "", vorher, "");
+            bearbeiten(d, k, vorher, "");
         }, vorher);
     }
 
-    private void bearbeiten(GuiSitzung e, GuiDatenDienst.Katalog k, String einheit, int wert,
-                            String frei, Runnable vorher, String hinweis) {
+    private void bearbeiten(DialogEntwurf d, GuiDatenDienst.Katalog k, Runnable vorher, String hinweis) {
+        var e = d.eingabe;
         var art = e.aktion();
-        var s = new Seite(art.befehl() + " · " + e.ziel(), vorher).info(hinweis);
+        var s = new Seite(DialogEntwurf.label(art) + " · " + e.ziel(), vorher).info(hinweis);
         s.text("grund", art == GuiSitzung.Aktion.NOTE ? "Notiz" : "Grund", e.grund(), 120);
         var bereiche = new ArrayList<String>();
         bereiche.add("Global");
         k.server().stream().map(ServerScope::normalisiereServerName).filter(java.util.Objects::nonNull).forEach(bereiche::add);
         boolean freieZeit = art.brauchtDauer() && config.dialogOption("strafen.freie-zeiteingabe");
-        if (art.brauchtDauer()) {
-            s.auswahl("einheit", "Einheit", DialogProfil.EINHEITEN, einheit);
-            s.regler("dauer", "Dauer", 1, DialogWerte.maximum(einheit), wert);
-            if (freieZeit) { s.text("frei", "Freie Dauer hat Vorrang (z. B. 1h30m)", frei, 32); }
+        if (art.brauchtDauer() && d.frei().isEmpty()) {
+            s.regler("dauer", "Dauer", 1, DialogWerte.maximum(d.einheit()), d.wert());
+            s.auswahl("einheit", "Einheit", DialogProfil.EINHEITEN, d.einheit());
+        } else if (!d.frei().isEmpty()) {
+            s.info("Freie Dauer: " + d.frei() + " · Ändern unter „Erweitert …“");
         }
         if (art.brauchtScope()) {
             s.auswahl("scope", "Gilt für", bereiche, DialogWerte.bereich(e.scope()));
         }
-        if (art == GuiSitzung.Aktion.VERSTOSS) { s.auswahl("level", "Stufe", k.stufen(), e.stufe()); }
-        if (darf("allow-silent-syntax")) { s.schalter("still", "Still ausführen", e.silent()); }
+        if (art == GuiSitzung.Aktion.VERSTOSS) {
+            if (k.stufen().isEmpty()) { fehler("Keine Verstoßstufen verfügbar.", vorher); return; }
+            s.auswahl("level", "Stufe", k.stufen(), e.stufe());
+        }
+        if (e.silent()) { s.info("Stille Ausführung aktiviert"); }
+        Runnable zurueck = () -> bearbeiten(d, k, vorher, "");
         s.eingabe("Vorschau", r -> {
-            e.grund(text(r, "grund"));
-            e.silent(darf("allow-silent-syntax") && an(r, "still"));
-            if (art.brauchtScope()) {
-                String scope = text(r, "scope");
-                if (!bereiche.contains(scope)) { throw new IllegalArgumentException("Server"); }
-                e.scope(scope.equals("Global") ? "--global" : ServerScope.server(scope).alsFlag());
-            }
-            if (art == GuiSitzung.Aktion.VERSTOSS) {
-                String stufe = text(r, "level");
-                if (!k.stufen().contains(stufe) || !k.punkte().containsKey(stufe)) {
-                    fehler("Stufe nicht verfügbar. Katalog neu laden.", vorher);
-                    return;
-                }
-                e.stufe(stufe, k.punkte().get(stufe));
-            }
-            String neu = art.brauchtDauer() ? text(r, "einheit") : einheit;
-            String direkt = freieZeit ? text(r, "frei") : "";
-            int n = art.brauchtDauer() ? zahl(r, "dauer") : 1;
-            if (art.brauchtDauer()) {
-                if (!neu.equals(einheit) && direkt.isEmpty()) {
-                    bearbeiten(e, k, neu, Math.min(n, DialogWerte.maximum(neu)), "", vorher, "Neue Einheit · Dauer prüfen.");
-                    return;
-                }
-                e.dauer(direkt.isEmpty() ? DialogWerte.dauer(neu, n) : direkt);
-            }
-            if (!e.bereitZumSenden() || !DialogWerte.grund(e.grund()) || e.baueZeile().length() > MAX_GUI_BEFEHL) {
-                bearbeiten(e, k, neu, n, direkt, vorher, "Grund ohne Befehlsoptionen und gültige Dauer angeben.");
-                return;
-            }
-            String zeile = e.baueZeile();
-            String punkte = e.punkte() == null ? "" : e.punkte().toString();
-            String info = e.ziel() + " · " + art.befehl() + (art.brauchtDauer() ? " · " + e.dauer() : "")
-                    + "\n" + e.grund() + "\n" + (art.brauchtScope() ? DialogWerte.bereich(e.scope()) : "Netzwerkweit")
-                    + (e.silent() ? " · Still" : "") + (punkte.isEmpty() ? "" : " · " + punkte + " Punkte")
-                    + (profil.details() ? "\n/" + zeile : "");
-            bestaetigen("Aktion prüfen", info, () -> bearbeiten(e, k, neu, n, direkt, vorher, ""),
-                    () -> sende(zeile, punkte, vorher));
+            if (!auslesen(r, d, k, bereiche, vorher)) { return; }
+            String fehler = d.pruefen();
+            if (!fehler.isEmpty()) { bearbeiten(d, k, vorher, fehler); return; }
+            vorschau(d, profil.details(), zurueck, vorher);
         });
+        if (freieZeit || darf("allow-silent-syntax")) {
+            s.eingabe("Erweitert …", r -> {
+                if (auslesen(r, d, k, bereiche, vorher)) { erweitert(d, freieZeit, zurueck, ""); }
+            });
+        }
         var gruende = new java.util.LinkedHashSet<>(k.gruende());
         for (String vorlage : k.vorlagen().keySet()) {
             if (gruende.stream().noneMatch(vorlage::equalsIgnoreCase)) { gruende.add(vorlage); }
         }
         if (!gruende.isEmpty() && art != GuiSitzung.Aktion.NOTE) {
-            s.knopf("Gründe & Vorlagen", () -> {
-                var auswahl = new Seite("Grund wählen", () -> bearbeiten(e, k, einheit, wert, frei, vorher, ""));
+            s.eingabe("Gründe & Vorlagen", r -> {
+                if (!auslesen(r, d, k, bereiche, vorher)) { return; }
+                var auswahl = new Seite("Grund wählen", zurueck);
                 for (String grund : gruende.stream().limit(50).toList()) {
                     String dauer = k.vorlagen().getOrDefault(grund.toLowerCase(java.util.Locale.ROOT), "");
-                    auswahl.knopf(grund + (dauer.isEmpty() ? "" : " · " + dauer), () -> {
-                        e.grund(grund);
-                        bearbeiten(e, k, einheit, wert, freieZeit ? dauer : "", vorher, "");
+                    String zeit = freieZeit && GuiSitzung.gueltigeDauer(art, dauer) ? dauer : "";
+                    auswahl.knopf(grund + (zeit.isEmpty() ? "" : " · " + zeit), () -> {
+                        d.vorlage(grund, zeit);
+                        zurueck.run();
                     });
                 }
                 auswahl.zeigen();
@@ -378,8 +397,67 @@ final class DialogZentrale extends DialogAnsicht {
         s.zeigen();
     }
 
+    private boolean auslesen(DialogResponseView r, DialogEntwurf d, GuiDatenDienst.Katalog k,
+                             List<String> bereiche, Runnable vorher) {
+        var e = d.eingabe;
+        var art = e.aktion();
+        e.grund(text(r, "grund"));
+        if (art.brauchtScope()) {
+            String scope = text(r, "scope");
+            if (!bereiche.contains(scope)) { throw new IllegalArgumentException("Server"); }
+            e.scope(scope.equals("Global") ? "--global" : ServerScope.server(scope).alsFlag());
+        }
+        if (art == GuiSitzung.Aktion.VERSTOSS) {
+            String stufe = text(r, "level");
+            if (!k.stufen().contains(stufe) || !k.punkte().containsKey(stufe)) {
+                fehler("Stufe nicht verfügbar. Katalog neu laden.", vorher);
+                return false;
+            }
+            e.stufe(stufe, k.punkte().get(stufe));
+        }
+        if (art.brauchtDauer() && d.frei().isEmpty() && !d.regler(text(r, "einheit"), zahl(r, "dauer"))) {
+            bearbeiten(d, k, vorher, "Der Wert war für die neue Einheit zu hoch. Bitte Dauer prüfen.");
+            return false;
+        }
+        return true;
+    }
+
+    private void erweitert(DialogEntwurf d, boolean freieZeit, Runnable zurueck, String hinweis) {
+        var s = new Seite("Erweitert · " + d.eingabe.ziel(), zurueck).info(hinweis);
+        if (freieZeit) {
+            s.info("Leer lassen, um den Schieberegler zu verwenden.");
+            s.text("frei", "Freie Dauer (z. B. 1h30m)", d.frei(), 32);
+        }
+        if (darf("allow-silent-syntax")) { s.schalter("still", "Still ausführen", d.eingabe.silent()); }
+        s.eingabe("Übernehmen", r -> {
+            String frei = freieZeit ? text(r, "frei") : "";
+            if (!frei.isBlank() && !GuiSitzung.gueltigeDauer(d.eingabe.aktion(), frei)) {
+                erweitert(d, freieZeit, zurueck, "Ungültige Dauer. Beispiel: 1h30m");
+                return;
+            }
+            d.freieZeit(frei);
+            d.eingabe.silent(darf("allow-silent-syntax") && an(r, "still"));
+            zurueck.run();
+        });
+        s.zeigen();
+    }
+
+    private void vorschau(DialogEntwurf d, boolean details, Runnable bearbeiten, Runnable vorher) {
+        var e = d.eingabe;
+        String zeile = e.baueZeile();
+        String punkte = e.punkte() == null ? "" : e.punkte().toString();
+        var s = new Seite("Aktion prüfen", null).info(d.vorschau(details));
+        s.bestaetigungsfrist();
+        s.knopf(DialogEntwurf.label(e.aktion()), () -> sende(zeile, punkte, vorher));
+        s.knopf("Bearbeiten", bearbeiten);
+        s.knopf(details ? "Befehl ausblenden" : "Befehl anzeigen",
+                () -> vorschau(d, !details, bearbeiten, vorher));
+        s.knopf("Abbrechen", vorher);
+        s.zeigen();
+    }
+
     private void einstellungen(DialogProfil p) {
-        var s = new Seite("Persönliche Einstellungen", this::haupt);
+        var s = new Seite("Persönliche Einstellungen", this::werkzeuge);
         s.auswahl("start", "Startseite", DialogProfil.START, p.start());
         s.auswahl("zeit", "Zeiteinheit", DialogProfil.EINHEITEN, p.einheit());
         s.auswahl("scope", "Gilt für", List.of("Global", "Aktueller Server"), p.bereich());
@@ -402,7 +480,7 @@ final class DialogZentrale extends DialogAnsicht {
     }
 
     private void statistik() {
-        var s = new Seite("Statistiken", this::haupt);
+        var s = new Seite("Statistiken", this::werkzeuge);
         for (String zeitraum : List.of("7d", "30d", "all")) {
             String label = zeitraum.equals("all") ? "Gesamt" : zeitraum;
             s.knopf("Meine · " + label, () -> liste(GUI_ZENTRALE, "Statistiken", zeitraum + " meine", this::statistik));
@@ -412,7 +490,7 @@ final class DialogZentrale extends DialogAnsicht {
     }
 
     private void admin() {
-        var s = new Seite("Administration", this::haupt).info("Updates und Reload melden sich im Chat.");
+        var s = new Seite("Administration", this::werkzeuge).info("Updates und Reload melden sich im Chat.");
         if (darf("version")) { s.knopf("Server & Versionen", () -> liste(GUI_ZENTRALE, "Serverversionen", "", this::admin)); }
         if (darf("diagnostics")) { s.knopf("Systemdiagnose", () -> liste(GUI_ZENTRALE, "Systemdiagnose", "", this::admin)); }
         if (darf("update")) {

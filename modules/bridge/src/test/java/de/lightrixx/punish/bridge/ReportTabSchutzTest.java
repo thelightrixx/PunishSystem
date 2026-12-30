@@ -40,6 +40,7 @@ class ReportTabSchutzTest {
     void fehlerBeiDerRechtepruefungBlendetZielInReportUndGuiAus() {
         var sender = spieler(false, false);
         when(sender.getName()).thenReturn("Team");
+        when(sender.hasPermission("punish.gui")).thenReturn(true);
         var ziel = spieler(false, false);
         when(ziel.getName()).thenReturn("Ziel");
         when(ziel.hasPermission("punish.ignore.ban")).thenThrow(new IllegalStateException("Testfehler"));

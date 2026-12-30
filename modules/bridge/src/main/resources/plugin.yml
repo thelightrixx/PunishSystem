@@ -60,7 +60,7 @@ commands:
     aliases: [pssearch]
     permission: punish.search
   punish:
-    description: Öffnet die Moderationszentrale, eine Spielerakte oder führt eine Vorlage aus.
+    description: Öffnet den Baukasten mit optionalem Spielernamen oder führt eine Vorlage aus.
     usage: /punish [Spieler [Vorlage [Text]]]
     aliases: [ps]
     permission: punish.templates

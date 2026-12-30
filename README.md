@@ -1,11 +1,11 @@
 <img align="right" src="docs/logo.svg" width="72" height="72" alt="">
 
-# PunishSystem v4.8.0-beta.1
+# PunishSystem v4.8.0-beta.2
 
 [![Build](https://github.com/thelightrixx/PunishSystem/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/thelightrixx/PunishSystem/actions/workflows/build.yml)
 [![Lizenz MIT](https://img.shields.io/badge/Lizenz-MIT-cb2d3e)](LICENSE)
 
-**[Download](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.8.0-beta.1) · [Handbuch](https://thelightrixx.github.io/PunishSystem/) · [Changelog](https://thelightrixx.github.io/PunishSystem/#/changelog)**
+**[Download](https://github.com/thelightrixx/PunishSystem/releases/tag/v4.8.0-beta.2) · [Handbuch](https://thelightrixx.github.io/PunishSystem/) · [Changelog](https://thelightrixx.github.io/PunishSystem/#/changelog)**
 
 Mit PunishSystem verwaltest du Bans, Mutes und Timeouts für einzelne Minecraft-Server oder dein gesamtes Velocity-Netzwerk. Dein Team kann Reports, Notizen und Beweise zu einem Fall bündeln und bei wiederholten Verstößen Strafvorlagen nutzen.
 
@@ -23,7 +23,9 @@ Mit PunishSystem verwaltest du Bans, Mutes und Timeouts für einzelne Minecraft-
 
 ## Benutzen
 
-Mit `punish.gui` öffnet `/punish` die [Moderationszentrale](https://thelightrixx.github.io/PunishSystem/#/gui), `/ps <Spieler>` die Spielerakte. Auf Paper/Purpur ab 1.21.8 und 26.1 mit passendem Java-Client kannst du Reports bearbeiten, Fallnotizen schreiben und Strafdauer und Geltungsbereich im Dialog festlegen. `/punish-gui` öffnet das klassische Menü. Die Vorlagenliste erreichst du mit `/punish-vorlagen`.
+Mit `punish.gui` öffnest du über `/punish` den [Befehlsbaukasten](https://thelightrixx.github.io/PunishSystem/#/gui). `/ps Alex` trägt den Namen ein. Wähle eine Aktion und prüfe vor dem Bestätigen, wen sie wie lange und auf welchen Servern betrifft. Reports und Fälle findest du unter „Werkzeuge“. `/punish-dossier Alex` öffnet die Spielerakte.
+
+Für die Dialoge brauchst du Paper oder Purpur ab 1.21.8 bzw. 26.1 und einen passenden Java-Client. `/punish-gui` öffnet das klassische Menü. Die Vorlagenliste erreichst du mit `/punish-vorlagen`.
 
 Mit `/punish <Spieler> <Vorlage> [Text]` oder kurz `/ps <Spieler> <Vorlage> [Text]` wendest du eine Strafvorlage an. Der [Schnellstart](https://thelightrixx.github.io/PunishSystem/#/schnellstart) zeigt, wie du die Spielerakte prüfst, den Geltungsbereich wählst und eine Strafe wieder aufhebst.
 

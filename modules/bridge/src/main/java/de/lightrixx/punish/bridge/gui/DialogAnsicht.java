@@ -96,8 +96,7 @@ abstract class DialogAnsicht {
 
     void bestaetigen(String titel, String details, Runnable zurueck, Runnable ausfuehren) {
         var s = new Seite(titel, zurueck).info(details);
-        s.frist = config.dialogZahl("sitzung.bestaetigung-sekunden", 60, 10, 120);
-        s.info("Bestätigung gilt " + s.frist + " Sekunden.");
+        s.bestaetigungsfrist();
         s.knopf("Bestätigen", ausfuehren);
         s.knopf("Abbrechen", zurueck);
         s.zeigen();
@@ -185,6 +184,11 @@ abstract class DialogAnsicht {
                     }
                 });
             }, ClickCallback.Options.builder().uses(1).lifetime(Duration.ofSeconds(frist + 15L)).build());
+        }
+
+        void bestaetigungsfrist() {
+            frist = config.dialogZahl("sitzung.bestaetigung-sekunden", 60, 10, 120);
+            info("Bestätigung gilt " + frist + " Sekunden.");
         }
 
         void zeigen() {
